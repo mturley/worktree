@@ -28,7 +28,10 @@ export function useScrolledPast(el: HTMLElement | null, topInset: number, enable
       return
     }
     const observer = new IntersectionObserver(
-      ([entry]) => setPast(!entry.isIntersecting),
+      // The LAST entry, not the first: a callback can carry several records
+      // for one target, oldest first, and only the newest is where the
+      // element is now.
+      (entries) => setPast(!entries[entries.length - 1].isIntersecting),
       { rootMargin: `-${topInset}px 0px 0px 0px`, threshold: 0 },
     )
     observer.observe(el)

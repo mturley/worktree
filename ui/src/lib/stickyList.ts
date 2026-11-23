@@ -50,6 +50,37 @@ export function stickyListStyle(headerHeight: number): CSSProperties {
 }
 
 /**
+ * How far down from the top of the viewport the list column asks about the
+ * details card, in px, given the page header's measured height.
+ *
+ * A little BELOW the header's bottom edge, and that is load-bearing. The
+ * page's scroll travel and this column's height cap are derived from the same
+ * offset, so they coincide exactly instead of clearing each other: with `V`
+ * the viewport, `C` the card, `H` the header and `g` the md gutter, the
+ * column's rest position is `C + g` of scroll away and the document is
+ * `V + C + g` tall — so `C + g` is every pixel of travel there is. The card's
+ * bottom therefore comes to rest on exactly `H` and goes no further
+ * (measured in Chrome at several card heights: 100.00 against a header bottom
+ * of 100).
+ *
+ * So asking at `H` itself is asking about two edge-adjacent boxes, which an
+ * IntersectionObserver reports as INTERSECTING, zero area and all: the list
+ * would never take the wheel back, and would sit frozen at
+ * `overflow-y: hidden` for as long as the list outgrew its box and the feed
+ * beside it was no taller. Asking ABOVE `H` is worse still — the card's
+ * bottom never gets there at all. Hence the slack below it, which also
+ * swallows `headerHeight`'s rounding, since otherwise the fractional part of
+ * a measurement decides whether the list can be scrolled. The cost is that
+ * the flip lands with the card's last few px still below the header, and
+ * `FLIP_SLACK` of the page's travel is left for the other column to spend.
+ */
+const FLIP_SLACK = 8
+
+export function listFlipInset(headerHeight: number): number {
+  return headerHeight + FLIP_SLACK
+}
+
+/**
  * The resource list column's own scroller, filling what stickyListStyle's
  * column leaves: it scrolls only when the list is longer than the screen.
  *
@@ -60,11 +91,21 @@ export function stickyListStyle(headerHeight: number): CSSProperties {
  * column waits for the details card above it to scroll away before taking
  * the wheel, without a wheel listener (see the page's `useScrolledPast`).
  *
- * `hidden` is still a scroll container programmatically, so `scrollTop`,
- * `scrollIntoView` and drag-to-reorder auto-scroll keep working while it is
- * off, and the list's scroll position survives the flip. `scrollbarGutter`
- * is set in both states so a platform with space-taking scrollbars does not
- * shift the list sideways as the value flips.
+ * `hidden` is still a scroll container programmatically, so `scrollTop` and
+ * `scrollIntoView` keep working while it is off, and the list's scroll
+ * position survives the flip. (Drag auto-scroll does NOT: dnd-kit looks for
+ * `auto|scroll|overlay` in the computed overflow. It is off in this list
+ * anyway — ResourceList passes `autoScroll={false}`.) One consequence of
+ * keeping the position: the page can be scrolled back up by routes that
+ * never touch the list — the wheel over the other column, the keyboard, a
+ * programmatic `scrollIntoView` — and the list is then frozen part-way down
+ * rather than at its top until the page comes back down. That is the same
+ * state it was already in, not a new one.
+ *
+ * `scrollbarGutter` is set in both states so a platform with space-taking
+ * scrollbars does not shift the list sideways as the value flips. Unverified
+ * on such a platform: macOS overlay scrollbars make all three combinations
+ * measure the same.
  */
 export function listScrollerStyle(scrolls: boolean): CSSProperties {
   return {

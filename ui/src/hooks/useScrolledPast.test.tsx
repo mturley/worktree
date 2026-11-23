@@ -118,6 +118,24 @@ describe("useScrolledPast", () => {
     expect(result.current).toBe(true)
   })
 
+  it("reads the newest record when a callback carries several", () => {
+    // Records arrive oldest first, so taking the first would apply a stale
+    // crossing and drop the one that just happened.
+    const el = div()
+    const { result } = renderHook(() => useScrolledPast(el, 50, true))
+    const rec = newest()
+    act(() => {
+      rec.cb(
+        [
+          { isIntersecting: true, target: el } as unknown as IntersectionObserverEntry,
+          { isIntersecting: false, target: el } as unknown as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver,
+      )
+    })
+    expect(result.current).toBe(true)
+  })
+
   it("goes back to true when it stops being enabled", () => {
     const el = div()
     const { result, rerender } = renderHook(

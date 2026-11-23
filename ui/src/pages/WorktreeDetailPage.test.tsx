@@ -6,6 +6,7 @@ import { TaskModalProvider } from "../components/tasks/modal/TaskModalProvider"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ResourceDTO, Task } from "../api/types"
 import { api } from "../api/client"
+import { listFlipInset } from "../lib/stickyList"
 
 const baseResources: ResourceDTO[] = [
   { type: "pr", id: "o/r#1", url: "https://gh/pr/1", primary: true, title: "Fix the widget", state: "OPEN" } as ResourceDTO,
@@ -420,9 +421,15 @@ describe("WorktreeDetailPage list scroll order", () => {
     expect(instances).toHaveLength(0)
   })
 
-  it("observes the card against the measured header height", async () => {
+  it("observes the card, shrinking the root's top edge", async () => {
     await offNotes()
-    expect(newest().options?.rootMargin).toMatch(/^-\d+px 0px 0px 0px$/)
+    // jsdom has no layout, so headerHeight never leaves 0 here and this can
+    // only ever see listFlipInset(0) — which is the point: a bare headerHeight
+    // would be "-0px", so the slack is what proves the page asks below the
+    // header's bottom edge rather than at it. Why that matters, and the
+    // geometry behind it, is pinned in lib/stickyList.test.ts, which can do
+    // the arithmetic without a layout.
+    expect(newest().options?.rootMargin).toBe(`-${listFlipInset(0)}px 0px 0px 0px`)
     expect(newest().observed[0]).toContainElement(screen.getByRole("tab", { name: "Environment" }))
   })
 })

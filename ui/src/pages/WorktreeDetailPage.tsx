@@ -22,7 +22,7 @@ import { useWorktrees } from "../hooks/useWorktrees"
 import { UnreadMarkerDot } from "../components/UnreadMarkerDot"
 import { useCmuxMatches } from "../api/cmux"
 import { ResourceList } from "../components/ResourceList"
-import { listScrollerStyle, pinnedStyle, stickyListStyle } from "../lib/stickyList"
+import { listFlipInset, listScrollerStyle, pinnedStyle, stickyListStyle } from "../lib/stickyList"
 import { useScrolledPast } from "../hooks/useScrolledPast"
 import { ResourceDetailPane } from "../components/ResourceDetailPane"
 import { TimelineFeed } from "../components/TimelineFeed"
@@ -312,7 +312,7 @@ export function WorktreeDetailPage() {
   // than scrolling itself; see the scroller below. On Notes the card is
   // inside the column already, so there is nothing to wait for.
   const [cardEl, setCardEl] = useState<HTMLDivElement | null>(null)
-  const listScrolls = useScrolledPast(cardEl, headerHeight, wide && !inColumn && !inDiff)
+  const listScrolls = useScrolledPast(cardEl, listFlipInset(headerHeight), wide && !inColumn && !inDiff)
   const tasks = useTasksPanel(taskScope, { selectedResource: selectedResource ? { type: selectedResource.type, id: selectedResource.id } : undefined })
 
   // The sticky resource list has to start below the header, and the header's
@@ -647,12 +647,13 @@ export function WorktreeDetailPage() {
               the page and both columns consume a downward wheel in the same
               order: page to the pinned rest position, then the column.
 
-              The rest position is always reachable, so this can never freeze
-              the list: with V the viewport, C the card and g the md gutter,
-              the page must travel C + g, and the document is at least
-              V + C + 1.5g tall whenever the list fills its capped box — g/2
-              to spare. A list that does not fill its box does not overflow,
-              and `hidden` is then indistinguishable from `auto`. */}
+              The page has EXACTLY as much travel as the column needs and no
+              more (the cap and the rest position come from one offset), so
+              the card's bottom comes to rest ON the header's bottom edge and
+              goes no further. The question therefore has to be asked a few px
+              BELOW that edge, or the list never takes the wheel back at all —
+              see listFlipInset, which is the whole reason this cannot freeze
+              the list. */}
           <Box style={listScrollerStyle(listScrolls)} onScroll={onListScroll} data-testid="list-scroller">
             {/* Always this Stack, with the card's slot first even when empty:
                 wrapping `list` only while collapsed would move it in the tree

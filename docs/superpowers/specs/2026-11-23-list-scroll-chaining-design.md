@@ -116,13 +116,47 @@ Deliberate consequences:
   while unstuck, and the list's scroll position survives the flip.
 
 **Reachability.** The rest position must always be reachable, or `hidden`
-would freeze a list that the page cannot scroll past. With `V` the viewport
-height, `C` the card's height and `g` the `md` gutter: the page must travel
-`C + g`, and the document is at least `V + C + 1.5g` tall whenever the list
-fills its capped box — so there is always `g/2` to spare. If the list does not
-fill its box it does not overflow, and `hidden` is indistinguishable from
-`auto`. A comment records this; it is geometry, not something a jsdom test can
-assert.
+would freeze a list that the page cannot scroll past. There is **no margin at
+all**: the column's height cap and its rest position are derived from the same
+offset, so they coincide exactly. With `V` the viewport, `C` the card, `H` the
+header and `g` the `md` gutter, the column's natural top is
+`T0 = H + C + 1.5g` and its rest `H + g/2`, so it needs `C + g` of travel; the
+document is `T0 + (V - H - g) - g/2 + g = V + C + g` tall, so `C + g` is also
+every pixel of travel there is. **The card's bottom comes to rest on exactly
+`H` and goes no further.** Measured in headless Chrome against Mantine's real
+Grid CSS, at card heights 120/300/900 and a 713px viewport: `doc` matched
+`V + C + g` to the pixel, and the card's bottom at maximum scroll was
+`100.00` against a header bottom of `100`.
+
+That makes the obvious condition — "is the card above the header's bottom
+edge" — the wrong one twice over. At exactly `H` the two boxes are
+edge-adjacent, which an IntersectionObserver reports as *intersecting*, zero
+area and all (§"intersect or are edge-adjacent"), so the list would never take
+the wheel back: `overflow-y: hidden` forever, whenever the list outgrows its
+box and the feed beside it is no taller. That is a reachable configuration
+(many resources and a quiet feed, the unread filter on, watchers off, a short
+selected resource). And *above* `H` is worse, since the card's bottom never
+gets there at all.
+
+So the question is asked a fixed `8px` BELOW the header's bottom edge:
+`listFlipInset(headerHeight) = headerHeight + 8`. Probed at the same card
+heights, that crosses 8px of page scroll before the end rather than never. The
+slack also swallows `headerHeight`'s rounding, which would otherwise decide
+the same question by its fractional part. Its costs: the flip lands with the
+card's last few px still showing below the header, and 8px of the page's
+travel is left for the other column to spend.
+
+A list that does not fill its box does not overflow, and `hidden` is then
+indistinguishable from `auto`.
+
+Both earlier drafts of this section were wrong, in opposite directions, and
+this is the one claim in the design that no jsdom test can check — hence the
+browser probe. The first claimed `V + C + 1.5g` with `g/2` to spare, having
+taken the Grid inner's negative margin as applying to the top only, and
+shipped a list that could not be scrolled at all. The second subtracted the
+slack instead of adding it, which never flips. The geometry is now pinned by
+`listFlipInset`'s tests, which carry the arithmetic and the measurements in
+comments.
 
 ## What's left to the builder
 
