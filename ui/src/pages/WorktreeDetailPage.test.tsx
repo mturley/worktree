@@ -347,6 +347,86 @@ describe("WorktreeDetailPage pinned cards", () => {
   })
 })
 
+describe("WorktreeDetailPage list scroll order", () => {
+  // Off the Notes tab the details card sits above the Grid, and the list
+  // column yields a downward wheel to the page until the card has gone under
+  // the header. "Has it gone" is an IntersectionObserver, which jsdom lacks.
+  let instances: {
+    cb: IntersectionObserverCallback
+    options: IntersectionObserverInit | undefined
+    observed: Element[]
+  }[] = []
+  const originalIO = window.IntersectionObserver
+  beforeEach(() => {
+    instances = []
+    window.IntersectionObserver = class {
+      rec: (typeof instances)[number]
+      constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        this.rec = { cb, options, observed: [] }
+        instances.push(this.rec)
+      }
+      observe(el: Element) {
+        this.rec.observed.push(el)
+      }
+      disconnect() {}
+      unobserve() {}
+      takeRecords() {
+        return []
+      }
+    } as unknown as typeof IntersectionObserver
+  })
+  afterEach(() => {
+    window.IntersectionObserver = originalIO
+  })
+
+  const newest = () => instances[instances.length - 1]
+  const overflowY = () => screen.getByTestId("list-scroller").style.overflowY
+  /** Reports whether any of the card is still below the header. */
+  const cardVisible = (visible: boolean) => {
+    const rec = newest()
+    act(() => {
+      rec.cb(
+        [{ isIntersecting: visible, target: rec.observed[0] } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      )
+    })
+  }
+  /** Wide, with the card off its Notes tab and so in the page flow. */
+  const offNotes = async () => {
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await user.click(await screen.findByRole("tab", { name: "Environment" }))
+  }
+
+  it("gives the wheel to the page while the details card is still visible", async () => {
+    await offNotes()
+    cardVisible(true)
+    expect(overflowY()).toBe("hidden")
+  })
+
+  it("scrolls the list once the card has gone under the header", async () => {
+    await offNotes()
+    cardVisible(true)
+    cardVisible(false)
+    expect(overflowY()).toBe("auto")
+  })
+
+  it("keeps the list scrollable on the Notes tab, where the card is pinned in the column", async () => {
+    setViewport("wide")
+    wrap()
+    await screen.findByRole("tab", { name: "Notes" })
+    expect(overflowY()).toBe("auto")
+    expect(instances).toHaveLength(0)
+  })
+
+  it("observes the card against the measured header height", async () => {
+    await offNotes()
+    expect(newest().options?.rootMargin).toMatch(/^-\d+px 0px 0px 0px$/)
+    expect(newest().observed[0]).toContainElement(screen.getByRole("tab", { name: "Environment" }))
+  })
+})
+
 describe("WorktreeDetailPage selection", () => {
   it("backs out with Esc: deselects first, then leaves for the listing", async () => {
     window.history.replaceState({}, "", `/worktree/${encodeURIComponent("/wt/foo")}?resource=pr:o%2Fr%231`)

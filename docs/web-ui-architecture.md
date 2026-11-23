@@ -3013,6 +3013,16 @@ way:
   pinned on the same condition. All of these use `lib/stickyList.ts`'s
   `pinnedStyle`. The task panel is never inside these pinned blocks: it
   sits above them and scrolls away; see "Task lists in the UI".
+  Off the Notes tab the details card sits above the Grid, and the resource
+  list column hands a DOWNWARD WHEEL to the page until that card has
+  scrolled under the header, so both columns scroll in the same order:
+  page to the pinned rest position, then the column. `useScrolledPast`
+  (an `IntersectionObserver` on the card, never a scroll or wheel
+  listener) answers "has it gone", and `listScrollerStyle` turns that into
+  the scroller's `overflow-y`: `hidden`, which is not user-scrollable, so
+  the wheel falls through to the page, but still scrollable
+  programmatically and across the flip. On Notes the card is inside the
+  column already and the list scrolls at once.
   Tooltips are portalled to `<body>` at Mantine's popover z-index, which
   put one left open over the pinned blocks as its anchor scrolled under
   them; the theme's Tooltip zIndex is instead `var(--tooltip-z-index)`,

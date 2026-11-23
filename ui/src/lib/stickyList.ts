@@ -22,7 +22,7 @@ const OFFSET = (headerHeight: number) => `(${headerHeight}px + var(--mantine-spa
  * `alignSelf` is load-bearing: a Grid column stretches to the row's height by
  * default, and an element as tall as its scroll container can never stick.
  * `maxHeight` caps it for a list longer than the screen, which then scrolls
- * in STICKY_LIST_SCROLLER.
+ * in listScrollerStyle's scroller.
  */
 export function stickyListStyle(headerHeight: number): CSSProperties {
   const offset = OFFSET(headerHeight)
@@ -39,8 +39,8 @@ export function stickyListStyle(headerHeight: number): CSSProperties {
     // column as tall as the full remaining viewport overran the row at the
     // very bottom of the page, and sticky then shoved it up by that much.
     maxHeight: `calc(100dvh - ${offset} - var(--mantine-spacing-md) / 2)`,
-    // The column does not scroll itself: STICKY_LIST_SCROLLER inside it
-    // does. Being sticky, the column is a stacking context, and the list's
+    // The column does not scroll itself: listScrollerStyle's box inside
+    // it does. Being sticky, the column is a stacking context, and the list's
     // tooltips must open inside it (between the list's cards and the pinned
     // notes card) without being clipped by the scroller's overflow — see
     // the page's tooltip target.
@@ -52,8 +52,28 @@ export function stickyListStyle(headerHeight: number): CSSProperties {
 /**
  * The resource list column's own scroller, filling what stickyListStyle's
  * column leaves: it scrolls only when the list is longer than the screen.
+ *
+ * `scrolls` is whether the wheel over it belongs to the LIST rather than to
+ * the page. False gives it `overflow-y: hidden`, which is not user-scrollable
+ * — so the browser hands the wheel to the nearest scrollable ancestor, the
+ * page, exactly as if this column were plain content. That is how the list
+ * column waits for the details card above it to scroll away before taking
+ * the wheel, without a wheel listener (see the page's `useScrolledPast`).
+ *
+ * `hidden` is still a scroll container programmatically, so `scrollTop`,
+ * `scrollIntoView` and drag-to-reorder auto-scroll keep working while it is
+ * off, and the list's scroll position survives the flip. `scrollbarGutter`
+ * is set in both states so a platform with space-taking scrollbars does not
+ * shift the list sideways as the value flips.
  */
-export const STICKY_LIST_SCROLLER: CSSProperties = { flex: "1 1 auto", minHeight: 0, overflowY: "auto" }
+export function listScrollerStyle(scrolls: boolean): CSSProperties {
+  return {
+    flex: "1 1 auto",
+    minHeight: 0,
+    overflowY: scrolls ? "auto" : "hidden",
+    scrollbarGutter: "stable",
+  }
+}
 
 /**
  * Pins a block — a card, a tab bar, an activity header — `top` from the top
