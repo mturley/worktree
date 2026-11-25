@@ -22,12 +22,8 @@ import { useWorktrees } from "../hooks/useWorktrees"
 import { UnreadMarkerDot } from "../components/UnreadMarkerDot"
 import { useCmuxMatches } from "../api/cmux"
 import { ResourceList } from "../components/ResourceList"
-import {
-  FEED_PIN_COVER, FEED_PIN_TOP, listFlipInset, listScrollerStyle, pinnedStyle, stickyFeedStyle,
-  stickyListStyle,
-} from "../lib/stickyList"
+import { listFlipInset, listScrollerStyle, pinnedStyle, stickyListStyle } from "../lib/stickyList"
 import { useScrolledPast } from "../hooks/useScrolledPast"
-import { useColumnScrolls } from "../hooks/useColumnScrolls"
 import { ResourceDetailPane } from "../components/ResourceDetailPane"
 import { TimelineFeed } from "../components/TimelineFeed"
 import { EventDetailsModal } from "../components/EventDetailsModal"
@@ -316,14 +312,7 @@ export function WorktreeDetailPage() {
   // than scrolling itself; see the scroller below. On Notes the card is
   // inside the column already, so there is nothing to wait for.
   const [cardEl, setCardEl] = useState<HTMLDivElement | null>(null)
-  const cardGone = useScrolledPast(cardEl, listFlipInset(headerHeight), wide && !inColumn && !inDiff)
-  // Each column takes the wheel once the card has gone, or once it is itself
-  // scrolled off its own top — without that second clause a column scrolled
-  // deep is trapped when the card comes back. See useColumnScrolls.
-  const [listScrollerEl, setListScrollerEl] = useState<HTMLDivElement | null>(null)
-  const [feedColEl, setFeedColEl] = useState<HTMLDivElement | null>(null)
-  const listScrolls = useColumnScrolls(listScrollerEl, cardGone)
-  const feedScrolls = useColumnScrolls(feedColEl, cardGone)
+  const listScrolls = useScrolledPast(cardEl, listFlipInset(headerHeight), wide && !inColumn && !inDiff)
   const tasks = useTasksPanel(taskScope, { selectedResource: selectedResource ? { type: selectedResource.type, id: selectedResource.id } : undefined })
 
   // The sticky resource list has to start below the header, and the header's
@@ -457,11 +446,8 @@ export function WorktreeDetailPage() {
   // room to spare only, like the cards. Opaque room below, so the content
   // passing under it does not run right up against the buttons. The task
   // panel is never in it: wide, it sits above the header and scrolls away.
-  // Inside the feed column's own scroller now, so it pins against that
-  // column's padding rather than the page header's height; HomePage does the
-  // same with the same constants.
   const headerStyle = pinCards
-    ? { ...pinnedStyle(FEED_PIN_TOP, FEED_PIN_COVER), paddingBottom: "var(--mantine-spacing-xs)" }
+    ? { ...pinnedStyle(headerHeight, "var(--mantine-spacing-md)"), paddingBottom: "var(--mantine-spacing-xs)" }
     : undefined
 
   // Wide, nothing selected: the right column's tab bar, with the activity
@@ -581,8 +567,8 @@ export function WorktreeDetailPage() {
       escHint={escDeselects}
       onRemoved={refreshResources}
       onResourceChanged={refreshResources}
-      topInset={wide ? 0 : headerHeight}
-      stickyTop={pinCards ? FEED_PIN_TOP : undefined}
+      topInset={headerHeight}
+      stickyTop={pinCards ? headerHeight : undefined}
       notify={notify}
       focus={
         focus && focus.type === selectedResource.type && focus.id === selectedResource.id
@@ -668,12 +654,7 @@ export function WorktreeDetailPage() {
               BELOW that edge, or the list never takes the wheel back at all —
               see listFlipInset, which is the whole reason this cannot freeze
               the list. */}
-          <Box
-            ref={setListScrollerEl}
-            style={listScrollerStyle(listScrolls)}
-            onScroll={onListScroll}
-            data-testid="list-scroller"
-          >
+          <Box style={listScrollerStyle(listScrolls)} onScroll={onListScroll} data-testid="list-scroller">
             {/* Always this Stack, with the card's slot first even when empty:
                 wrapping `list` only while collapsed would move it in the tree
                 and remount it, for the reason above. */}
@@ -703,19 +684,10 @@ export function WorktreeDetailPage() {
             </Stack>
           </Box>
         </Grid.Col>
-        {/* This column IS its own scroller, so the page is left with only the
-            details card's travel: a gesture that scrolls the card away then
-            ends, instead of running on through the feed. Held still until the
-            card has gone (or until this column is itself scrolled off its
-            top), so that first gesture reaches the page at all.
+        {/* No scroller: this column's content is what the PAGE scrolls.
             Its tooltips open under the pinned blocks; see useTooltipLayer. */}
-        <Grid.Col
-          span={split[1]}
-          ref={setFeedColEl}
-          data-tooltip-layer="content"
-          style={stickyFeedStyle(headerHeight, feedScrolls)}
-        >
-          {/* The task panel scrolls away inside this column; the activity header
+        <Grid.Col span={split[1]} data-tooltip-layer="content">
+          {/* The task panel scrolls away with the page; the activity header
               below it pins once scrolled to. The gap is the header's cover
               (md; see pinnedStyle), so pinning never paints over the panel.
               The panel is always the first child, so a selection keeps it. */}
@@ -818,27 +790,14 @@ export function WorktreeDetailPage() {
     <ThreadActionsContext.Provider value={threadActions}>
     <LinkedActionsContext.Provider value={linkedActions}>
     {/*
-      The DOCUMENT scrolls, not an element inside the page — but WIDE it has
-      only the details card to scroll.
+      The DOCUMENT scrolls, not an element inside the page.
 
       This page used to own the viewport (100dvh + overflow:hidden) with inner
       scrollers. That works on desktop but breaks mobile browsers: they hide
       the address bar only when the page itself scrolls, and a page whose
       scrolling all happens in nested elements never triggers it. So the shell
-      imposes no height and the header is sticky instead.
-
-      NARROW that is the whole story: there are no side columns, and the
-      document scrolls everything.
-
-      WIDE, both columns below the card are fixed-height sticky scrollers
-      (stickyListStyle / stickyFeedStyle), so the document's only scrollable
-      content is the card above them. That is deliberate and load-bearing: a
-      browser latches a gesture to the scroller it starts on, so when a wheel
-      over a column is handed to the page to scroll the card away, the page
-      must run OUT of travel as the card goes — otherwise the rest of that
-      gesture's inertia keeps scrolling the page, which the user reads as the
-      other column running away on its own. ui/probes/ measures that identity;
-      jsdom cannot.
+      imposes no height, the header and the resource list are sticky instead,
+      and the right-hand column simply flows.
 
       Nothing above this may set an overflow value either — sticky positioning
       dies silently under ANY scrolling ancestor. If the header stops sticking,

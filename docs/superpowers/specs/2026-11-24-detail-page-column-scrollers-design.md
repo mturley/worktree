@@ -50,26 +50,6 @@ card.**
   stopped owning the viewport in the first place. The long comment at the top
   of `WorktreeDetailPage`'s return says so, and it stays true: this change is
   wide-only, and `useIsWide()` is what gates it.
-
-  **This anti-goal is only partly met, and knowingly so** (found by the
-  branch's review, after implementation). `useIsWide()` is `min-width: 48em`
-  = **768px**, which is not "desktop": it includes an iPad in portrait and
-  phones in landscape. On those, wide applies, so the document's only travel
-  is the card's — and on the **Notes tab, the default**, that travel is
-  measured as exactly **zero**, which is the condition this anti-goal exists
-  to prevent.
-
-  Accepted rather than fixed, because `HomePage` already has exactly this
-  property at exactly this breakpoint: a ≥768px touch device already cannot
-  hide its address bar there, so the detail page is now consistent with the
-  app's existing behaviour rather than newly broken. Off Notes the page keeps
-  hundreds of px of travel (the card's), which is ample for address-bar
-  hiding; the loss is the Notes tab on a ≥768px touch device.
-
-  If that turns out to matter, the gate is the fix: `useIsWide()` could be
-  joined with a `(pointer: fine)` query, or the feature given a higher
-  breakpoint of its own. Deliberately NOT `useIsTall()`, which an iPad in
-  portrait also satisfies.
 - No new scroll model for the diff drill-down.
 
 ## Constraints

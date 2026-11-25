@@ -2,7 +2,6 @@ import { readChangeDidSomething } from '../../lib/unread'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Alert, Button, Group, Paper, Skeleton, Stack, Text } from '@mantine/core'
 import { useQueryClient } from '@tanstack/react-query'
-import { scrollParent } from '../../lib/scrollParent'
 import type { UseThreadResult } from '../../hooks/useThread'
 import { useNow } from '../../hooks/useNow'
 import { getConfig, markRead, markUnread, postReply, restoreRead, toggleReaction } from '../../api/slackApi'
@@ -123,23 +122,16 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
   // updates after that must not move the user, so this runs once per thread.
   // A layout effect, so the page never paints at the wrong spot first.
   //
-  // The message list never scrolls itself: it grows to fit, and something
-  // above it scrolls. WHICH thing depends on the layout — wide, the feed
-  // column this pane sits in; narrow, the document — and scrollIntoView does
-  // not care, since it moves whichever ancestors actually scroll. Only code
-  // that needs to MEASURE or SET that scroll has to know, and it asks
-  // scrollParent (below).
+  // This scrolls the PAGE, not the message list: the worktree page lets the
+  // document scroll, so the list grows to fit and has nothing to scroll.
+  // scrollIntoView moves whichever ancestors actually scroll.
   //
   // The divider lands a quarter of the way down the space BELOW the sticky
   // page header (topInset): high enough to show plenty of what's new, low
   // enough to keep a little read context above it. scrollIntoView can only
   // align to an edge or the centre, but it honours scroll-margin, so a top
   // margin of the header plus that quarter stops the divider exactly there.
-  // Set at scroll time, as it depends on the scrollport's current height —
-  // which is the COLUMN's wide (this pane sits inside the feed column's own
-  // scroller, far shorter than the window) and the window's narrow, where the
-  // document scrolls. scrollIntoView below needs no such care: it already
-  // moves whichever ancestors actually scroll.
+  // Set at scroll time, as it depends on the window's current height.
   const threadKey = `${tab.channel}:${tab.threadTs}`
   const hasMessages = status === 'ready' && !!data && data.messages.length > 0
   useLayoutEffect(() => {
@@ -154,8 +146,7 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
     // jsdom (and some older browsers) don't implement scrollIntoView at all.
     const unreadDivider = unreadDividerRef.current
     if (unreadDivider) {
-      const scroller = scrollParent(unreadDivider)
-      const visible = (scroller?.clientHeight ?? window.innerHeight) - topInset
+      const visible = window.innerHeight - topInset
       unreadDivider.style.scrollMarginTop = `${topInset + visible / 4}px`
       unreadDivider.scrollIntoView?.({ block: 'start' })
     } else {
@@ -191,9 +182,9 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
 
   // Track whether the reader is at the end of the thread so live updates can
   // show a "new/more messages" affordance instead of silently appending below
-  // the fold. The list does not scroll itself (see above), so "at the end" is
+  // the fold. The page scrolls, not the list (see above), so "at the end" is
   // whether the end of the message list is on screen — which an
-  // IntersectionObserver reports without a scroll listener at all.
+  // IntersectionObserver reports without a scroll listener on the window.
   // The small bottom margin absorbs sub-pixel rounding at the very end.
   useEffect(() => {
     const listEnd = listEndRef.current
@@ -215,11 +206,6 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
   // the list is on screen. The top margin takes the sticky page header off
   // the viewport, so a list start hidden under the header counts as scrolled
   // past.
-  //
-  // Viewport-relative (no explicit root) on purpose, and correct in both
-  // scroll models: wide, the column this pane sits in fills the viewport
-  // below the header, so the viewport and the scrollport agree. Don't
-  // "fix" it to the column.
   useEffect(() => {
     const listStart = listStartRef.current
     if (!hasMessages || !listStart || typeof IntersectionObserver === 'undefined') {
@@ -249,14 +235,9 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
   }
 
   // The top of the page, not just the first message: the resource card and
-  // everything else above the thread come back into view.
-  //
-  // That takes TWO scrollers wide, because the page's travel is only the
-  // details card: the column holds the thread's own position, and the window
-  // holds the card. Narrow there is no column and the window holds both.
+  // everything else above the thread come back into view. The page is what
+  // scrolls (see above), so the window does.
   function scrollToTop() {
-    const scroller = scrollParent(listStartRef.current)
-    if (scroller) scroller.scrollTop = 0
     window.scrollTo({ top: 0 })
   }
 
@@ -603,12 +584,10 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
             <div ref={listEndRef} />
           </Stack>
           {/*
-            The action bar and the jump button float at the bottom of
-            whatever scrolls this pane — the feed column wide, the window
-            narrow — while the thread runs past it, and settle under the last
-            message at the end. Sticky, so it follows that scroller without
-            having to know which one it is. Its parent is this wrapper, so it
-            never floats outside the thread.
+            The action bar and the jump button float at the bottom of the
+            WINDOW while the thread runs past it, and settle under the last
+            message at the end: sticky, since the page is what scrolls. Its
+            parent is this wrapper, so it never floats outside the thread.
           */}
           <div
             style={{

@@ -404,29 +404,6 @@ describe('ThreadView initial scroll position', () => {
     expect((scrolled[0].el as HTMLElement).style.scrollMarginTop).toBe(`${240 + visible / 4}px`)
   })
 
-  it('measures that quarter down its own scrollport, not the window', () => {
-    // Wide, this pane lives inside the feed column's scroller, which is far
-    // shorter than the window. Measuring the window put the unread divider
-    // well below where it belongs.
-    const t = baseThread()
-    t.data = { ...t.data!, messages: [msg('1700000000.000001'), msg('1700000001.000001')], unreadIndex: 1 }
-    const col = document.createElement('div')
-    col.style.overflowY = 'auto'
-    Object.defineProperty(col, 'clientHeight', { value: 400, configurable: true })
-    document.body.appendChild(col)
-    render(
-      <MantineProvider>
-        <QueryClientProvider client={new QueryClient()}>
-          <ThreadView tab={baseTab()} thread={t} onOpenThread={vi.fn()} topInset={0} />
-        </QueryClientProvider>
-      </MantineProvider>,
-      { container: col },
-    )
-    expect((scrolled[0].el as HTMLElement).style.scrollMarginTop).toBe('100px')
-    // The window is 768 tall here, so the old reading would have been 192px.
-    expect(window.innerHeight / 4).not.toBe(100)
-  })
-
   it('waits for the messages to load', () => {
     const qc = new QueryClient()
     const loading = { ...baseThread(), data: null, status: 'loading' as const }
@@ -646,22 +623,6 @@ describe('ThreadView following the end of the thread', () => {
     fireEvent.click(getByRole('button', { name: 'Scroll to top ↑' }))
     expect(scrollTo).toHaveBeenCalledWith({ top: 0 })
     expect(scrolled).toHaveLength(0)
-    scrollTo.mockRestore()
-  })
-
-  it('scrolls its own column to the top as well as the page', () => {
-    // Two scrollers have to move now: the page's travel is only the details
-    // card, so the column is what holds the thread's own scroll position.
-    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
-    const col = document.createElement('div')
-    col.style.overflowY = 'auto'
-    document.body.appendChild(col)
-    const { getByRole } = render(wrap(thread(2), new QueryClient()), { container: col })
-    col.scrollTop = 500
-    setListStartVisible(false)
-    fireEvent.click(getByRole('button', { name: 'Scroll to top ↑' }))
-    expect(col.scrollTop).toBe(0)
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0 })
     scrollTo.mockRestore()
   })
 
