@@ -3016,16 +3016,27 @@ way:
   The geometry all of this rests on is checked in a browser, not in the test
   suite — jsdom has no layout — by `ui/probes/detail-page-geometry.html`;
   see `ui/probes/README.md` for when to run it.
-  Off the Notes tab the details card sits above the Grid, and the resource
-  list column hands a DOWNWARD WHEEL to the page until that card has
-  scrolled under the header, so both columns scroll in the same order:
-  page to the pinned rest position, then the column. `useScrolledPast`
-  (an `IntersectionObserver` on the card, never a scroll or wheel
-  listener) answers "has it gone", and `listScrollerStyle` turns that into
-  the scroller's `overflow-y`: `hidden`, which is not user-scrollable, so
-  the wheel falls through to the page, but still scrollable
-  programmatically and across the flip. On Notes the card is inside the
-  column already and the list scrolls at once.
+  **Wide, both columns own their scroll** and the page keeps only the details
+  card's travel (`stickyListStyle` / `stickyFeedStyle`, each a fixed `height`
+  so that travel never depends on the content). That is what makes a gesture
+  end as the card goes: a browser latches a gesture to the scroller it starts
+  on, so a wheel over a column that is handed to the page would otherwise go
+  on scrolling the page for the rest of its inertia — visibly running the
+  other column away. Narrow there are no side columns and the document
+  scrolls everything, which is what lets mobile browsers hide their address
+  bar.
+  A column takes the wheel once the card has gone **or** once it is itself
+  scrolled off its own top. `useScrolledPast` answers the first (an
+  `IntersectionObserver` on the card; `listFlipInset` asks a few px BELOW the
+  header's bottom edge, because the card's bottom comes to rest exactly on it
+  and an observer reports edge-adjacent boxes as intersecting).
+  `useColumnScrolls` answers the second, with one passive scroll listener per
+  column — without it a column scrolled deep is trapped when the card comes
+  back. Either answer becomes the scroller's `overflow-y`: `hidden` is not
+  user-scrollable, so the wheel falls through to the page, while staying
+  scrollable programmatically and across the flip. On the Notes tab the card
+  is inside the list column, so there is nothing to wait for, the page has
+  zero travel, and both columns scroll at once.
   Tooltips are portalled to `<body>` at Mantine's popover z-index, which
   put one left open over the pinned blocks as its anchor scrolled under
   them; the theme's Tooltip zIndex is instead `var(--tooltip-z-index)`,
