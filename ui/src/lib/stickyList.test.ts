@@ -1,4 +1,8 @@
+/// <reference types="vite/client" />
 import { describe, expect, it } from "vitest"
+// The probe's source as a string, so this file can check it against ours.
+// Vite's ?raw rather than node:fs: no @types/node in this project.
+import probe from "../../probes/detail-page-geometry.html?raw"
 import {
   columnHeightCss, FEED_PIN_COVER, FEED_PIN_TOP, listFlipInset, listScrollerStyle,
   stickyFeedStyle, stickyListStyle,
@@ -102,6 +106,30 @@ describe("stickyFeedStyle", () => {
     // pinnedStyle. Exported so the page and ResourceDetailPane cannot drift.
     expect(FEED_PIN_TOP).toBe("calc(-1 * var(--grid-col-padding))")
     expect(FEED_PIN_COVER).toBe("var(--grid-col-padding)")
+  })
+})
+
+describe("the geometry probe", () => {
+  // ui/probes/detail-page-geometry.html is the ONLY check on this layout's
+  // arithmetic — jsdom has no layout, so nothing below can assert it — and it
+  // models the page standalone rather than importing it. That is deliberate:
+  // it is how a divergence between what the app computes and what the layout
+  // does gets caught. The cost is that the probe can drift from the module
+  // and keep printing PASS, which is the exact failure it exists to prevent.
+  // So: pin its copies to ours.
+  it("uses the same flip slack as listFlipInset", () => {
+    const declared = probe.match(/const FLIP_SLACK = (\d+)/)
+    expect(declared).not.toBeNull()
+    expect(Number(declared![1])).toBe(listFlipInset(0))
+  })
+
+  it("derives the same column height as columnHeightCss", () => {
+    // The probe writes --g where the app writes --mantine-spacing-md.
+    const ours = columnHeightCss(100).replaceAll("var(--mantine-spacing-md)", "var(--g)")
+    const theirs = probe
+      .match(/const height = `([^`]+)`/)![1]
+      .replace("${offset}", probe.match(/const offset = `([^`]+)`/)![1].replace("${H}", "100"))
+    expect(theirs).toBe(ours)
   })
 })
 

@@ -17,14 +17,6 @@ import type { CSSProperties } from "react"
 const OFFSET = (headerHeight: number) => `(${headerHeight}px + var(--mantine-spacing-md) / 2)`
 
 /**
- * Positions the resource list column beside the flowing detail column.
- *
- * `alignSelf` is load-bearing: a Grid column stretches to the row's height by
- * default, and an element as tall as its scroll container can never stick.
- * The height fixes it to what the viewport leaves, and a list longer than
- * that scrolls in listScrollerStyle's scroller.
- */
-/**
  * The height both wide columns take, so the page's scroll travel is the
  * details card's height and nothing else.
  *
@@ -51,7 +43,8 @@ export function columnHeightCss(headerHeight: number): string {
  *
  * `scrolls` is whether the wheel over it belongs to this column rather than
  * to the page; see `listScrollerStyle`, which says what `hidden` buys and
- * what it costs. No `zIndex`: the list column carries one so its dragged
+ * what it costs. As on the list column, `position: sticky` is insurance
+ * rather than the mechanism — see `stickyListStyle`. No `zIndex`: the list column carries one so its dragged
  * cards and tooltips paint over this column, and matching it here would
  * break that.
  */
@@ -79,6 +72,21 @@ export function stickyFeedStyle(headerHeight: number, scrolls: boolean): CSSProp
 export const FEED_PIN_TOP = "calc(-1 * var(--grid-col-padding))"
 export const FEED_PIN_COVER = "var(--grid-col-padding)"
 
+/**
+ * Positions the resource list column beside the feed column.
+ *
+ * `alignSelf` is load-bearing: a Grid column stretches to the row's height
+ * by default, which would make it as tall as the Grid and leave `top`
+ * nothing to do.
+ *
+ * `position: sticky` here is insurance, NOT what holds the column in place —
+ * a debugger should know which. Both columns are the same fixed height as the
+ * Grid row, so the sticky box is exactly as tall as its containing block and
+ * has zero travel to give. What puts the column at `top` is the travel
+ * identity: the page runs out of scroll exactly as the card goes, measured in
+ * ui/probes/. Sticky only earns its keep if something ever lands below the
+ * Grid and makes the row taller than a column.
+ */
 export function stickyListStyle(headerHeight: number): CSSProperties {
   const offset = OFFSET(headerHeight)
   return {

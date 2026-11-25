@@ -123,9 +123,12 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
   // updates after that must not move the user, so this runs once per thread.
   // A layout effect, so the page never paints at the wrong spot first.
   //
-  // This scrolls the PAGE, not the message list: the worktree page lets the
-  // document scroll, so the list grows to fit and has nothing to scroll.
-  // scrollIntoView moves whichever ancestors actually scroll.
+  // The message list never scrolls itself: it grows to fit, and something
+  // above it scrolls. WHICH thing depends on the layout — wide, the feed
+  // column this pane sits in; narrow, the document — and scrollIntoView does
+  // not care, since it moves whichever ancestors actually scroll. Only code
+  // that needs to MEASURE or SET that scroll has to know, and it asks
+  // scrollParent (below).
   //
   // The divider lands a quarter of the way down the space BELOW the sticky
   // page header (topInset): high enough to show plenty of what's new, low
@@ -188,9 +191,9 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
 
   // Track whether the reader is at the end of the thread so live updates can
   // show a "new/more messages" affordance instead of silently appending below
-  // the fold. The page scrolls, not the list (see above), so "at the end" is
+  // the fold. The list does not scroll itself (see above), so "at the end" is
   // whether the end of the message list is on screen — which an
-  // IntersectionObserver reports without a scroll listener on the window.
+  // IntersectionObserver reports without a scroll listener at all.
   // The small bottom margin absorbs sub-pixel rounding at the very end.
   useEffect(() => {
     const listEnd = listEndRef.current
@@ -600,10 +603,12 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
             <div ref={listEndRef} />
           </Stack>
           {/*
-            The action bar and the jump button float at the bottom of the
-            WINDOW while the thread runs past it, and settle under the last
-            message at the end: sticky, since the page is what scrolls. Its
-            parent is this wrapper, so it never floats outside the thread.
+            The action bar and the jump button float at the bottom of
+            whatever scrolls this pane — the feed column wide, the window
+            narrow — while the thread runs past it, and settle under the last
+            message at the end. Sticky, so it follows that scroller without
+            having to know which one it is. Its parent is this wrapper, so it
+            never floats outside the thread.
           */}
           <div
             style={{
