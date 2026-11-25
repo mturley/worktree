@@ -21,9 +21,64 @@ const OFFSET = (headerHeight: number) => `(${headerHeight}px + var(--mantine-spa
  *
  * `alignSelf` is load-bearing: a Grid column stretches to the row's height by
  * default, and an element as tall as its scroll container can never stick.
- * `maxHeight` caps it for a list longer than the screen, which then scrolls
- * in listScrollerStyle's scroller.
+ * The height fixes it to what the viewport leaves, and a list longer than
+ * that scrolls in listScrollerStyle's scroller.
  */
+/**
+ * The height both wide columns take, so the page's scroll travel is the
+ * details card's height and nothing else.
+ *
+ * A FIXED height, not a cap: a column that shrank to its content would make
+ * the page's travel depend on how much content there is, and the detail
+ * page's whole scroll model needs that travel to be the card's height for all
+ * content (see `2026-11-24-detail-page-column-scrollers-design.md`). A short
+ * list therefore leaves space below it, as the home page's columns do.
+ *
+ * It is the viewport less the column's own resting offset, less the half
+ * gutter by which the Grid row stops short of the page's bottom (the shell's
+ * md padding, less the row's own -md/2 margin). A column as tall as the full
+ * remaining viewport overran the row at the very bottom of the page, and
+ * sticky then shoved it up by that much.
+ */
+export function columnHeightCss(headerHeight: number): string {
+  return `calc(100dvh - ${OFFSET(headerHeight)} - var(--mantine-spacing-md) / 2)`
+}
+
+/**
+ * The right-hand (activity / selected resource) column, which IS its own
+ * scroller — unlike the list column, whose `Grid.Col` holds an inner
+ * scroller box because it also carries the tooltip layer.
+ *
+ * `scrolls` is whether the wheel over it belongs to this column rather than
+ * to the page; see `listScrollerStyle`, which says what `hidden` buys and
+ * what it costs. No `zIndex`: the list column carries one so its dragged
+ * cards and tooltips paint over this column, and matching it here would
+ * break that.
+ */
+export function stickyFeedStyle(headerHeight: number, scrolls: boolean): CSSProperties {
+  return {
+    position: "sticky",
+    top: `calc${OFFSET(headerHeight)}`,
+    height: columnHeightCss(headerHeight),
+    overflowY: scrolls ? "auto" : "hidden",
+    scrollbarGutter: "stable",
+  }
+}
+
+/**
+ * Where a block pinned INSIDE the feed column pins, and the cover it paints
+ * over its own gap.
+ *
+ * `top` inside a scrolling element is measured inside that element's
+ * padding, so pinning flush with the column's top edge means passing the
+ * column's padding negated — see `pinnedStyle`. Exported so the page and
+ * `ResourceDetailPane` cannot drift apart on it. A block whose own gap is
+ * something else (the resource tab bar's md gap to the card above it) keeps
+ * its own cover and takes only `FEED_PIN_TOP`.
+ */
+export const FEED_PIN_TOP = "calc(-1 * var(--grid-col-padding))"
+export const FEED_PIN_COVER = "var(--grid-col-padding)"
+
 export function stickyListStyle(headerHeight: number): CSSProperties {
   const offset = OFFSET(headerHeight)
   return {
@@ -34,11 +89,7 @@ export function stickyListStyle(headerHeight: number): CSSProperties {
     // otherwise paint over this list's dragged card and tooltips.
     zIndex: 3,
     alignSelf: "flex-start",
-    // Less the half gutter by which the Grid row stops short of the page's
-    // bottom (the shell's md padding, less the row's own -md/2 margin). A
-    // column as tall as the full remaining viewport overran the row at the
-    // very bottom of the page, and sticky then shoved it up by that much.
-    maxHeight: `calc(100dvh - ${offset} - var(--mantine-spacing-md) / 2)`,
+    height: columnHeightCss(headerHeight),
     // The column does not scroll itself: listScrollerStyle's box inside
     // it does. Being sticky, the column is a stacking context, and the list's
     // tooltips must open inside it (between the list's cards and the pinned
