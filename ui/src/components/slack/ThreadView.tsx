@@ -2,6 +2,7 @@ import { readChangeDidSomething } from '../../lib/unread'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Alert, Button, Group, Paper, Skeleton, Stack, Text } from '@mantine/core'
 import { useQueryClient } from '@tanstack/react-query'
+import { scrollParent } from '../../lib/scrollParent'
 import type { UseThreadResult } from '../../hooks/useThread'
 import { useNow } from '../../hooks/useNow'
 import { getConfig, markRead, markUnread, postReply, restoreRead, toggleReaction } from '../../api/slackApi'
@@ -131,7 +132,11 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
   // enough to keep a little read context above it. scrollIntoView can only
   // align to an edge or the centre, but it honours scroll-margin, so a top
   // margin of the header plus that quarter stops the divider exactly there.
-  // Set at scroll time, as it depends on the window's current height.
+  // Set at scroll time, as it depends on the scrollport's current height —
+  // which is the COLUMN's wide (this pane sits inside the feed column's own
+  // scroller, far shorter than the window) and the window's narrow, where the
+  // document scrolls. scrollIntoView below needs no such care: it already
+  // moves whichever ancestors actually scroll.
   const threadKey = `${tab.channel}:${tab.threadTs}`
   const hasMessages = status === 'ready' && !!data && data.messages.length > 0
   useLayoutEffect(() => {
@@ -146,7 +151,8 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
     // jsdom (and some older browsers) don't implement scrollIntoView at all.
     const unreadDivider = unreadDividerRef.current
     if (unreadDivider) {
-      const visible = window.innerHeight - topInset
+      const scroller = scrollParent(unreadDivider)
+      const visible = (scroller?.clientHeight ?? window.innerHeight) - topInset
       unreadDivider.style.scrollMarginTop = `${topInset + visible / 4}px`
       unreadDivider.scrollIntoView?.({ block: 'start' })
     } else {
@@ -206,6 +212,11 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
   // the list is on screen. The top margin takes the sticky page header off
   // the viewport, so a list start hidden under the header counts as scrolled
   // past.
+  //
+  // Viewport-relative (no explicit root) on purpose, and correct in both
+  // scroll models: wide, the column this pane sits in fills the viewport
+  // below the header, so the viewport and the scrollport agree. Don't
+  // "fix" it to the column.
   useEffect(() => {
     const listStart = listStartRef.current
     if (!hasMessages || !listStart || typeof IntersectionObserver === 'undefined') {
@@ -235,9 +246,14 @@ export function ThreadView({ tab, thread, onOpenThread, topInset = 0, onComposer
   }
 
   // The top of the page, not just the first message: the resource card and
-  // everything else above the thread come back into view. The page is what
-  // scrolls (see above), so the window does.
+  // everything else above the thread come back into view.
+  //
+  // That takes TWO scrollers wide, because the page's travel is only the
+  // details card: the column holds the thread's own position, and the window
+  // holds the card. Narrow there is no column and the window holds both.
   function scrollToTop() {
+    const scroller = scrollParent(listStartRef.current)
+    if (scroller) scroller.scrollTop = 0
     window.scrollTo({ top: 0 })
   }
 
