@@ -1,0 +1,149 @@
+<!doctype html>
+<!--
+  The worktree detail page's scroll geometry, modelled standalone so a real
+  browser can measure it. See ui/probes/README.md for why this exists and how
+  to run it.
+
+  It asserts ONE thing, which is the question "can the user scroll the
+  resource list at all": if the list overflows its box, the inset the page
+  asks about (the header's bottom edge plus listFlipInset's slack) must be
+  crossed STRICTLY BEFORE the page's maximum scroll. Cross it exactly at
+  maximum scroll and the two boxes are edge-adjacent, which an
+  IntersectionObserver reports as intersecting — so the list would stay
+  `overflow-y: hidden` for good.
+
+  It deliberately does not import the app: it reproduces the layout's shape,
+  so a divergence between what the app computes and what the layout actually
+  does is what it catches. ui/src/lib/stickyList.test.ts pins its copies of
+  the slack and the height expression against the module's.
+-->
+<html><head><meta charset="utf-8"><title>Detail page geometry probe</title><style>
+  :root { --g: 16px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px ui-monospace, monospace; }
+  /* App.tsx renders UpdateBanner / HomeWorktreeBanner above the page's Stack,
+     in normal flow and OUTSIDE the measured header. */
+  #banner { background: #fdd; }
+  /* The page shell: Stack p="md" gap="md". */
+  .shell { padding: var(--g); display: flex; flex-direction: column; gap: var(--g); }
+  /* The page header: sticky at 0, pulled up over the shell's padding and
+     re-padded, so its sticky box includes it. */
+  .header { position: sticky; top: 0; margin-top: calc(-1 * var(--g)); padding-top: var(--g);
+            background: #fff; z-index: 100; }
+  .header-content { height: 84px; background: #eee; }
+  .card { background: #ddd; }
+  /* Mantine Grid: inner margin -g/2 on ALL sides, col padding g/2. */
+  .grid-inner { display: flex; flex-wrap: wrap; margin: calc(var(--g) / -2); }
+  .col { padding: calc(var(--g) / 2); }
+  .left, .right { width: 50%; }
+  /* The list column: sticky, capped, with an inner scroller. The feed column
+     beside it simply flows — it is what the PAGE scrolls. */
+  .left { display: flex; flex-direction: column; align-self: flex-start; z-index: 3; }
+  .scroller { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+  .row { height: 70px; border-bottom: 1px solid #ccc; }
+  #out { position: fixed; left: 0; top: 0; margin: 0; visibility: hidden; }
+</style></head><body>
+<div id="banner"></div>
+<div class="shell">
+  <div class="header" id="header"><div class="header-content">header</div></div>
+  <div class="card" id="card">card</div>
+  <div class="grid-inner">
+    <div class="col left" id="left"><div class="scroller" id="scroller"></div></div>
+    <div class="col right"><div id="feed"></div></div>
+  </div>
+</div>
+<pre id="out"></pre>
+<script>
+// Keep in step with FLIP_SLACK in ui/src/lib/stickyList.ts — a test asserts it.
+const FLIP_SLACK = 8
+const out = []
+let failures = 0
+
+function scenario({ card, banner = 0, listRows = 40, feed = 200 }) {
+  document.getElementById("banner").style.height = banner + "px"
+  document.getElementById("card").style.height = card + "px"
+  document.getElementById("feed").style.height = feed + "px"
+  document.getElementById("scroller").innerHTML =
+    Array.from({ length: listRows }, (_, i) => `<div class="row">row ${i}</div>`).join("")
+
+  // Exactly what the page does: measure the header's border box, then derive
+  // the list column's sticky top and its cap from it.
+  const header = document.getElementById("header")
+  const H = Math.round(header.getBoundingClientRect().height)
+  const offset = `${H}px + var(--g) / 2`
+  const left = document.getElementById("left")
+  left.style.position = "sticky"
+  left.style.top = `calc(${offset})`
+  left.style.maxHeight = `calc(100dvh - (${offset}) - var(--g) / 2)`
+
+  const doc = document.scrollingElement
+  const V = window.innerHeight
+  const cardEl = document.getElementById("card")
+  const scroller = document.getElementById("scroller")
+
+  doc.scrollTop = 0
+  const maxScroll = doc.scrollHeight - V
+  const listOverflows = scroller.scrollHeight > scroller.clientHeight
+
+  // Where the card's bottom crosses each inset, in page scroll.
+  const crossing = (inset) => {
+    for (let s = 0; s <= maxScroll; s++) {
+      doc.scrollTop = s
+      if (cardEl.getBoundingClientRect().bottom <= inset) return s
+    }
+    return null
+  }
+  const withSlack = crossing(H + FLIP_SLACK)
+  const bare = crossing(H)
+  doc.scrollTop = maxScroll
+  const bottomAtMax = cardEl.getBoundingClientRect().bottom
+  doc.scrollTop = 0
+
+  out.push(
+    `card=${card} banner=${banner} listRows=${listRows} feed=${feed}` +
+      ` | V=${V} H=${H} maxScroll=${maxScroll} list overflows=${listOverflows}`,
+  )
+
+  // THE assertion: can the list ever be scrolled?
+  if (!listOverflows) {
+    out.push("    PASS  the list fits its box, so nothing can be trapped")
+  } else if (withSlack === null) {
+    failures++
+    out.push("    FAIL  the flip inset is never crossed: the list stays frozen for good")
+  } else if (withSlack >= maxScroll) {
+    failures++
+    out.push(`    FAIL  the flip lands at maximum scroll (${withSlack}), too late to be reachable`)
+  } else {
+    out.push(`    PASS  the flip is crossed at ${withSlack}, ${maxScroll - withSlack}px before the end`)
+  }
+
+  // Why the slack exists, recorded rather than asserted: without it the
+  // question is asked at the header's bottom edge, which the card's bottom
+  // reaches only at the very last pixel when the feed is short — and
+  // edge-adjacent boxes count as intersecting, so the flip never happens.
+  const bareNote = bare === null ? "never" : bare === maxScroll ? `${bare} = maxScroll (edge-adjacent: would NOT flip)` : `${bare}`
+  out.push(`          card bottom at max scroll ${bottomAtMax.toFixed(2)} vs header bottom ${H};` +
+           ` bare inset crossed at ${bareNote}`)
+  out.push("")
+}
+
+// A short feed is the tight case: the page's travel is then the card's alone,
+// so the card's bottom comes to rest exactly on the header's bottom edge.
+for (const banner of [0, 48]) {
+  for (const card of [120, 300, 900]) {
+    scenario({ card, banner })
+  }
+}
+// A long feed makes the page far taller than the card needs — the ordinary
+// case, with travel to spare.
+scenario({ card: 300, feed: 4000 })
+scenario({ card: 900, feed: 4000, banner: 48 })
+// A list shorter than its box: nothing overflows, so nothing can be trapped.
+scenario({ card: 300, listRows: 3 })
+scenario({ card: 300, listRows: 3, feed: 4000 })
+
+document.getElementById("out").textContent =
+  `PROBE ${failures === 0 ? "PASS" : `FAIL (${failures} assertion${failures === 1 ? "" : "s"})`}\n` +
+  out.join("\n")
+document.title = failures === 0 ? "probe PASS" : `probe FAIL (${failures})`
+</script></body></html>

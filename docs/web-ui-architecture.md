@@ -3023,6 +3023,9 @@ way:
   the wheel falls through to the page, but still scrollable
   programmatically and across the flip. On Notes the card is inside the
   column already and the list scrolls at once.
+  Whether that inset is reachable at all is geometry no jsdom test can
+  assert, so it is checked in a browser by
+  `ui/probes/detail-page-geometry.html`; see `ui/probes/README.md`.
   Tooltips are portalled to `<body>` at Mantine's popover z-index, which
   put one left open over the pinned blocks as its anchor scrolled under
   them; the theme's Tooltip zIndex is instead `var(--tooltip-z-index)`,

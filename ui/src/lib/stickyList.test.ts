@@ -1,4 +1,8 @@
+/// <reference types="vite/client" />
 import { describe, expect, it } from "vitest"
+// The probe's source as a string, so this file can check it against ours.
+// Vite's ?raw rather than node:fs: there is no @types/node here.
+import probe from "../../probes/detail-page-geometry.html?raw"
 import { listFlipInset, listScrollerStyle, stickyListStyle } from "./stickyList"
 
 describe("stickyListStyle", () => {
@@ -60,6 +64,36 @@ describe("listFlipInset", () => {
     // inset must stay positive, since the page negates it into a rootMargin
     // and a positive margin would EXPAND the root.
     expect(listFlipInset(0)).toBeGreaterThan(0)
+  })
+})
+
+describe("the geometry probe", () => {
+  // ui/probes/detail-page-geometry.html is the ONLY check on whether the
+  // resource list can be scrolled at all — jsdom has no layout, so nothing
+  // below can assert it — and it models the page standalone rather than
+  // importing it. That is deliberate: it is how a divergence between what
+  // the app computes and what the layout does gets caught. The cost is that
+  // the probe can drift from the module and keep printing PASS, which is the
+  // exact failure it exists to prevent. So: pin its copies to ours.
+
+  it("uses the same flip slack as listFlipInset", () => {
+    const declared = probe.match(/const FLIP_SLACK = (\d+)/)
+    expect(declared).not.toBeNull()
+    expect(Number(declared![1])).toBe(listFlipInset(0))
+  })
+
+  it("derives the same column offset and cap as stickyListStyle", () => {
+    // The probe writes --g where the app writes --mantine-spacing-md.
+    const ours = (v: string | number | undefined) =>
+      String(v).replaceAll("var(--mantine-spacing-md)", "var(--g)")
+    const offset = probe.match(/const offset = `([^`]+)`/)![1].replace("${H}", "100")
+    const fill = (expr: string) => expr.replace("${offset}", offset)
+
+    const top = fill(probe.match(/left\.style\.top = `([^`]+)`/)![1])
+    expect(top).toBe(ours(stickyListStyle(100).top))
+
+    const cap = fill(probe.match(/left\.style\.maxHeight = `([^`]+)`/)![1])
+    expect(cap).toBe(ours(stickyListStyle(100).maxHeight))
   })
 })
 
