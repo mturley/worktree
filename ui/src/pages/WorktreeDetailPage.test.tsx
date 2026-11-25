@@ -338,13 +338,18 @@ describe("WorktreeDetailPage pinned cards", () => {
     window.history.replaceState({}, "", `/worktree/${encodeURIComponent("/wt/foo")}?resource=pr:o%2Fr%231`)
     setViewport("wide")
     wrap()
-    const activity = await screen.findByRole("tab", { name: /Activity/ })
-    expect(pinned(activity)).not.toBeNull()
+    // The tab bar's own style, not its nearest sticky ancestor: the feed
+    // column is itself sticky (it is its own scroller), so an ancestor walk
+    // would find the column whether or not the bar is pinned.
+    const bar = () => document.querySelector<HTMLElement>("[data-resource-tab-bar]")!
+    await screen.findByRole("tab", { name: /Activity/ })
+    expect(bar().style.position).toBe("sticky")
     cleanup()
 
     setViewport("wide", { tall: false })
     wrap()
-    expect(pinned(await screen.findByRole("tab", { name: /Activity/ }))).toBeNull()
+    await screen.findByRole("tab", { name: /Activity/ })
+    expect(bar().style.position).toBe("")
   })
 })
 
@@ -418,6 +423,78 @@ describe("WorktreeDetailPage list scroll order", () => {
     wrap()
     await screen.findByRole("tab", { name: "Notes" })
     expect(overflowY()).toBe("auto")
+    expect(instances).toHaveLength(0)
+  })
+
+  /** The right-hand column, which is its own scroller when wide. */
+  const feedCol = () => document.querySelector<HTMLElement>('[data-tooltip-layer="content"]')
+
+  it("gives the feed column its own scroller, wide", async () => {
+    await offNotes()
+    cardVisible(true)
+    const col = feedCol()!
+    expect(col.style.position).toBe("sticky")
+    expect(col.style.height).toContain("100dvh")
+    // Held still while the card is visible, so the wheel goes to the page.
+    expect(col.style.overflowY).toBe("hidden")
+  })
+
+  it("lets the feed column scroll once the card has gone", async () => {
+    await offNotes()
+    cardVisible(false)
+    expect(feedCol()!.style.overflowY).toBe("auto")
+  })
+
+  it("pins the activity header against the feed column's own padding", async () => {
+    await offNotes()
+    const header = document.querySelector<HTMLElement>("[data-activity-header]")!
+    // Inside a scroller, `top` is measured inside its padding; see pinnedStyle.
+    expect(header.style.top).toBe("calc(-1 * var(--grid-col-padding))")
+  })
+
+  it("keeps a scrolled feed column scrollable when the card comes back", async () => {
+    // The trap useColumnScrolls exists for, at the page level: the feed is
+    // scrolled deep, the page goes back up, the card returns. Frozen there,
+    // the feed above its own offset would be unreachable.
+    await offNotes()
+    cardVisible(false)
+    const col = feedCol()!
+    col.scrollTop = 200
+    fireEvent.scroll(col)
+    cardVisible(true)
+    expect(col.style.overflowY).toBe("auto")
+    // The list column, still at its own top, does hand the wheel over.
+    expect(overflowY()).toBe("hidden")
+  })
+
+  it("gives the feed column its own scroller on the Notes tab too, with nothing to wait for", async () => {
+    // On Notes the card is inside the LEFT column, so there is nothing above
+    // the Grid, no flip to wait for, and the page has zero travel — which is
+    // exactly HomePage's model.
+    setViewport("wide")
+    wrap()
+    await screen.findByRole("tab", { name: "Notes" })
+    expect(feedCol()!.style.overflowY).toBe("auto")
+    expect(overflowY()).toBe("auto")
+    expect(instances).toHaveLength(0)
+  })
+
+  it("leaves the narrow layout scrolling the document", async () => {
+    setViewport("narrow")
+    wrap()
+    await screen.findByRole("tab", { name: "Notes" })
+    // No side columns at all, so nothing is a column scroller and nothing is
+    // observed: the document scrolls, as it must for mobile address bars.
+    expect(feedCol()).toBeNull()
+    expect(instances).toHaveLength(0)
+  })
+
+  it("leaves the diff drill-down's own scroller alone", async () => {
+    window.history.replaceState({}, "", `/worktree/${encodeURIComponent("/wt/foo")}?diff=1`)
+    setViewport("wide")
+    wrap()
+    await screen.findByTestId("diff-view")
+    expect(feedCol()).toBeNull()
     expect(instances).toHaveLength(0)
   })
 
@@ -790,12 +867,32 @@ describe("WorktreeDetailPage scroll model", () => {
 
   it("does not pin the page to the viewport height", async () => {
     // `height: 100dvh` on the shell is what made the page own its scrolling.
+    // Wide, the two columns below the card are viewport-high scrollers by
+    // design, and nothing above them may be: an overflow or a height on an
+    // ancestor is what kills the sticky header and the mobile address bar.
     setViewport("wide")
+    wrap()
+    await screen.findByRole("button", { name: "Delete worktree" })
+    const sized = [...document.querySelectorAll<HTMLElement>("div")]
+      .filter((el) => el.style.height.includes("vh"))
+    expect(sized).toHaveLength(2)
+    for (const col of sized) {
+      for (let a = col.parentElement; a; a = a.parentElement) {
+        expect(a.style.height).toBe("")
+        expect(a.style.overflowY).toBe("")
+      }
+    }
+  })
+
+  it("leaves the narrow page scrolling the document outright", async () => {
+    // The mobile case the rule exists for: no column scrollers at all, so
+    // the document scrolls and the browser can hide its address bar.
+    setViewport("narrow")
     wrap()
     await screen.findByRole("button", { name: "Delete worktree" })
     const heights = [...document.querySelectorAll<HTMLElement>("div")]
       .map((el) => el.style.height)
-      .filter((h) => h.includes("dvh") || h.includes("vh"))
+      .filter((h) => h.includes("vh"))
     expect(heights).toEqual([])
   })
 })
@@ -1627,8 +1724,9 @@ describe("WorktreeDetailPage tasks", () => {
     expect(header.style.position).toBe("sticky")
     expect(header).toHaveAttribute("data-tooltip-layer", "pinned")
     expect(header).not.toContainElement(panel)
-    // Not in the page header either: nothing sticky carries it.
-    expect(panel.closest("[style*=sticky]")).toBeNull()
+    // Not inside a pinned block: the feed column that holds it is sticky, so
+    // what matters is the pinned marker, not stickiness itself.
+    expect(panel.closest("[data-tooltip-layer=pinned]")).toBeNull()
     const bar = within(header).getByRole("tablist")
     expect(panel.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(bar).getByTestId("activity-controls")).toBeInTheDocument()

@@ -44,17 +44,26 @@ interface ResourceDetailPaneProps {
   onRemoved?: () => void
   /** Refetch the worktree's resources (used after a Slack details save). */
   onResourceChanged?: () => void
-  /** Height (px) of the page's sticky header, so a Slack thread's initial
-   *  scroll can keep its unread divider below it. */
+  /** The band (px) above the usable area of whatever scrolls this pane, so a
+   *  Slack thread's initial scroll can keep its unread divider below it.
+   *  Wide, this pane is inside the feed column's own scroller and there is no
+   *  band, so 0; narrow, the document scrolls and it is the page header's
+   *  height. */
   topInset?: number
   /** Notification state for the card's switch; see ResourceNotifyContext. */
   notify?: ResourceNotifyContext
   /**
-   * PR/Jira only: pin the tab bar this far (px) from the top of the
-   * viewport — the page header's height — so the activity or linked
-   * resources scroll beneath it. The card above it scrolls away. Omitted, nothing is pinned.
+   * PR/Jira only: pin the tab bar this far from the top of whatever scrolls
+   * this pane, so the activity or linked resources scroll beneath it while
+   * the card above it scrolls away. Omitted, nothing is pinned.
+   *
+   * Wide this is `FEED_PIN_TOP`, the feed column's padding negated, because
+   * `top` inside a scroller is measured inside its padding and the bar pins
+   * flush with the column's edge. Hence `string` as well as `number`. The
+   * COVER stays md either way: that is the bar's own gap to the card above
+   * it, which has nothing to do with what scrolls.
    */
-  stickyTop?: number
+  stickyTop?: number | string
   /** Slack only: a message to bring into view; see ThreadView. */
   focus?: { ts: string; key: number }
   /** Resource ID of the PR the worktree has checked out; marked when this is that PR. */
@@ -83,7 +92,7 @@ function TimelineBody({
   onRemoved?: () => void
   onResourceChanged?: () => void
   notify?: ResourceNotifyContext
-  stickyTop?: number
+  stickyTop?: number | string
   checkedOut?: boolean
 }) {
   const search = useSearchQuery()
