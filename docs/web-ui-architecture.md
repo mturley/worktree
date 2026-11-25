@@ -3013,6 +3013,9 @@ way:
   pinned on the same condition. All of these use `lib/stickyList.ts`'s
   `pinnedStyle`. The task panel is never inside these pinned blocks: it
   sits above them and scrolls away; see "Task lists in the UI".
+  The geometry all of this rests on is checked in a browser, not in the test
+  suite — jsdom has no layout — by `ui/probes/detail-page-geometry.html`;
+  see `ui/probes/README.md` for when to run it.
   Off the Notes tab the details card sits above the Grid, and the resource
   list column hands a DOWNWARD WHEEL to the page until that card has
   scrolled under the header, so both columns scroll in the same order:
