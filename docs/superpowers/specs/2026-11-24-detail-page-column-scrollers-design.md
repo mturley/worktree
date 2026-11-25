@@ -1,5 +1,32 @@
 # Worktree detail page: the columns own their scroll
 
+> **ABANDONED — built, tried in use, reverted.** Kept as the record of an
+> approach that worked and was still wrong.
+>
+> It was implemented in full (`2026-11-25-detail-page-column-scrollers.md`),
+> reviewed, and installed. It did what this document says: the page's travel
+> became the card's height, so a gesture ended at the card instead of running
+> on into the activity feed. Measured, tested, no Critical findings.
+>
+> The user then tried it and preferred what it removed. The inertia carrying
+> into the activity feed — the complaint this whole document is a response
+> to — turned out to be fine, and a gesture that stops dead at the card's end
+> felt worse than one that keeps going. Reverted in favour of the model in
+> `2026-11-23-list-scroll-chaining-design.md`, which ships.
+>
+> **What to take from it if this is ever reopened.** The diagnosis in "Intent"
+> still holds: a browser latches a gesture to the scroller it starts on, and
+> nothing re-targets it mid-inertia. So "the page scrolls the card away, then
+> the column scrolls" is always TWO gestures, and the only question is what
+> the first gesture's leftover inertia does. This document's answer was
+> "nothing, it hits a boundary"; in use, "it scrolls the feed" reads better.
+> A one-gesture answer needs the list to scroll immediately, which means
+> giving up the ordering — approach 2 below, which is where to start.
+>
+> The non-goal "One-gesture scrolling" was the live risk, and it is what sank
+> this: stated, accepted, and still not what was wanted once it was under the
+> user's hands.
+
 ## Intent
 
 The resource list column now waits for the details card to scroll away before
