@@ -2,7 +2,7 @@ import { Badge, Box, Group, Paper, Stack, Text } from "@mantine/core"
 import { useLocation } from "wouter"
 import { useCmuxMatches } from "../api/cmux"
 import type { ResourceDTO, WorktreeSummary } from "../api/types"
-import { relatedSummary } from "../lib/resourceSummary"
+import { CollapsedResourceRow } from "./CollapsedResourceRow"
 import { CmuxWorkspaceSection } from "./CmuxWorkspaceSection"
 import { useListeners } from "../lib/listenersStore"
 import { ListeningPorts } from "./ListeningPorts"
@@ -30,6 +30,13 @@ interface WorktreeCardProps {
    * are already there.
    */
   clickable?: boolean
+  /**
+   * List every focus resource in full instead of just the first. For
+   * Unreads only, which rebuilds the card's focus list to the resources
+   * with unread activity — listing those is that mode's whole purpose, and
+   * the narrowed list is short.
+   */
+  listAllFocus?: boolean
 }
 
 /**
@@ -70,11 +77,10 @@ function FocusResourceLine({ r, notifyAll }: { r: ResourceDTO; notifyAll: boolea
   )
 }
 
-export function WorktreeCard({ w, clickable = true }: WorktreeCardProps) {
+export function WorktreeCard({ w, clickable = true, listAllFocus = false }: WorktreeCardProps) {
   const [, navigate] = useLocation()
   const href = `/worktree/${encodeURIComponent(w.path)}`
   const name = worktreeName(w.path)
-  const related = relatedSummary(w.related_by_type)
   const l = useListeners(w.path)
   const listening = l?.enabled && l.ports.length > 0 ? l : null
   // Settings' "Enable notifications" off hides the bell (the toggle is kept).
@@ -98,9 +104,14 @@ export function WorktreeCard({ w, clickable = true }: WorktreeCardProps) {
     : null
   // A via hit on a focus resource whose visible field (title, name, key)
   // holds the term is already shown, highlighted, on its focus line below.
+  // Only the FIRST focus resource gets such a line — the rest are collapsed
+  // behind icons that highlight nothing — so a match on any other one still
+  // needs the why line to be visible at all.
+  const listed = listAllFocus ? w.focus_resources : w.focus_resources.slice(0, 1)
+  const collapsedFocus = listAllFocus ? [] : w.focus_resources.slice(1)
   const suppressVia = Boolean(
     match?.field === "resource" && match.viaField && VISIBLE_FIELDS.has(match.viaField) &&
-      w.focus_resources.some((r) => r.type === match.viaType && r.id === match.viaId),
+      listed.some((r) => r.type === match.viaType && r.id === match.viaId),
   )
 
   // The anchor is the inner Box, not the Paper, because the cmux section
@@ -202,25 +213,36 @@ export function WorktreeCard({ w, clickable = true }: WorktreeCardProps) {
               <NotesMarkdown text={w.notes} plainLinks />
             </Box>
           )}
-          {w.focus_resources.length > 0 && (
+          {listed.length > 0 && (
+            // ONE focus resource in full, however many there are (unless
+            // listAllFocus says otherwise): this card sits in a list that
+            // has to stay scannable, and a worktree focusing four resources
+            // would otherwise own four blocks of it.
             // Set apart from the identity/notes lines above it.
             <Stack gap="sm" mt="xs">
-              {w.focus_resources.map((r) => (
+              {listed.map((r) => (
                 <FocusResourceLine key={`${r.type}:${r.id}`} r={r} notifyAll={Boolean(w.notify_all)} />
               ))}
             </Stack>
           )}
-          {related && (
-            // Related resources are not listed individually — they are the
-            // ones you did not mark as the point of this worktree — so this
-            // line is the only place their shape shows. Named by type, since
-            // "2 related Slack threads" tells you where to look and a bare
-            // total does not. Indented like the resource lines above, so it
-            // reads as the tail of that list rather than a new fact.
-            <Text size="xs" c="dimmed" pl={TYPE_LINE_INDENT}>
-              {`+ ${related}`}
-            </Text>
-          )}
+          {/* Everything the card does not list: the remaining focus
+              resources, then the related ones — the ones you did not mark as
+              the point of this worktree. A count and one hoverable icon per
+              resource, so their shape is visible at a glance and their
+              detail is a hover away. Indented like the resource line above,
+              so they read as the tail of that list rather than a new fact. */}
+          <CollapsedResourceRow
+            resources={collapsedFocus}
+            noun="focus"
+            indent={TYPE_LINE_INDENT}
+          />
+          <CollapsedResourceRow
+            resources={w.related_resources ?? []}
+            // An older cached response has the count but not the resources.
+            count={w.related_resources?.length ?? w.related_count}
+            noun="related"
+            indent={TYPE_LINE_INDENT}
+          />
         </Stack>
       </Box>
     </Paper>

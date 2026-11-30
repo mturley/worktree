@@ -248,6 +248,9 @@ export function HomePage() {
       )}
       <WorktreeList
       items={shownWorktrees}
+      // Unreads only narrows each card to its unread resources
+      // (filterWorktreeByUnread); listing them all is the point of the mode.
+      listAllFocus={unreadOnly}
       // Only once there are worktrees to hide: with none at all, the usual
       // "create one" hint is the more useful thing to say.
       emptyText={sortedWorktrees.length === 0 ? undefined : null}

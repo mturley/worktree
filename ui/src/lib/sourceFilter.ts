@@ -24,8 +24,13 @@ export function matchesSources(type: string, sources: string[]): boolean {
 
 /**
  * A home-page worktree card narrowed to the selected sources: its focus
- * resources and related counts keep only those types. Returns null when the
- * worktree follows nothing of those types, so the card can be dropped.
+ * resources, its related resources and its related counts keep only those
+ * types. Returns null when the worktree follows nothing of those types, so
+ * the card can be dropped.
+ *
+ * The related RESOURCES are narrowed as well as the counts because the card
+ * draws one icon per related resource: filtering only the counts would leave
+ * a filtered-out type's icon sitting on the row.
  *
  * The card's unread badge and edge are left as they are — they are
  * worktree-wide aggregates from the backend, with no per-type breakdown to
@@ -38,5 +43,6 @@ export function filterWorktreeBySources(w: WorktreeSummary, sources: string[]): 
     Object.entries(w.related_by_type ?? {}).filter(([t, n]) => n > 0 && matchesSources(t, sources)),
   )
   if (focus.length === 0 && Object.keys(relatedByType).length === 0) return null
-  return { ...w, focus_resources: focus, related_by_type: relatedByType }
+  const related = w.related_resources?.filter((r) => matchesSources(r.type, sources))
+  return { ...w, focus_resources: focus, related_by_type: relatedByType, related_resources: related }
 }

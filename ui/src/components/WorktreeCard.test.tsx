@@ -68,10 +68,12 @@ describe("WorktreeCard", () => {
     expect(screen.getByText(/odh/)).toBeInTheDocument()
   })
 
-  it("shows the PR number and Jira key on each focus resource's first line", () => {
+  it("shows the PR number on the one focus resource it lists in full", () => {
     wrap(<WorktreeCard w={summary} />)
     expect(screen.getByText("PR #1")).toBeInTheDocument()
-    expect(screen.getByText("J-1")).toBeInTheDocument()
+    // The second focus resource is collapsed; its key is on its icon, not
+    // on a type line of its own.
+    expect(screen.queryByText("J-1")).toBeNull()
   })
 
   it("introduces each focus resource like its resource card: type line, then title", () => {
@@ -107,12 +109,11 @@ describe("WorktreeCard", () => {
     expect(screen.getByText("Thread in #ops")).toBeInTheDocument()
   })
 
-  it("names each focus resource as plain content, never as its own link", () => {
+  it("names the listed focus resource as plain content, never as its own link", () => {
     wrap(<WorktreeCard w={summary} />)
     // The card is one big target; small per-resource links made it fiddly to
     // hit, and picking a resource is one easy click away on the detail page.
     expect(screen.getByText(/Fix the widget/)).toBeInTheDocument()
-    expect(screen.getByText(/Investigate flux/)).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: /Fix the widget/ })).not.toBeInTheDocument()
     expect(screen.getByLabelText("open")).toBeInTheDocument()
   })
@@ -269,33 +270,82 @@ describe("WorktreeCard meta line", () => {
   })
 })
 
-describe("WorktreeCard related resources", () => {
-  it("names related resources by type, not just a total", () => {
-    // Related resources are deliberately not listed individually, so this
-    // line is the only place their shape shows. "2 related Slack threads"
-    // tells you where to look; "2 related resources" does not.
-    wrap(<WorktreeCard w={{ ...summary, related_count: 3, related_by_type: { slack: 2, jira: 1 } }} />)
-    // Ordered by the shared TYPE_ORDER (pr, jira, slack) so this line reads
-    // in the same sequence as the primary counts elsewhere, regardless of
-    // the order the map happens to arrive in.
-    expect(screen.getByText("+ 1 related Jira issue, 2 related Slack threads")).toBeInTheDocument()
+describe("WorktreeCard collapsed resources", () => {
+  const jira = (id: string): ResourceDTO =>
+    ({ type: "jira", id, url: `https://jira/browse/${id}`, primary: false }) as ResourceDTO
+  const thread = (id: string): ResourceDTO =>
+    ({ type: "slack", id, url: "https://slack/x", primary: false }) as ResourceDTO
+
+  it("shows only the first focus resource in full", () => {
+    // A worktree with several focus resources used to own a tall card, which
+    // is what the home page's list cannot afford. One in full, the rest as a
+    // line of icons.
+    wrap(<WorktreeCard w={summary} />)
+    expect(screen.getByText("PR #1")).toBeInTheDocument()
+    expect(screen.getByText(/Fix the widget/)).toBeInTheDocument()
+    expect(screen.queryByText(/Investigate flux/)).toBeNull()
+    expect(screen.getByText("+ 1 more focus")).toBeInTheDocument()
+    // The collapsed one is still named, by its icon.
+    expect(screen.getByRole("img", { name: "J-1" })).toBeInTheDocument()
   })
 
-  it("uses the singular for exactly one of a type", () => {
-    wrap(<WorktreeCard w={{ ...summary, related_count: 1, related_by_type: { slack: 1 } }} />)
-    expect(screen.getByText("+ 1 related Slack thread")).toBeInTheDocument()
+  it("collapses nothing with a single focus resource", () => {
+    wrap(<WorktreeCard w={{ ...summary, focus_resources: [summary.focus_resources[0]] }} />)
+    expect(screen.queryByText(/more focus/)).toBeNull()
   })
 
-  it("says nothing when there are none", () => {
-    wrap(<WorktreeCard w={{ ...summary, related_count: 0, related_by_type: {} }} />)
+  it("shows both collapsed lines, the focuses before the related ones", () => {
+    wrap(<WorktreeCard w={{
+      ...summary,
+      focus_resources: [...summary.focus_resources, jira("J-2")],
+      related_count: 2,
+      related_resources: [jira("J-9"), thread("C1:1.1")],
+    }} />)
+    const focuses = screen.getByText("+ 2 more focuses")
+    const related = screen.getByText("+ 2 related")
+    expect(focuses.compareDocumentPosition(related) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // One icon per resource in each row: the two collapsed focuses, then
+    // the two related ones. (The listed resource's own status icon is on
+    // its type line, not in a row.)
+    const names = (noun: string) =>
+      Array.from(document.querySelectorAll(`[data-collapsed-resource-row="${noun}"] [role="img"]`))
+        .map((el) => el.getAttribute("aria-label"))
+    expect(names("focus")).toEqual(["J-1", "J-2"])
+    expect(names("related")).toEqual(["J-9", "C1:1.1"])
+  })
+
+  it("shows the related count without icons when the response predates related_resources", () => {
+    // An older cached response carries the count but not the resources. The
+    // count is still true, so the line stays — with nothing to hover.
+    wrap(<WorktreeCard w={{ ...summary, related_count: 2, related_resources: undefined }} />)
+    expect(screen.getByText("+ 2 related")).toBeInTheDocument()
+    const row = document.querySelector('[data-collapsed-resource-row="related"]') as HTMLElement
+    expect(row.querySelectorAll('[role="img"]')).toHaveLength(0)
+  })
+
+  it("says nothing about related resources when there are none", () => {
+    wrap(<WorktreeCard w={{ ...summary, related_count: 0, related_resources: [] }} />)
     expect(screen.queryByText(/related/)).toBeNull()
   })
 
-  it("says nothing when an older cached response omits the breakdown", () => {
-    // related_by_type is absent on a response cached before the field existed.
-    // Better to show no line than to render "+ undefined".
-    wrap(<WorktreeCard w={{ ...summary, related_count: 2, related_by_type: undefined }} />)
-    expect(screen.queryByText(/related/)).toBeNull()
+  it("lists every focus resource when the page asks it to", () => {
+    // Unreads only rebuilds a card's focus list to the unread resources
+    // alone — listing them is the whole point of that mode, so nothing is
+    // collapsed there.
+    wrap(<WorktreeCard w={summary} listAllFocus />)
+    expect(screen.getByText(/Fix the widget/)).toBeInTheDocument()
+    expect(screen.getByText(/Investigate flux/)).toBeInTheDocument()
+    expect(screen.queryByText(/more focus/)).toBeNull()
+  })
+
+  it("is still a single link covering the whole card", () => {
+    // The icons are hover targets, not links: the card stays one target.
+    wrap(<WorktreeCard w={{
+      ...summary,
+      related_count: 1,
+      related_resources: [jira("J-9")],
+    }} />)
+    expect(screen.getAllByRole("link")).toHaveLength(1)
   })
 })
 
@@ -400,6 +450,14 @@ describe("WorktreeCard via-resource match line", () => {
   it("keeps the line for a related resource", () => {
     searched(["zucchini"], [...summary.focus_resources, related])
     expect(screen.getByTestId("match-why")).toHaveTextContent("via J-9")
+  })
+
+  it("keeps the line for a match on a collapsed focus resource", () => {
+    // Only the first focus resource is listed, so only its fields can be
+    // highlighted. A match on any other one needs the why line to show at
+    // all — the resource itself is behind an icon.
+    searched(["flux"], summary.focus_resources)
+    expect(screen.getByTestId("match-why")).toBeInTheDocument()
   })
 
   it("keeps the line for a hidden field on a focus resource", () => {

@@ -2991,23 +2991,36 @@ the sort choice reaches it.
 
 Resource *selection* is a `WorktreeDetailPage` concern only — it happens by
 clicking a `ResourceCard` in `ResourceList`. A `FocusResourceLine` in a
-`WorktreeCard` (home page or detail-page header) is an external link straight
-to the resource (GitHub/Jira/Slack), not a selection affordance — there is no
-way to select a resource from the home page. Selecting a resource and viewing
+`WorktreeCard` is plain content, not a link and not a selection affordance:
+the card is one click target (the worktree), and there is no way to select a
+resource from the home page. Selecting a resource and viewing
 it at different widths are two independent concerns, deliberately kept that
 way:
 
 - **`WorktreeCard`** (`components/WorktreeCard.tsx`) is the resource-summary
   card for one worktree — branch name, resource-count summary, and (via the
-  `focus_resources` field on `worktreeSummary`, see above) a line per focus
-  resource with its status icon and title/link. It is **shared** by
-  `HomePage` (rendered inside `WorktreeList`, `clickable` — the whole card
-  navigates to the worktree detail page, `FocusResourceLine` links stop
-  propagation so they open the resource instead) and by
-  `WorktreeDetailPage`'s own header (rendered with `clickable={false}`,
-  since you're already on that page). One component, one rendering of a
-  worktree's identity, used in both places rather than two ad hoc renders
-  drifting apart.
+  `focus_resources` field on `worktreeSummary`, see above) the FIRST focus
+  resource in full — its type line, status icon and title. Everything else
+  collapses into `CollapsedResourceRow` lines beneath it: `+ N more focuses`
+  for the remaining focus resources, then `+ N related` for
+  `related_resources`. Each row is a count plus one brand icon PER resource,
+  in the canonical type order (`byTypeOrder`, `lib/resourceSummary.ts`),
+  every icon previewing its own resource on hover through the same
+  `ResourceHoverCard` the task list's link chips use — so running the mouse
+  along a row reads out what the worktree follows without opening it. One
+  resource in full is a deliberate ceiling: the home page is a list that has
+  to stay scannable, and a worktree focusing four resources would otherwise
+  own four blocks of it. A response cached before `related_resources`
+  existed still gets the related line, from `related_count`, with no icons.
+  The card is rendered by `HomePage` inside `WorktreeList` (`clickable` —
+  the whole card navigates to the worktree detail page, and nothing inside
+  it competes for the click); `WorktreeDetailPage` has its own
+  `WorktreeDetailCard` instead.
+
+  Because only the listed resource's fields can be highlighted, the card's
+  search `suppressVia` check applies to that ONE resource: a match on a
+  collapsed resource keeps its `MatchWhy` line, which is then the only
+  visible explanation of the hit.
   Under the Repo/Branch line it adds "Listening on 4091, 9000" (`ListeningPorts`,
   ports outside the reserved range in red) when the stream's listeners snapshot
   (`useListeners`) is enabled and the worktree has ports; hidden otherwise.

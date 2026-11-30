@@ -20,7 +20,12 @@ describe("filterWorktreeByUnread", () => {
   })
 
   it("lists related resources with unreads after the focus ones, and drops the related line", () => {
-    const w = wt({ focus_resources: [res("pr", "1", { unread_count: 1 })], related_by_type: { slack: 2, jira: 1 } })
+    const w = wt({
+      focus_resources: [res("pr", "1", { unread_count: 1 })],
+      related_count: 3,
+      related_by_type: { slack: 2, jira: 1 },
+      related_resources: [res("slack", "s1", { primary: false }), res("slack", "s2", { primary: false }), res("jira", "J-2", { primary: false })],
+    })
     const followed = [
       res("pr", "1", { unread_count: 1 }),
       res("slack", "s1", { primary: false, has_unread: true }),
@@ -30,6 +35,9 @@ describe("filterWorktreeByUnread", () => {
     const out = filterWorktreeByUnread(w, followed)
     expect(out.focus_resources.map((r) => r.id)).toEqual(["1", "s1", "J-2"])
     expect(out.related_by_type).toEqual({})
+    // The card counts the related RESOURCES when it has them, so clearing
+    // the per-type map alone would leave the line standing.
+    expect(out.related_resources).toEqual([])
   })
 
   it("does not repeat a focus resource that the followed list also holds", () => {

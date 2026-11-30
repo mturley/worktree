@@ -11,8 +11,10 @@ import { hasUnread } from "./unread"
  * the Resources tab's all-resources query has them), already narrowed to the
  * selected sources. Until it loads, only the focus resources are narrowed.
  *
- * The "+ N related" line is dropped: every related resource it would count
- * is either listed now or has nothing unread.
+ * The "+ N related" line is dropped — both the per-type counts and the
+ * resources behind it, since the card counts the resources when it has them:
+ * every related resource that line would stand for is either listed now or
+ * has nothing unread.
  */
 export function filterWorktreeByUnread(w: WorktreeSummary, followed: ResourceDTO[] | undefined): WorktreeSummary {
   const key = (r: ResourceDTO) => `${r.type}:${r.id}`
@@ -22,5 +24,6 @@ export function filterWorktreeByUnread(w: WorktreeSummary, followed: ResourceDTO
     ...w,
     focus_resources: [...w.focus_resources.filter(hasUnread), ...related],
     related_by_type: {},
+    related_resources: [],
   }
 }

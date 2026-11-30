@@ -47,6 +47,23 @@ describe("filterWorktreeBySources", () => {
     expect(out?.related_by_type).toEqual({ jira: 1 })
   })
 
+  it("keeps only related resources of the selected type", () => {
+    // The card shows one icon per related RESOURCE, so filtering the counts
+    // alone would leave a filtered-out type's icon on the row.
+    const w = wt({
+      related_count: 3,
+      related_by_type: { slack: 2, jira: 1 },
+      related_resources: [res("slack", "s1"), res("slack", "s2"), res("jira", "J-9")],
+    })
+    const out = filterWorktreeBySources(w, ["jira"])
+    expect(out?.related_resources?.map((r) => r.id)).toEqual(["J-9"])
+  })
+
+  it("drops a worktree whose related resources are all of other types", () => {
+    const w = wt({ related_count: 1, related_by_type: { slack: 1 }, related_resources: [res("slack", "s1")] })
+    expect(filterWorktreeBySources(w, ["jira"])).toBeNull()
+  })
+
   it("keeps a worktree whose only match is a related resource", () => {
     const w = wt({ focus_resources: [res("pr", "1")], related_by_type: { slack: 1 } })
     const out = filterWorktreeBySources(w, ["slack"])
