@@ -9,14 +9,50 @@ export function isDetailTab(v: string | null): v is DetailTab {
 }
 
 /**
+ * The tab last chosen while following cmux, remembered across worktrees.
+ *
+ * In sessionStorage rather than component state because the detail page is
+ * remounted for each worktree (the route is keyed by path), so a cmux-driven
+ * switch would drop anything a component held. Per browser tab, and surviving
+ * that tab's reload, for the same reasons as the follow flag itself
+ * (useFollowCmux).
+ */
+export const FOLLOW_CMUX_TAB_KEY = "worktree.followCmuxTab"
+
+function readFollowTab(): DetailTab | null {
+  try {
+    const v = window.sessionStorage.getItem(FOLLOW_CMUX_TAB_KEY)
+    return isDetailTab(v) ? v : null
+  } catch {
+    // Storage blocked (private windows throw): opening on cmux is the
+    // fallback, not an error.
+    return null
+  }
+}
+
+function writeFollowTab(tab: DetailTab | null): void {
+  try {
+    if (tab === null) window.sessionStorage.removeItem(FOLLOW_CMUX_TAB_KEY)
+    else window.sessionStorage.setItem(FOLLOW_CMUX_TAB_KEY, tab)
+  } catch {
+    // As above: the memory is a convenience, never worth failing a click.
+  }
+}
+
+/**
  * The tab a worktree's card opens on. Not remembered across worktrees: a tab
- * chosen for one worktree says nothing about the next. While following cmux
- * the page is the terminal's companion, so it opens on cmux; landing in the
- * diff drill-down opens on Code, the tab that drill-down belongs to.
+ * chosen for one worktree says nothing about the next. Landing in the diff
+ * drill-down opens on Code, the tab that drill-down belongs to.
+ *
+ * While following cmux, though, the worktree changes under the user because
+ * the terminal moved, not because they asked for another page — so the tab
+ * they were reading stays put (see FOLLOW_CMUX_TAB_KEY). Until they have
+ * chosen one, the page is the terminal's companion and opens on cmux.
  */
 function initialTab(following: boolean, inDiff: boolean): DetailTab {
   if (inDiff) return "code"
-  return following ? "cmux" : "notes"
+  if (!following) return "notes"
+  return readFollowTab() ?? "cmux"
 }
 
 /**
@@ -55,8 +91,17 @@ export function useDetailTab(path: string, inDiff: boolean): { tab: DetailTab; s
     if (activeTab !== tab && absenceKnown) setState({ path, tab: activeTab })
   }, [activeTab, tab, absenceKnown, path])
 
+  // A tab is only remembered for as long as following lasts: turning it back
+  // on makes the page the terminal's companion again, so it opens on cmux.
+  useEffect(() => {
+    if (!following) writeFollowTab(null)
+  }, [following])
+
   return {
     tab: activeTab,
-    select: (next) => setState({ path, tab: next }),
+    select: (next) => {
+      setState({ path, tab: next })
+      if (following) writeFollowTab(next)
+    },
   }
 }

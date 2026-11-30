@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
-import { render, cleanup, screen, waitFor } from "@testing-library/react"
+import { act, render, cleanup, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MantineProvider } from "@mantine/core"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { WorktreeDetailCard } from "./WorktreeDetailCard"
 import { useDetailTab } from "../hooks/useDetailTab"
+import { setFollowCmux } from "../hooks/useFollowCmux"
 import { setListeners } from "../lib/listenersStore"
 import type { WorktreeGit, WorktreeInfo, WorktreeSummary } from "../api/types"
 
@@ -746,7 +747,17 @@ describe("cmux tab", () => {
     await waitFor(() => selected(/notes/i))
   })
 
-  it("opens every worktree on the cmux tab while following cmux", async () => {
+  it("opens the first worktree on the cmux tab while following cmux", async () => {
+    window.sessionStorage.setItem("worktree.followCmuxFocus", "true")
+    worktreeInfo.mockResolvedValue(info())
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(tree(client, summary()))
+    await waitFor(() => selected(/cmux/i))
+  })
+
+  // cmux moving the page to another worktree is not the user asking for a
+  // different page, so it must not take away the tab they were reading.
+  it("keeps the chosen tab across worktrees while following cmux", async () => {
     window.sessionStorage.setItem("worktree.followCmuxFocus", "true")
     worktreeInfo.mockResolvedValue(info())
     const user = userEvent.setup()
@@ -754,6 +765,19 @@ describe("cmux tab", () => {
     const { rerender } = render(tree(client, summary()))
     await waitFor(() => selected(/cmux/i))
     await user.click(screen.getByRole("tab", { name: /environment/i }))
+    rerender(tree(client, summary({ path: "/wt/bar" })))
+    await waitFor(() => selected(/environment/i))
+  })
+
+  it("forgets the chosen tab once following is turned off", async () => {
+    window.sessionStorage.setItem("worktree.followCmuxFocus", "true")
+    worktreeInfo.mockResolvedValue(info())
+    const user = userEvent.setup()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { rerender } = render(tree(client, summary()))
+    await user.click(await screen.findByRole("tab", { name: /environment/i }))
+    act(() => setFollowCmux(false))
+    act(() => setFollowCmux(true))
     rerender(tree(client, summary({ path: "/wt/bar" })))
     await waitFor(() => selected(/cmux/i))
   })

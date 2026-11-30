@@ -942,9 +942,13 @@ stored in the worktree-owned `worktree_notes` table (keyed by registry path).
   environment out side by side). The tab therefore lives in the page
   (`hooks/useDetailTab.ts`), not the card, and switching between the
   placements remounts the card. The tab is not remembered across worktrees:
-  each worktree's page opens on Notes, or on cmux while "Follow cmux" is on
-  (the page is then the terminal's companion), or on Code when landing in the
-  `?diff` drill-down. Narrow has no side
+  each worktree's page opens on Notes, or on Code when landing in the `?diff`
+  drill-down. While "Follow cmux" is on it is remembered, in sessionStorage
+  (`FOLLOW_CMUX_TAB_KEY`) because the page is remounted per worktree: cmux
+  moving the page to another worktree is not the user asking for a different
+  page, so the tab they were reading stays. Until they have picked one the
+  page is the terminal's companion and opens on cmux, and turning following
+  off forgets the choice. Narrow has no side
   column: the card is always under the header. Clicking the worktree title to
   reset the page also returns the card to Notes.
 - **Task checkboxes are clickable in the read-only view**, like a GitHub
