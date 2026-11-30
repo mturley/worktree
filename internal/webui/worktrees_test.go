@@ -14,6 +14,7 @@ import (
 	watcherdb "github.com/mturley/watcher/db"
 	wdb "github.com/mturley/worktree/internal/db"
 	"github.com/mturley/worktree/internal/notes"
+	"github.com/mturley/worktree/internal/notifyprefs"
 	"github.com/mturley/worktree/internal/registry"
 	"github.com/mturley/worktree/internal/resources"
 	"github.com/mturley/worktree/internal/testgit"
@@ -204,6 +205,11 @@ func TestWorktreesEndpointRelatedResources(t *testing.T) {
 	resources.Add(conn, wtPath, resources.Resource{Type: "jira", ID: "J-1", URL: "u2", Related: true})
 	resources.Add(conn, wtPath, resources.Resource{Type: "slack", ID: "C1:1.1", URL: "u3", Related: true})
 
+	// An explicit per-resource notification toggle on one of them.
+	if err := notifyprefs.SetResource(conn, wtPath, "jira", "J-1", true); err != nil {
+		t.Fatal(err)
+	}
+
 	jiraState := `{"summary":"Investigate flux","status":"In Progress"}`
 	if err := watcherdb.UpsertResourceState(conn, "jira", "J-1", jiraState, "2026-11-01T00:00:00Z", "2026-11-01T00:05:00Z"); err != nil {
 		t.Fatal(err)
@@ -251,6 +257,16 @@ func TestWorktreesEndpointRelatedResources(t *testing.T) {
 	// Enriched from watcher_resource_state exactly like a focus resource.
 	if b1.RelatedResources[0].Title != "Investigate flux" || b1.RelatedResources[0].Status != "In Progress" {
 		t.Fatalf("related resource not enriched: %+v", b1.RelatedResources[0])
+	}
+	// "Enriched the same way" includes the fields that come from outside
+	// watcher_resource_state: a related resource's notify toggle and its
+	// open task count. open_task_count has no omitempty, so leaving it
+	// unset would assert zero open tasks on the wire.
+	if !b1.RelatedResources[0].Notify {
+		t.Fatalf("related resource's notify toggle lost: %+v", b1.RelatedResources[0])
+	}
+	if b1.RelatedResources[1].Notify {
+		t.Fatalf("related resource reports a notify toggle it does not have: %+v", b1.RelatedResources[1])
 	}
 	// A related resource is never primary, and never shows up as a focus one.
 	if b1.RelatedResources[0].Primary {

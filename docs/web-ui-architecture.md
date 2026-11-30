@@ -3010,8 +3010,13 @@ way:
   along a row reads out what the worktree follows without opening it. One
   resource in full is a deliberate ceiling: the home page is a list that has
   to stay scannable, and a worktree focusing four resources would otherwise
-  own four blocks of it. A response cached before `related_resources`
-  existed still gets the related line, from `related_count`, with no icons.
+  own four blocks of it. An icon whose resource has unread activity is
+  washed and ringed blue, and says "unread" in its accessible name: the
+  card's badge and edge are worktree-wide aggregates, so the icons are the
+  only thing on the card that says WHICH resource the unread activity is
+  on (the full resource lines they replaced carried an `UnreadDot`). A
+  response cached before `related_resources` existed still gets the
+  related line, from `related_count`, with no icons.
   The card is rendered by `HomePage` inside `WorktreeList` (`clickable` —
   the whole card navigates to the worktree detail page, and nothing inside
   it competes for the click); `WorktreeDetailPage` has its own

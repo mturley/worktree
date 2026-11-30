@@ -76,6 +76,17 @@ describe("CollapsedResourceRow", () => {
     expect(iconNames()).toEqual(["g#7"])
   })
 
+  it("marks an icon whose resource has unread activity", () => {
+    // The card's badge says SOMETHING is unread; the row has to say which
+    // one, as the full resource lines it replaced did with their dots.
+    wrap(<CollapsedResourceRow
+      noun="related"
+      resources={[r("jira", "J-1", { unread_count: 2 }), r("jira", "J-2")]}
+    />)
+    expect(screen.getByRole("img", { name: "J-1, unread" })).toBeInTheDocument()
+    expect(screen.getByRole("img", { name: "J-2" })).toBeInTheDocument()
+  })
+
   it("previews a resource on hover, as the task list does", async () => {
     const user = userEvent.setup()
     vi.spyOn(api, "allResources").mockResolvedValue([

@@ -234,3 +234,48 @@ func TestListJSONHasName(t *testing.T) {
 		}
 	}
 }
+
+// A RELATED resource in list --json carries the same time semantics as a
+// focus one: the resource's own time under resource_updated_at, and
+// updated_at reserved for the custom-name write (docs/cli.md). The summary's
+// own related_resources would serialize its state time as updated_at, which
+// in this output means something else entirely.
+func TestListJSONRelatedResourcesTimes(t *testing.T) {
+	live, _ := seedReadFixture(t)
+	conn, err := wdb.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := resources.Add(conn, live, resources.Resource{Type: "jira", ID: "J-1", URL: "https://jira/J-1", Related: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(`INSERT INTO watcher_resource_state (resource_type, resource_id, state_json, resource_updated_at, watcher_updated_at)
+		VALUES ('jira', 'J-1', '{"summary":"s"}', '2026-09-01T00:00:00Z', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := resources.SetMetaAt(conn, "jira", "J-1", "named", "", "2026-10-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runCLI(t, "list", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	var got []map[string]any
+	decodeEnvelope(t, out, "worktrees", &got)
+	var related map[string]any
+	for _, w := range got {
+		if w["path"] != live {
+			continue
+		}
+		for _, r := range w["related_resources"].([]any) {
+			related = r.(map[string]any)
+		}
+	}
+	if related == nil {
+		t.Fatalf("related resource missing: %s", out)
+	}
+	if related["updated_at"] != "2026-10-01T00:00:00Z" || related["resource_updated_at"] != "2026-09-01T00:00:00Z" {
+		t.Errorf("related = %v", related)
+	}
+}

@@ -1,6 +1,7 @@
 import { Group, Text } from "@mantine/core"
 import type { ResourceDTO } from "../api/types"
 import { byTypeOrder } from "../lib/resourceSummary"
+import { hasUnread, UNREAD_BG } from "../lib/unread"
 import { shortResourceRef } from "../lib/resourceRef"
 import { resourceBrandIcon } from "./ResourceTypeLine"
 import { ResourceHoverCard } from "./tasks/LinkHoverCards"
@@ -25,6 +26,10 @@ function iconLabel(r: ResourceDTO): string {
  * chips use), so running the mouse along the row reads out what the worktree
  * follows without opening it. A per-TYPE icon with a multiplier would have
  * no single resource to preview.
+ *
+ * An icon whose resource has unread activity is washed and ringed blue, as
+ * the full resource lines this row replaced were dotted: the card's badge
+ * says something is unread, and the row says which one.
  *
  * `count` overrides the icons' own count, for a response that carries a
  * total but not the resources behind it: the count is still true, so the
@@ -55,7 +60,26 @@ export function CollapsedResourceRow({
           {/* The hover target has to be one element that takes a ref, which
               the icons themselves don't all do. role=img + a name makes the
               row readable one icon at a time. */}
-          <span role="img" aria-label={iconLabel(r)} style={{ display: "inline-flex" }}>
+          <span
+            role="img"
+            // Unread is said in the name too: the wash alone is invisible to
+            // a screen reader, and on the icons it is the row's only answer
+            // to WHICH resource the card's unread badge is about.
+            aria-label={hasUnread(r) ? `${iconLabel(r)}, unread` : iconLabel(r)}
+            data-unread={hasUnread(r) ? "true" : undefined}
+            style={{
+              display: "inline-flex",
+              ...(hasUnread(r)
+                ? {
+                    // The same blue wash and ring unread events and cards
+                    // carry, shrunk to an icon: blue is only ever "unread".
+                    background: UNREAD_BG,
+                    boxShadow: "0 0 0 2px var(--mantine-color-blue-5)",
+                    borderRadius: 3,
+                  }
+                : {}),
+            }}
+          >
             {resourceBrandIcon(r.type)}
           </span>
         </ResourceHoverCard>

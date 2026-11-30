@@ -147,6 +147,12 @@ func (s *Server) WorktreeSummaries() ([]WorktreeSummary, error) {
 				relatedByType[res.Type]++
 				dto := s.newResourceDTO(res)
 				ix.fill(&dto)
+				// Enriched exactly like a focus resource, these two
+				// included: they ship now, and open_task_count has no
+				// omitempty, so leaving them unset would assert "no
+				// notifications, no open tasks" rather than say nothing.
+				dto.Notify = prefs.Resources[notifyprefs.Key{Type: dto.Type, ID: dto.ID}]
+				dto.OpenTaskCount = resourceTaskCount(taskCounts, dto.Type, dto.ID)
 				relatedRes = append(relatedRes, dto)
 				filled = append(filled, dto)
 			}
