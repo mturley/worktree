@@ -190,3 +190,88 @@ func TestWorktreesEndpointFocusResources(t *testing.T) {
 		t.Fatal("focus_resources must be an empty slice, not nil")
 	}
 }
+
+// A worktree's RELATED resources travel on the summary too, as full DTOs:
+// the home page's collapsed "+ N related" row shows one icon per related
+// resource and previews it on hover, which needs each one's identity. The
+// counts (related_count, related_by_type) can't name a single resource.
+func TestWorktreesEndpointRelatedResources(t *testing.T) {
+	t.Parallel()
+	conn := seededDB(t)
+	wtPath := testgit.Worktree(t)
+	registry.Register(conn, registry.Entry{Path: wtPath, Repo: "odh", RepoRoot: "/r", Branch: "b1", CreatedAt: "2026-11-30T00:00:00Z"})
+	resources.Add(conn, wtPath, resources.Resource{Type: "pr", ID: "o/r#1", URL: "u1"})
+	resources.Add(conn, wtPath, resources.Resource{Type: "jira", ID: "J-1", URL: "u2", Related: true})
+	resources.Add(conn, wtPath, resources.Resource{Type: "slack", ID: "C1:1.1", URL: "u3", Related: true})
+
+	jiraState := `{"summary":"Investigate flux","status":"In Progress"}`
+	if err := watcherdb.UpsertResourceState(conn, "jira", "J-1", jiraState, "2026-11-01T00:00:00Z", "2026-11-01T00:05:00Z"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A second worktree with no resources, to prove related_resources
+	// marshals as [] rather than null.
+	emptyPath := t.TempDir()
+	registry.Register(conn, registry.Entry{Path: emptyPath, Repo: "odh", RepoRoot: "/r", Branch: "b2", CreatedAt: "2026-11-30T00:00:00Z"})
+
+	srv := &Server{DB: conn}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/api/worktrees")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []worktreeSummary
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+
+	byBranch := map[string]worktreeSummary{}
+	for _, w := range got {
+		byBranch[w.Branch] = w
+	}
+
+	b1 := byBranch["b1"]
+	if len(b1.RelatedResources) != 2 {
+		t.Fatalf("want the 2 related resources, got %d: %+v", len(b1.RelatedResources), b1.RelatedResources)
+	}
+	// In resources.Load order, which is the order they were added.
+	if b1.RelatedResources[0].Type != "jira" || b1.RelatedResources[0].ID != "J-1" {
+		t.Fatalf("wrong first related resource: %+v", b1.RelatedResources[0])
+	}
+	if b1.RelatedResources[1].Type != "slack" || b1.RelatedResources[1].ID != "C1:1.1" {
+		t.Fatalf("wrong second related resource: %+v", b1.RelatedResources[1])
+	}
+	// Enriched from watcher_resource_state exactly like a focus resource.
+	if b1.RelatedResources[0].Title != "Investigate flux" || b1.RelatedResources[0].Status != "In Progress" {
+		t.Fatalf("related resource not enriched: %+v", b1.RelatedResources[0])
+	}
+	// A related resource is never primary, and never shows up as a focus one.
+	if b1.RelatedResources[0].Primary {
+		t.Fatalf("a related resource must not be primary: %+v", b1.RelatedResources[0])
+	}
+	if len(b1.FocusResources) != 1 || b1.FocusResources[0].ID != "o/r#1" {
+		t.Fatalf("focus resources changed: %+v", b1.FocusResources)
+	}
+	// The counts this addition sits beside are unchanged.
+	if b1.PrimaryCount != 1 || b1.RelatedCount != 2 || b1.ResourceCount != 3 {
+		t.Fatalf("counts changed unexpectedly: %+v", b1)
+	}
+	if b1.RelatedByType["jira"] != 1 || b1.RelatedByType["slack"] != 1 {
+		t.Fatalf("related_by_type changed unexpectedly: %+v", b1.RelatedByType)
+	}
+
+	// A worktree with no resources serializes as [], not null.
+	if !strings.Contains(string(body), `"related_resources":[]`) {
+		t.Fatalf("expected an empty related_resources array in the payload, got: %s", string(body))
+	}
+	if byBranch["b2"].RelatedResources == nil {
+		t.Fatal("related_resources must be an empty slice, not nil")
+	}
+}

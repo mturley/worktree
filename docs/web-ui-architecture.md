@@ -315,6 +315,7 @@ primary_by_type map[string]int   // e.g. {"pr": 2, "jira": 3} — primary only
 related_count   int
 latest_event_ts string           // "" if no events; from latestEventTSForSubscriber
 focus_resources []resourceDTO   // primary resources, enriched; always [] never null
+related_resources []resourceDTO // related resources, enriched; always [] never null
 notes_search    string           // omitempty; raw note text whenever non-blank, even if `notes` is hidden (search only)
 open_task_count int              // open tasks in this worktree's scope; see "Tasks"
 ```
@@ -327,6 +328,14 @@ same way `handleWorktreeResources` builds a single worktree's resource list
 `!res.Related`, and attached inline on `worktreeSummary`. It is explicitly
 initialized to an empty slice rather than left nil, so it always serializes
 as `[]` — the frontend can iterate it directly with no null-guard.
+
+`related_resources` carries the RELATED ones the same way, for the same
+reason the focus ones travel: the home page's worktree card collapses them
+into a `+ N related` row of one brand icon per resource, each previewing
+that resource on hover, which needs its type and id. It costs no extra
+query — `WorktreeSummaries` already builds these DTOs to compute the
+worktree's unread totals. `related_count` and `related_by_type` stay beside
+it for callers that only ask "are there any, and of what kind?".
 
 ### `TimelineEvent` / `timelineResponse` (timeline.go)
 

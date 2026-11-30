@@ -35,6 +35,13 @@ type worktreeSummary struct {
 	// watcher_resource_state, so the worktree list can show what each
 	// worktree is actually about instead of bare counts.
 	FocusResources []resourceDTO `json:"focus_resources"`
+	// RelatedResources are the related ones, enriched the same way. They
+	// travel as DTOs rather than only as counts because the home page's
+	// collapsed "+ N related" row shows one brand icon PER related resource
+	// and previews that resource on hover — RelatedCount and RelatedByType
+	// can say how many and of what kind, but can't name one. Costs no extra
+	// query: these DTOs are already built here for the unread totals.
+	RelatedResources []resourceDTO `json:"related_resources"`
 	// HasUnread is true when ANY resource on this worktree has unread
 	// activity, RELATED ones included. Deliberately not derivable from
 	// FocusResources: related resources are counted but never listed, so a
@@ -120,6 +127,8 @@ func (s *Server) WorktreeSummaries() ([]WorktreeSummary, error) {
 		relatedByType := make(map[string]int)
 		// Sized for the common case; make(...) (not nil) so it marshals as [].
 		focus := make([]resourceDTO, 0, len(rs))
+		// Likewise never nil, so it marshals as [] (see RelatedResources).
+		relatedRes := make([]resourceDTO, 0, len(rs))
 		// Every resource's filled DTO, focus and related, for the totals.
 		filled := make([]resourceDTO, 0, len(rs))
 		prefs := allPrefs[wdb.Subscriber(e.Path)]
@@ -136,10 +145,9 @@ func (s *Server) WorktreeSummaries() ([]WorktreeSummary, error) {
 			} else {
 				relatedCount++
 				relatedByType[res.Type]++
-				// Related resources get no DTO of their own in the response,
-				// so one is built here purely to answer the unread questions.
 				dto := s.newResourceDTO(res)
 				ix.fill(&dto)
+				relatedRes = append(relatedRes, dto)
 				filled = append(filled, dto)
 			}
 		}
@@ -147,25 +155,26 @@ func (s *Server) WorktreeSummaries() ([]WorktreeSummary, error) {
 		hasHumanUnread := hasUnread && s.worktreeHasHumanUnread(ix, e.Path, filled, humanMemo)
 		_, statErr := os.Stat(e.Path)
 		out = append(out, worktreeSummary{
-			Path:           e.Path,
-			Repo:           e.Repo,
-			Branch:         e.Branch,
-			OnDisk:         statErr == nil,
-			ResourceCount:  len(rs),
-			PrimaryCount:   primary,
-			PrimaryByType:  primaryByType,
-			RelatedCount:   relatedCount,
-			RelatedByType:  relatedByType,
-			LatestEventTS:  latestEventTSForSubscriber(s.DB, wdb.Subscriber(e.Path)),
-			CreatedAt:      e.CreatedAt,
-			FocusResources: focus,
-			HasUnread:      hasUnread,
-			HasHumanUnread: hasHumanUnread,
-			UnreadCount:    unreadCount,
-			NotifyAll:      prefs.All,
-			Notes:          homeNotes[e.Path],
-			NotesSearch:    allNotes[e.Path],
-			OpenTaskCount:  worktreeTaskCount(taskCounts, e.Path),
+			Path:             e.Path,
+			Repo:             e.Repo,
+			Branch:           e.Branch,
+			OnDisk:           statErr == nil,
+			ResourceCount:    len(rs),
+			PrimaryCount:     primary,
+			PrimaryByType:    primaryByType,
+			RelatedCount:     relatedCount,
+			RelatedByType:    relatedByType,
+			LatestEventTS:    latestEventTSForSubscriber(s.DB, wdb.Subscriber(e.Path)),
+			CreatedAt:        e.CreatedAt,
+			FocusResources:   focus,
+			RelatedResources: relatedRes,
+			HasUnread:        hasUnread,
+			HasHumanUnread:   hasHumanUnread,
+			UnreadCount:      unreadCount,
+			NotifyAll:        prefs.All,
+			Notes:            homeNotes[e.Path],
+			NotesSearch:      allNotes[e.Path],
+			OpenTaskCount:    worktreeTaskCount(taskCounts, e.Path),
 		})
 	}
 	return out, nil
