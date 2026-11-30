@@ -26,6 +26,11 @@ export interface WorktreeSummary {
   /** Primary ("focus") resources, enriched. Always an array — never null. */
   focus_resources: ResourceDTO[];
   /**
+   * Related resources, enriched. Absent on a response cached before the
+   * field existed, where `related_count` stands in for them.
+   */
+  related_resources?: ResourceDTO[];
+  /**
    * Whether ANY resource on this worktree has unread activity — related ones
    * included, which is why it cannot be derived from `focus_resources`.
    * Absent on an older cached response.

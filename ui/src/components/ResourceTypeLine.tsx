@@ -10,17 +10,39 @@ import { JiraPriorityIcon } from "./JiraPriorityIcon"
 import { SearchHighlight } from "./search/SearchHighlight"
 
 /**
- * Each resource type's name, brand icon and badge colour.
+ * Each resource type's name and badge colour. Its brand icon comes from
+ * resourceBrandIcon below, which other places use on its own.
+ */
+const RESOURCE_TYPES: Record<string, { label: string; color: string }> = {
+  pr: { label: "GitHub", color: "violet" },
+  jira: { label: "Jira", color: "blue" },
+  slack: { label: "Slack", color: "grape" },
+  link: { label: "Link", color: "teal" },
+}
+
+/**
+ * A resource type's brand icon.
  *
  * The icons are the same marks the activity feed's source toggles use, so a
  * type looks the same on a card as on the toggle that filters to it. A link
- * has no brand, so the globe stands in for one.
+ * has no brand, so the globe stands in for one — and so does an unknown
+ * type, which has no mark either.
+ *
+ * Exported for the places that show a type with no room for its badge: the
+ * worktree card's collapsed rows, where a row of these stands in for a list
+ * of resources.
  */
-const RESOURCE_TYPES: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-  pr: { label: "GitHub", color: "violet", icon: <GitHubMark size={14} aria-hidden /> },
-  jira: { label: "Jira", color: "blue", icon: <JiraMark size={14} aria-hidden /> },
-  slack: { label: "Slack", color: "grape", icon: <SlackMark size={14} aria-hidden /> },
-  link: { label: "Link", color: "teal", icon: <IconWorld size={14} aria-hidden style={{ flexShrink: 0 }} /> },
+export function resourceBrandIcon(type: string, size = 14): React.ReactNode {
+  switch (type) {
+    case "pr":
+      return <GitHubMark size={size} aria-hidden />
+    case "jira":
+      return <JiraMark size={size} aria-hidden />
+    case "slack":
+      return <SlackMark size={size} aria-hidden />
+    default:
+      return <IconWorld size={size} aria-hidden style={{ flexShrink: 0 }} />
+  }
 }
 
 /**
@@ -142,7 +164,7 @@ export function ResourceTypeLine({
   const t = RESOURCE_TYPES[r.type]
   const line = (
     <Group gap={6} wrap="wrap" align="center" data-resource-type-line style={aside ? { flex: 1, minWidth: 0 } : undefined}>
-      {t?.icon}
+      {resourceBrandIcon(r.type)}
       {/* The extra margin separates the TYPE (icon + badge) from what
           follows, which is about this resource in particular. */}
       <Badge size="xs" variant="light" color={t?.color} mr={6}>{t?.label ?? r.type}</Badge>
