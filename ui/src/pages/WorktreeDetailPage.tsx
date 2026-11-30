@@ -22,7 +22,8 @@ import { useWorktrees } from "../hooks/useWorktrees"
 import { UnreadMarkerDot } from "../components/UnreadMarkerDot"
 import { useCmuxMatches } from "../api/cmux"
 import { ResourceList } from "../components/ResourceList"
-import { pinnedStyle, STICKY_LIST_SCROLLER, stickyListStyle } from "../lib/stickyList"
+import { listFlipInset, listScrollerStyle, pinnedStyle, stickyListStyle } from "../lib/stickyList"
+import { useScrolledPast } from "../hooks/useScrolledPast"
 import { ResourceDetailPane } from "../components/ResourceDetailPane"
 import { TimelineFeed } from "../components/TimelineFeed"
 import { EventDetailsModal } from "../components/EventDetailsModal"
@@ -305,6 +306,13 @@ export function WorktreeDetailPage() {
   // The page header's measured height (see the ResizeObserver below).
   const headerRef = useRef<HTMLDivElement>(null)
   const [headerHeight, setHeaderHeight] = useState(0)
+  // The details card, while it is in the page flow above the Grid (off the
+  // Notes tab), and whether it has scrolled up under the header. Until it
+  // has, the resource list column hands a downward wheel to the page rather
+  // than scrolling itself; see the scroller below. On Notes the card is
+  // inside the column already, so there is nothing to wait for.
+  const [cardEl, setCardEl] = useState<HTMLDivElement | null>(null)
+  const listScrolls = useScrolledPast(cardEl, listFlipInset(headerHeight), wide && !inColumn && !inDiff)
   const tasks = useTasksPanel(taskScope, { selectedResource: selectedResource ? { type: selectedResource.type, id: selectedResource.id } : undefined })
 
   // The sticky resource list has to start below the header, and the header's
@@ -630,7 +638,23 @@ export function WorktreeDetailPage() {
               zIndex: cardStuck ? "calc(var(--mantine-z-index-app) - 2)" : "var(--mantine-z-index-app)",
             }}
           />
-          <Box style={STICKY_LIST_SCROLLER} onScroll={onListScroll} data-testid="list-scroller">
+          {/* Off the Notes tab the details card sits above this Grid, and the
+              column's height cap ignores it — so while the card is on screen
+              the scroller's bottom is about the card's height BELOW the fold,
+              and a wheel here scrolled a box half off the screen while the
+              card stayed put. Until the card has gone under the header the
+              scroller is not user-scrollable, so the wheel falls through to
+              the page and both columns consume a downward wheel in the same
+              order: page to the pinned rest position, then the column.
+
+              The page has EXACTLY as much travel as the column needs and no
+              more (the cap and the rest position come from one offset), so
+              the card's bottom comes to rest ON the header's bottom edge and
+              goes no further. The question therefore has to be asked a few px
+              BELOW that edge, or the list never takes the wheel back at all —
+              see listFlipInset, which is the whole reason this cannot freeze
+              the list. */}
+          <Box style={listScrollerStyle(listScrolls)} onScroll={onListScroll} data-testid="list-scroller">
             {/* Always this Stack, with the card's slot first even when empty:
                 wrapping `list` only while collapsed would move it in the tree
                 and remount it, for the reason above. */}
@@ -891,8 +915,10 @@ export function WorktreeDetailPage() {
       {/* Off the Notes tab (or narrow), the card sits under the header and
           scrolls away with the page, never pinned: Code's file list and a
           big cmux workspace make it tall enough to crowd out everything
-          beneath it. Only the Notes card, in the resource column, pins. */}
-      {!inDiff && !inColumn && card}
+          beneath it. Only the Notes card, in the resource column, pins.
+          The wrapper is what the list column watches for (cardEl): a plain
+          Box in the same Stack slot, so it adds no layout of its own. */}
+      {!inDiff && !inColumn && <Box ref={setCardEl}>{card}</Box>}
       {/*
         No Overview/Slack tabs: a Slack thread is selected like any other
         resource and renders in ResourceDetailPane. The narrow-only

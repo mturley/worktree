@@ -6,6 +6,7 @@ import { TaskModalProvider } from "../components/tasks/modal/TaskModalProvider"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ResourceDTO, Task } from "../api/types"
 import { api } from "../api/client"
+import { listFlipInset } from "../lib/stickyList"
 
 const baseResources: ResourceDTO[] = [
   { type: "pr", id: "o/r#1", url: "https://gh/pr/1", primary: true, title: "Fix the widget", state: "OPEN" } as ResourceDTO,
@@ -344,6 +345,92 @@ describe("WorktreeDetailPage pinned cards", () => {
     setViewport("wide", { tall: false })
     wrap()
     expect(pinned(await screen.findByRole("tab", { name: /Activity/ }))).toBeNull()
+  })
+})
+
+describe("WorktreeDetailPage list scroll order", () => {
+  // Off the Notes tab the details card sits above the Grid, and the list
+  // column yields a downward wheel to the page until the card has gone under
+  // the header. "Has it gone" is an IntersectionObserver, which jsdom lacks.
+  let instances: {
+    cb: IntersectionObserverCallback
+    options: IntersectionObserverInit | undefined
+    observed: Element[]
+  }[] = []
+  const originalIO = window.IntersectionObserver
+  beforeEach(() => {
+    instances = []
+    window.IntersectionObserver = class {
+      rec: (typeof instances)[number]
+      constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        this.rec = { cb, options, observed: [] }
+        instances.push(this.rec)
+      }
+      observe(el: Element) {
+        this.rec.observed.push(el)
+      }
+      disconnect() {}
+      unobserve() {}
+      takeRecords() {
+        return []
+      }
+    } as unknown as typeof IntersectionObserver
+  })
+  afterEach(() => {
+    window.IntersectionObserver = originalIO
+  })
+
+  const newest = () => instances[instances.length - 1]
+  const overflowY = () => screen.getByTestId("list-scroller").style.overflowY
+  /** Reports whether any of the card is still below the header. */
+  const cardVisible = (visible: boolean) => {
+    const rec = newest()
+    act(() => {
+      rec.cb(
+        [{ isIntersecting: visible, target: rec.observed[0] } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      )
+    })
+  }
+  /** Wide, with the card off its Notes tab and so in the page flow. */
+  const offNotes = async () => {
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await user.click(await screen.findByRole("tab", { name: "Environment" }))
+  }
+
+  it("gives the wheel to the page while the details card is still visible", async () => {
+    await offNotes()
+    cardVisible(true)
+    expect(overflowY()).toBe("hidden")
+  })
+
+  it("scrolls the list once the card has gone under the header", async () => {
+    await offNotes()
+    cardVisible(true)
+    cardVisible(false)
+    expect(overflowY()).toBe("auto")
+  })
+
+  it("keeps the list scrollable on the Notes tab, where the card is pinned in the column", async () => {
+    setViewport("wide")
+    wrap()
+    await screen.findByRole("tab", { name: "Notes" })
+    expect(overflowY()).toBe("auto")
+    expect(instances).toHaveLength(0)
+  })
+
+  it("observes the card, shrinking the root's top edge", async () => {
+    await offNotes()
+    // jsdom has no layout, so headerHeight never leaves 0 here and this can
+    // only ever see listFlipInset(0) — which is the point: a bare headerHeight
+    // would be "-0px", so the slack is what proves the page asks below the
+    // header's bottom edge rather than at it. Why that matters, and the
+    // geometry behind it, is pinned in lib/stickyList.test.ts, which can do
+    // the arithmetic without a layout.
+    expect(newest().options?.rootMargin).toBe(`-${listFlipInset(0)}px 0px 0px 0px`)
+    expect(newest().observed[0]).toContainElement(screen.getByRole("tab", { name: "Environment" }))
   })
 })
 
