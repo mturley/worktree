@@ -44,7 +44,8 @@ jobs:
 
       - name: Install the Pebble SDK
         run: |
-          if pebble sdk list | grep -Eq "^${PEBBLE_SDK_VERSION}( |$)"; then
+          # `pebble sdk list` also lists available SDKs, so test the directory.
+          if [ -d "$HOME/.local/share/pebble-sdk/SDKs/${PEBBLE_SDK_VERSION}" ]; then
             pebble sdk activate "${PEBBLE_SDK_VERSION}"
           else
             pebble sdk install "${PEBBLE_SDK_VERSION}"
