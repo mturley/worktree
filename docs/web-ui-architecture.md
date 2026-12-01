@@ -287,6 +287,7 @@ contract; `ui/src/api/types.ts` must match it field-for-field.
 | GET | `/api/update-status` | — | `{available, behind_by, details_url}`; see "Update check" |
 | POST | `/api/smartwatch/login` | body: `{password, device?}`; no session needed; origin checks skipped (see "Smartwatch API") | `{api_version, token, handle, label}`; 401 for a wrong password. Sets no cookie |
 | GET | `/api/smartwatch/ping` | `Authorization: Bearer <token>` (the cookie is ignored) | `{api_version, server_time, label, unread: {unread, count}}` |
+| GET | `/api/smartwatch/home` | bearer | `{api_version, activity: {unread}, tasks: {open, unread}, resources: {count, unread}, cmux, type_filters: [{source, label, items: [{key, label, types}]}]}`; `type_filters` is the server-owned list (`swTypeFilters`, a Go twin of `EVENT_CATEGORIES`, guarded by a test) whose item keys the watch sends back |
 | POST | `/api/smartwatch/undo` | `Authorization: Bearer <token>`; body: `{id}` (from a mark route's `undo`) | `{api_version, undone: true}`; 410 when the id is unknown, another session's, used or older than 30 s; 409 when the state moved on since (`ErrCursorMoved`/`ErrEventChanged`) |
 | GET | `/api/link-image` | `url` (required), `type` (required: `favicon` or `preview`) | image bytes or 404 |
 

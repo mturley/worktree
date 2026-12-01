@@ -471,6 +471,7 @@ func (s *Server) routes() []route {
 		// (smartwatch_api.go). Login is reachable without a session.
 		{"POST /api/smartwatch/login", s.handleSmartwatchLogin},
 		{"GET /api/smartwatch/ping", s.handleSmartwatchPing},
+		{"GET /api/smartwatch/home", s.handleSmartwatchHome},
 		{"POST /api/smartwatch/undo", s.handleSmartwatchUndo},
 	}
 }
