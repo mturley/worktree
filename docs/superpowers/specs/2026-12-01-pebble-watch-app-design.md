@@ -299,10 +299,12 @@ Two ways to take an item from the wrist to the computer running `worktree ui`:
   | A resource | its first worktree's page with it selected: `/worktree/<path>?resource=<type>:<id>` |
 
   The server builds the link (a Go twin of `fullUiLink.ts`, on the loopback address
-  `http://127.0.0.1:<port>`) and opens it with the same opener as `worktree ui`'s own browser
-  launch (`browserOpenCommand` in `cmd/ui.go`, moved where `webui` can call it: `open` on macOS,
-  `xdg-open` on Linux, a cmux browser pane when the server runs inside cmux). Named "desktop",
-  not "Mac", because nothing in it is macOS-only.
+  `http://127.0.0.1:<port>`) and opens it in the **system default browser** only: `open` on
+  macOS, `xdg-open` on Linux. Unlike `worktree ui`'s own launch (`browserOpenCommand` in
+  `cmd/ui.go`), it never uses `cmux open`, even when the server runs inside cmux: Switch cmux is
+  the way into cmux, where the item is likely open already. The shared opener takes that as an
+  option rather than reading `CMUX_WORKSPACE_ID`. Named "desktop", not "Mac", because nothing in
+  it is macOS-only.
 - **Switch cmux** selects the cmux workspace of the item's first worktree that has one, and
   brings cmux to the front: the web UI's Shift+click (`useModifierOpen`, `api.cmuxSelect`) for
   the same item. Event → its `worktree_paths`; task → `taskWorktreePaths`; resource → the
