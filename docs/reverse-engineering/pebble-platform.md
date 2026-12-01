@@ -1,0 +1,87 @@
+# The Pebble platform, as the watch app meets it
+
+How the Pebble mobile app, PebbleKit JS (PKJS) and the SDK actually behave, as verified by reading
+the Pebble app's source ([coredevices/mobileapp](https://github.com/coredevices/mobileapp)) and by
+running the connectivity spike on real hardware. Official docs live at
+[developer.repebble.com](https://developer.repebble.com) (every guide has a `.md` version and
+`llms.txt` indexes them); prefer them over developer.pebble.com / developer.rebble.io, which
+describe the old (2013–2016) platform.
+
+**Read this before working on `pebble/` or `/api/smartwatch/*`. When you learn something new
+about the platform, add it here in the same change**, with how it was verified.
+
+Verified: Pebble Time 2 (`emery`, firmware 4.x) + Samsung Galaxy Z Fold8 (Android), Pebble app
+2.x, SDK 4.44, pebble-tool 5.3.0, Dec 2026. iOS is untested.
+
+## Hardware and SDK
+
+- Pebble Time 2 = SDK platform `emery`: 200×228, 64 colors, touch, mic, speaker, RGB backlight,
+  128 KB for app code + data, BLE only (no `--serial`).
+- Build with `pebble build`; it bundles every `targetPlatforms` entry and `src/pkjs/**/*.js` into
+  `build/<directory name>.pbw` (so `pebble/` builds `pebble.pbw`).
+- `pebble sdk install <version>` never prompts; it only prints the license text. It downloads
+  ~700 MB (core, ARM toolchain, QEMU) to `~/.local/share/pebble-sdk/SDKs/<version>`.
+- `pebble sdk list` prints installed **and available** SDKs; to test whether one is installed,
+  check its directory (this broke the first CI run).
+- The emulator boots in a Claude Code cloud sandbox but the tool can't connect to it
+  (`Connection refused`), so test there by building only.
+- SDK 4.44 builds every app as **manifest v2** (permissions): the app gets only what
+  `usesPermissions` declares; anything else is prompted at first use or refused.
+
+## PKJS runtime (Android)
+
+- **A hidden WebView loaded from `file://`** (`libpebble3/.../js/WebViewJsRunner.kt`), with
+  `allowUniversalAccessFromFileURLs`, so cross-origin responses and custom response headers are
+  readable (no CORS). The full browser API set is there, `fetch` included. On iOS it is
+  JavaScriptCore with `XMLHttpRequest`, `WebSocket`, timers, `localStorage` and little else; use
+  `XMLHttpRequest` to stay portable.
+- **Lifecycle:** PKJS starts when the watch app starts and stops when it exits. Each launch is a
+  fresh JS context. There is no background execution for a watchapp. Only one app's PKJS runs at
+  a time. Messages from the watch that arrive before `ready` are held up to 6 s.
+- **`localStorage`** is per app (by UUID) and survives launches and phone app restarts. Use
+  `setItem`: on Android, writes made by assigning properties are saved only when PKJS stops.
+  Verified: the token stored there is still there on the next launch.
+- **Debugging:** `pebble logs` shows `console.log`. The Pebble app's **PKJS Debugger** toggle
+  (Settings, Debug section) allows `chrome://inspect` over USB; restart the watch app after
+  turning it on.
+
+## Networking from PKJS
+
+- **Cookies don't work against our server.** Verified: `POST /api/login` returned 200 (the
+  WebView's POST passed worktree's forgery guard), but the session cookie was never sent back
+  (next request 401). The `file://` page makes the cookie third-party and `SameSite=Lax`. This is
+  why `/api/smartwatch/*` uses `Authorization: Bearer`.
+- **User-installed CAs are trusted, cleartext is allowed**
+  (`androidApp/src/main/res/xml/network_security_config.xml`). Verified: HTTPS to
+  `<mac>.local:8476` with worktree's own CA installed on the phone works.
+- **`.local` resolves** (mDNS). Verified: 22 ms to a 401 from the server.
+- **Permissions by host** (`libpebble3/.../plugin/PluginNetworkPolicy.kt`): `localhost`,
+  `*.local`, `*.home.arpa`, `*.internal`, 10/8, 127/8, 172.16/12, 192.168/16, 169.254/16 and
+  100.64/10 (carrier NAT, i.e. Tailscale) need **`LocalNetwork`**; every other host needs an
+  `Internet` permission for its domain. Numeric hosts must be plain dotted quads.
+- **A refused request** (permission not granted) is answered by the Pebble app itself:
+  **HTTP 403, `text/plain`, empty body**. Tell it apart from worktree's 403s by the body.
+- **An SSL error** cancels the request: it surfaces as a network error (status 0).
+- Latency on the LAN: ~50 ms per request, ~230 ms for the first after launch.
+
+## Settings pages
+
+- The Pebble app shows an app's **Settings only if** the app declares
+  `"capabilities": ["configurable"]` or a `configPage` (`libpebble3/.../disk/pbw/PbwApp.kt`).
+  Without either, `showConfiguration` never fires. (Bit the spike.)
+- Legacy flow: `Pebble.openURL` works only in response to `showConfiguration`, within 10 s. A
+  `data:` URL is accepted, so the page can be embedded in the JS. The page returns by navigating
+  to `pebblejs://close#<data>`; `webviewclosed` gets it percent-decoded once, as `e.response`.
+  Closing with Back fires nothing.
+- `LocalNetwork` does not apply to a settings page: it can't reach the server itself. Do network
+  work in PKJS.
+
+## AppMessage
+
+- Keys must be declared in `package.json` `messageKeys` (or be numeric strings); undeclared keys
+  are dropped silently. Values: strings, integers, booleans (as 0/1), byte arrays. No nested
+  objects (the message is not sent).
+- `Pebble.sendAppMessage` fails with "Failed to connect to Pebble" if the watch doesn't accept
+  within 5 s, or `nack` without an ack in 10 s. Keep one send in flight and queue the rest.
+- Inbox/outbox sizes are set by the watch's `app_message_open`; keep each message small (one list
+  row per message).

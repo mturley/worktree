@@ -28,7 +28,8 @@ Time 2 paired to a Samsung Galaxy Z Fold8 (Android), talking to `worktree ui` on
 | Latency? | ~50 ms per request, ~230 ms for the first after launch | `5 pings: min 48 · median 50 · max 51ms` |
 | Off the home network? | Not reachable (by design, for now) | — |
 
-Other facts from the Pebble mobile app's source
+The full set of platform findings is kept, and maintained, in
+`docs/reverse-engineering/pebble-platform.md`. Other facts from the Pebble mobile app's source
 ([coredevices/mobileapp](https://github.com/coredevices/mobileapp)) that shape the design:
 
 - PKJS starts when the watch app starts and stops when it exits; there is no background

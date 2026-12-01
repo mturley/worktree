@@ -253,7 +253,7 @@ now it has both.
 
 Slack threads are worktree resources (`worktree add <slack-thread-url>`). In the web UI they are **selected like any other resource** on the worktree detail page: selecting one renders the thread in `ResourceDetailPane` where a PR/Jira resource would show its filtered activity feed. There is no separate "Slack" tab (removed in Phase B, along with the old thread rail) — see `docs/web-ui-architecture.md` "Slack thread view" for the full map (routes, DTOs, frontend structure). Slack credentials live in worktree's own `watcher-auth.yaml` (`config.WatcherAuthPath()`: `$XDG_CONFIG_HOME/worktree/watcher-auth.yaml` or `~/.config/worktree/watcher-auth.yaml`, 0600), set via the `worktree setup` Slack step or Settings → Connected Services → Slack.
 - `ui/` — Mantine + React frontend for `worktree ui` (Vite build; output embedded into the Go binary via `ui/dist`)
-- `pebble/` — the Pebble watch app (C watchapp + PebbleKit JS, Pebble Time 2 / `emery`), a client of the bearer-token `/api/smartwatch/*` API. Built by `make build-pebble` and by CI (`.github/workflows/pebble.yml`, the repo's only workflow), never by `make build`. Currently the connectivity spike; the app's design is `docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md`. See `pebble/README.md`.
+- `pebble/` — the Pebble watch app (C watchapp + PebbleKit JS, Pebble Time 2 / `emery`), a client of the bearer-token `/api/smartwatch/*` API. Built by `make build-pebble` and by CI (`.github/workflows/pebble.yml`, the repo's only workflow), never by `make build`. Currently the connectivity spike; the app's design is `docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md`. See `pebble/README.md`, and `docs/reverse-engineering/pebble-platform.md` for how the platform really behaves.
 - `docs/` — design documents and feature catalog; see `docs/web-ui-architecture.md` for the web UI (backend routes, DTOs, frontend structure, gotchas)
 
 ## Config files ↔ Settings modal — keep them in sync
@@ -394,6 +394,15 @@ rendering, auth), read that file first. AFTER you learn anything new about how S
 field, changed response shape, new endpoint, auth quirk, rate-limit behavior,
 block type), update that doc in the same change and add a regression fixture
 rather than silently working around it. Treat the doc as part of the deliverable.
+
+`docs/reverse-engineering/pebble-platform.md` does the same for the Pebble
+platform (the Pebble mobile app, PebbleKit JS networking, settings pages,
+AppMessage, the SDK). Read it before working on `pebble/` or
+`/api/smartwatch/*`, and add anything new you learn about the platform to it
+in the same change. Note that the live `worktree ui` server, its database and
+the watch are on the user's own machines: from a cloud session, hand off
+anything that needs them (inspecting the live server or DB, installing for a
+real test, running on the watch) with exact steps.
 
 ## Slack conventions (folded in from slack-mini)
 

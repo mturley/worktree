@@ -9,6 +9,10 @@ on the watch. It proved the whole path works (see the design doc's "What the spi
 established"). The real app replaces it in this directory and keeps its UUID, so an installed
 spike is upgraded in place.
 
+Before changing anything here, read
+[`docs/reverse-engineering/pebble-platform.md`](../docs/reverse-engineering/pebble-platform.md):
+what the Pebble app, PebbleKit JS and the SDK actually do. Add to it whatever you learn.
+
 ## Layout
 
 ```
