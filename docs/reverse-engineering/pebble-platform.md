@@ -81,6 +81,40 @@ Verified: Pebble Time 2 (`emery`, firmware 4.x) + Samsung Galaxy Z Fold8 (Androi
 - `LocalNetwork` does not apply to a settings page: it can't reach the server itself. Do network
   work in PKJS.
 
+## Buttons in lists (SDK docs; hardware check pending)
+
+From the SDK 4.44 headers (`pebble.h`, "Clicks" and `window_*_click_subscribe`), to be confirmed
+by kitchen-sink's "List holds" demo:
+
+- A button with a long-click handler **ignores its repeat interval**: holding it no longer
+  repeats, so a list whose Up/Down take long presses loses hold-to-fast-scroll.
+- With a long- or multi-click handler on a button, its **single click fires on release**, not on
+  press (it has to wait to tell them apart).
+- **Back** can't take a long or repeating handler: holding Back always exits the app.
+- `menu_layer_set_click_config_onto_window` installs the menu's own config (Select's single and
+  long clicks go to `MenuLayerCallbacks`); an app that wants its own Up/Down handlers replaces the
+  window's click config and moves the selection itself (`menu_layer_set_selected_next`).
+- `app_touch_navigation_enable(true)` opts the app into the system's touch bridge, which turns
+  swipes and taps on a `MenuLayer`/`ScrollLayer` into button presses.
+
+## Opening a URL on the phone (source; hardware check pending)
+
+From the Pebble app's source, to be confirmed by kitchen-sink's "Open on phone" demo:
+
+- **PKJS `Pebble.openURL(url)` only feeds the settings flow.** It queues the URL
+  (`JsRunner.loadUrl`), and the queue is read only while the app waits for a settings page after
+  `showConfiguration`; a URL queued at any other time is discarded when Settings next opens
+  (`PKJSApp.kt`). So it can't open anything from a running watchapp.
+- The hidden PKJS WebView refuses new windows (`onCreateWindow` returns false) and every
+  navigation (`shouldOverrideUrlLoading` returns true).
+- **Settings pages have `Pebble.openUrl(url)`** (`ConfigPageBridge.kt`): it shows the user the
+  address in a dialog and, if they agree, opens the system browser; it resolves to whether they
+  did. http(s) only. This makes a "settings handoff" possible: PKJS saves the URL, the user opens
+  the app's Settings on the phone, and the page offers it.
+- A settings page can only load declared `Internet` domains; `LocalNetwork` doesn't apply to it,
+  so it can't load the worktree server itself, but `Pebble.openUrl` hands the URL to the browser,
+  which can.
+
 ## AppMessage
 
 - Keys must be declared in `package.json` `messageKeys` (or be numeric strings); undeclared keys
