@@ -95,9 +95,13 @@ func (s *Server) swResolveTask(rawID string) ([]string, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	dto := newTaskDTO(t)
-	// Go twin of taskWorktreePaths (ui/src/lib/taskSections.ts): the
-	// non-archived worktree links, then the implicit worktrees, de-duplicated.
+	paths := swTaskPaths(newTaskDTO(t))
+	return paths, swFullUILink("task", paths, "", "", id), nil
+}
+
+// swTaskPaths is the Go twin of taskWorktreePaths (ui/src/lib/taskSections.ts):
+// the non-archived worktree links, then the implicit worktrees, de-duplicated.
+func swTaskPaths(dto taskDTO) []string {
 	var paths []string
 	seen := map[string]bool{}
 	add := func(p string) {
@@ -114,7 +118,7 @@ func (s *Server) swResolveTask(rawID string) ([]string, string, error) {
 	for _, p := range dto.Implicit {
 		add(p)
 	}
-	return paths, swFullUILink("task", paths, "", "", id), nil
+	return paths
 }
 
 // swResourceKey is serializeResourceKey (ui/src/lib/resourceKey.ts):
