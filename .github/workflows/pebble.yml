@@ -1,0 +1,62 @@
+# Builds the Pebble watch app (pebble/) into a .pbw and uploads it as an
+# artifact. Download the artifact on the phone, unzip it, and open the .pbw
+# with the Pebble app to sideload it. See pebble/README.md.
+name: Pebble app
+
+on:
+  push:
+    paths:
+      - "pebble/**"
+      - ".github/workflows/pebble.yml"
+  pull_request:
+    paths:
+      - "pebble/**"
+      - ".github/workflows/pebble.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned so a new SDK never changes a build by surprise. Bump both together
+  # with the versions in pebble/README.md.
+  PEBBLE_TOOL_VERSION: "5.3.0"
+  PEBBLE_SDK_VERSION: "4.44"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install pebble-tool
+        run: uv tool install "pebble-tool==${PEBBLE_TOOL_VERSION}" --python 3.13
+
+      # The SDK (core, ARM toolchain, QEMU) is ~700 MB; cache it per version.
+      - name: Cache the Pebble SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pebble-sdk/SDKs
+          key: pebble-sdk-${{ env.PEBBLE_SDK_VERSION }}-tool-${{ env.PEBBLE_TOOL_VERSION }}
+
+      - name: Install the Pebble SDK
+        run: |
+          if pebble sdk list | grep -Eq "^${PEBBLE_SDK_VERSION}( |$)"; then
+            pebble sdk activate "${PEBBLE_SDK_VERSION}"
+          else
+            pebble sdk install "${PEBBLE_SDK_VERSION}"
+          fi
+          pebble --version
+
+      - name: Build
+        working-directory: pebble
+        run: pebble build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worktree-pebble-${{ github.sha }}
+          path: pebble/build/pebble.pbw
+          if-no-files-found: error

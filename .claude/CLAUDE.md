@@ -19,7 +19,8 @@ make install   # installs to /usr/local/bin + runs setup
                # ever sent because somebody chose Force.
 make dev       # runs the Go API + Vite dev server concurrently (needs mprocs, else prints manual instructions)
 make macapp     # builds the macOS menu bar app into bin/ (go run ./internal/macapp/devbuild; -url/-out flags)
-make clean     # removes bin/, ui/dist contents (keeps ui/dist/.gitkeep), ui/node_modules
+make build-pebble # builds the Pebble watch app (pebble/) into pebble/build/pebble.pbw (needs the pebble tool; CI builds it too)
+make clean     # removes bin/, ui/dist contents (keeps ui/dist/.gitkeep), ui/node_modules, pebble/build
 ```
 
 `worktree ui` starts the web UI: a Mantine + React frontend (`ui/`) served by the Go binary with the built assets embedded. Default port 8475 in production; the Vite dev server (via `make dev`) runs on 5175 and proxies to the Go API server (`--api-only`).
@@ -252,6 +253,7 @@ now it has both.
 
 Slack threads are worktree resources (`worktree add <slack-thread-url>`). In the web UI they are **selected like any other resource** on the worktree detail page: selecting one renders the thread in `ResourceDetailPane` where a PR/Jira resource would show its filtered activity feed. There is no separate "Slack" tab (removed in Phase B, along with the old thread rail) — see `docs/web-ui-architecture.md` "Slack thread view" for the full map (routes, DTOs, frontend structure). Slack credentials live in worktree's own `watcher-auth.yaml` (`config.WatcherAuthPath()`: `$XDG_CONFIG_HOME/worktree/watcher-auth.yaml` or `~/.config/worktree/watcher-auth.yaml`, 0600), set via the `worktree setup` Slack step or Settings → Connected Services → Slack.
 - `ui/` — Mantine + React frontend for `worktree ui` (Vite build; output embedded into the Go binary via `ui/dist`)
+- `pebble/` — the Pebble watch app (C watchapp + PebbleKit JS, Pebble Time 2 / `emery`), a client of the bearer-token `/api/smartwatch/*` API. Built by `make build-pebble` and by CI (`.github/workflows/pebble.yml`, the repo's only workflow), never by `make build`. Currently the connectivity spike; the app's design is `docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md`. See `pebble/README.md`.
 - `docs/` — design documents and feature catalog; see `docs/web-ui-architecture.md` for the web UI (backend routes, DTOs, frontend structure, gotchas)
 
 ## Config files ↔ Settings modal — keep them in sync

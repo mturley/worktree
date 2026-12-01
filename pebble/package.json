@@ -1,0 +1,42 @@
+{
+  "name": "worktree-spike",
+  "author": "mturley",
+  "version": "1.0.1",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "worktree spike",
+    "uuid": "20640583-f4d8-4f97-b54a-9f94ec100f73",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "usesPermissions": [
+      {
+        "name": "LocalNetwork",
+        "reason": "To reach worktree on your computer over your home network",
+        "required": true
+      }
+    ],
+    "messageKeys": [
+      "CMD",
+      "LINE",
+      "CLEAR",
+      "STATE",
+      "UNREAD"
+    ],
+    "resources": {
+      "media": []
+    }
+  }
+}

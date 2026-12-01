@@ -67,9 +67,14 @@ header is not one. `POST /api/smartwatch/login {password, device}` answers
 session is an ordinary `ui_sessions` row labelled `Smartwatch — <device>`,
 listed and revoked in the Devices tab. `GET /api/smartwatch/ping` answers
 `{api_version, server_time, label, unread}` (`unread` is `AppUnread`).
-Status: connectivity spike (see `pebble-apps/worktree-spike`); a watch token
-is still a full-strength session token, so a session scope that keeps it out
-of the cookie path is due before the API grows write routes.
+The client is `pebble/` (see its README and
+`docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md`). On a real
+Android phone the WebView's POSTs turned out to pass the forgery guard, but
+its cookie was never sent back, so the bearer token is what makes it work;
+the guard exemption stays because nothing here controls which headers the
+Pebble app's WebView sends. Status: connectivity spike. A watch token is
+still a full-strength session token, so a session scope that keeps it out of
+the cookie path is due before the API grows write routes.
 
 **Sessions** (`internal/uisession`, table `ui_sessions`). The cookie
 `worktree_session` is HttpOnly, SameSite=Lax, Path=/, 30-day Max-Age, and
