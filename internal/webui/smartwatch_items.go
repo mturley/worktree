@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
@@ -29,7 +30,20 @@ func (s *Server) swResolve(it swItem) ([]string, string, error) {
 	switch it.Kind {
 	case "event":
 		if rest, ok := strings.CutPrefix(it.ID, "task:"); ok {
-			return s.swResolveTask(rest)
+			// A task event's id is "task:<task_events row id>": resolve its task.
+			evID, err := strconv.ParseInt(rest, 10, 64)
+			if err != nil || evID <= 0 {
+				return nil, "", fmt.Errorf("%w: event id %q", errSwBadItem, it.ID)
+			}
+			var taskID int64
+			err = s.DB.QueryRow(`SELECT task_id FROM task_events WHERE id = ?`, evID).Scan(&taskID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, "", errSwItemNotFound
+			}
+			if err != nil {
+				return nil, "", err
+			}
+			return s.swResolveTask(strconv.FormatInt(taskID, 10))
 		}
 		if it.ID == "" {
 			return nil, "", errSwBadItem
@@ -40,9 +54,6 @@ func (s *Server) swResolve(it swItem) ([]string, string, error) {
 		}
 		if ev == nil {
 			return nil, "", errSwItemNotFound
-		}
-		if ev.ResourceType == "task" {
-			return s.swResolveTask(ev.ResourceID)
 		}
 		key := swResourceKey(ev.ResourceType, ev.ResourceID)
 		return ev.WorktreePaths, swFullUILink("event", ev.WorktreePaths, key, ev.ID, 0), nil

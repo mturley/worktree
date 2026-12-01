@@ -2,7 +2,9 @@ package webui
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -10,7 +12,9 @@ import (
 	wdb "github.com/mturley/worktree/internal/db"
 	"github.com/mturley/worktree/internal/registry"
 	"github.com/mturley/worktree/internal/resources"
+	"github.com/mturley/worktree/internal/tasks"
 	"github.com/mturley/worktree/internal/testgit"
+	"github.com/mturley/worktree/internal/unread"
 )
 
 func TestJSEncodeURIComponent(t *testing.T) {
@@ -136,5 +140,65 @@ func TestSwCmuxMatcherMatches(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("listed %d times, want 1", calls)
+	}
+}
+
+func TestSwResolveTasks(t *testing.T) {
+	t.Parallel()
+	conn, err := wdb.OpenAt(filepath.Join(t.TempDir(), "w.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	wtA, wtB := testgit.Worktree(t), testgit.Worktree(t)
+	for _, p := range []string{wtA, wtB} {
+		registry.Register(conn, registry.Entry{Path: p, Repo: "odh", RepoRoot: "/r", Branch: "b", CreatedAt: "2026-08-13T00:00:00Z"})
+		resources.Add(conn, p, resources.Resource{Type: "pr", ID: "o/r#1", URL: "u1"})
+		resources.Add(conn, p, resources.Resource{Type: "slack", ID: "C1:123.4", URL: "u2"})
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	a := tasks.Actor{Kind: tasks.ActorUser}
+	tk, err := tasks.Create(conn, a, tasks.NewTask{Title: "t", Focus: []tasks.LinkTarget{
+		{Kind: tasks.LinkWorktree, Worktree: gone},
+		{Kind: tasks.LinkWorktree, Worktree: wtB},
+		{Kind: tasks.LinkResource, ResourceType: "pr", ResourceID: "o/r#1"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{DB: conn}
+	// wtB is linked, then the PR's followers wtA and wtB follow; the gone
+	// (archived) worktree link is left out and wtB is not repeated.
+	want := []string{wtB, wtA}
+	check := func(paths []string, link string, err error) {
+		t.Helper()
+		if err != nil || !slices.Equal(paths, want) {
+			t.Fatalf("paths = %v, err = %v, want %v", paths, err, want)
+		}
+		if wantLink := "/worktree/" + jsEncodeURIComponent(wtB) + "?task=" + fmt.Sprint(tk.ID); link != wantLink {
+			t.Fatalf("link = %q, want %q", link, wantLink)
+		}
+	}
+	check(srv.swResolve(swItem{Kind: "task", ID: fmt.Sprint(tk.ID)}))
+
+	// A task event resolves through its row's task, not the row id as a task id.
+	ev, err := tasks.LogWork(conn, a, tk.ID, "did a thing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.ID == tk.ID {
+		if _, err := tasks.LogWork(conn, a, tk.ID, "again"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(srv.swResolve(swItem{Kind: "event", ID: unread.TaskEventID(ev.ID)}))
+	if _, _, err := srv.swResolve(swItem{Kind: "event", ID: "task:99999"}); !errors.Is(err, errSwItemNotFound) {
+		t.Errorf("unknown task event err = %v", err)
+	}
+
+	// A Slack resource id keeps its colons after the first.
+	paths, _, err := srv.swResolve(swItem{Kind: "resource", ID: "slack:C1:123.4"})
+	if err != nil || len(paths) != 2 {
+		t.Fatalf("slack resource: paths=%v err=%v", paths, err)
 	}
 }
