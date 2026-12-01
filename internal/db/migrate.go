@@ -359,8 +359,22 @@ func migrate(conn *sql.DB) error {
 
 	// event_read predates its state column; every older row is a read mark.
 	// Watch-only sessions: "" is a browser session, "smartwatch" a watch's.
+	// Watch sessions made before the column existed would read as browser
+	// sessions, so delete them (the watch logs in again). Only on the run
+	// that adds the column, so a later session labelled alike is safe.
+	var hadScope int
+	if err := conn.QueryRow(
+		`SELECT COUNT(1) FROM pragma_table_info('ui_sessions') WHERE name = 'scope'`).Scan(&hadScope); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(conn, "ui_sessions", "scope", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
+	}
+	if hadScope == 0 {
+		if _, err := conn.Exec(`DELETE FROM ui_sessions WHERE scope = ''
+			AND (label = 'Smartwatch' OR label LIKE 'Smartwatch — %')`); err != nil {
+			return err
+		}
 	}
 	if err := addColumnIfMissing(conn, "event_read", "state", "TEXT NOT NULL DEFAULT 'read'"); err != nil {
 		return err

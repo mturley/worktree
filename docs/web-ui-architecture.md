@@ -77,7 +77,7 @@ The client is `pebble/` (see its README and
 Android phone the WebView's POSTs turned out to pass the forgery guard, but
 its cookie was never sent back, so the bearer token is what makes it work;
 the guard exemption stays because nothing here controls which headers the
-Pebble app's WebView sends. Status: connectivity spike.
+Pebble app's WebView sends. Watches paired before the scope column existed (schema 6) had their sessions deleted by the migration and must log in again. Status: connectivity spike.
 
 **Sessions** (`internal/uisession`, table `ui_sessions`). The cookie
 `worktree_session` is HttpOnly, SameSite=Lax, Path=/, 30-day Max-Age, and
