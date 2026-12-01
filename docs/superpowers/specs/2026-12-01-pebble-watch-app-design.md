@@ -206,11 +206,14 @@ undoes.** The two hold shortcuts mean the same thing on every screen, so they ar
 "…" means a confirmation comes first. Hold Up with nothing to undo gives a short double vibe and
 does nothing else.
 
-The cost: holding Up or Down no longer scrolls fast in lists. Lists are paged 20 rows at a time
-and default to unread only, so they are short; the action menu also has "Jump to top". If fast
-scrolling turns out to matter more, the shortcuts move into the action menu only and holds go
-back to scrolling. (Check on hardware that `MenuLayer` lets an app take over long presses on
-Up/Down; the fallback is the same.)
+The cost, accepted: holding Up or Down no longer scrolls fast in lists (the SDK ignores a
+button's repeat interval once it has a long-click handler). Lists are paged 20 rows at a time
+and default to unread only, so they are short; the action menu also has "Jump to top". Two
+things are still to be measured on hardware with kitchen-sink's "List holds" demo (pebble-apps):
+whether single clicks on Up/Down feel slower once they also take long presses (the SDK fires a
+single click on release, not press, when a long or multi click is subscribed), and whether touch
+swipes still scroll a list whose Up/Down handlers are the app's own. If single clicks feel
+sluggish, the fallback is the action menu only, with holds back to scrolling.
 
 Holding Select opens the SDK's `ActionMenu`, the standard Pebble long-press menu. It lists every
 action of the screen, the shortcuts included, so nothing is only reachable by a gesture:
@@ -222,7 +225,8 @@ action of the screen, the shortcuts included, so nothing is only reachable by a 
   Assignee, Edits · Tasks ▸ Progress, Blockers, Created / deleted · Clear filter. Each is a
   checkmark toggle, as in the web UI.
 - **On an event:** Undo… · Mark read / Mark unread (only when `can_mark`) · Mark resource read… ·
-  Open resource activity.
+  Open resource activity · Open on phone.
+- **On a task or resource:** Undo… · Mark its activity read… · Open on phone.
 - **On Home:** Undo… · Mark everything read… · Refresh · Log out.
 
 Filters apply to every list and persist across launches, like the web UI's Unreads only and
@@ -261,15 +265,46 @@ the current screen's scope and filters, then shows a confirmation:
   all of its unread up to that point, and otherwise marks the listed events one by one
   (`event_read`), leaving the hidden ones unread. The confirmation's last line says how many the
   filters keep unread.
-- **Slack threads** have no per-message read state of ours (Slack owns it): a thread is marked
-  read in Slack, through the newest listed message, only when the filters hide none of its unread
-  messages; otherwise it is left unread and counted in "Filters keep N unread". Marking a Slack
-  thread contacts Slack, so it needs the Slack watcher on; with it off, threads are left out and
-  the confirmation says so.
+- **Slack messages are never marked from the watch in v1.** Their read state is Slack's, and
+  marking it belongs with v2's thread viewer. Slack rows can show in lists but have no mark
+  action, a mark all read leaves them out, and the confirmation says so ("Slack messages stay
+  unread"). No v1 watch route contacts Slack.
 - **Scope by screen:** Home = everything unread (no filters); Activity = the list as filtered;
   resource activity = that resource's list as filtered; an event = its resource's unread; Tasks
   = the unread events of the listed tasks (task cursors); a task = its unread activity.
 - **Nothing to mark:** no confirmation, just a toast "Nothing unread here".
+
+### Open on phone
+
+Every event, task and resource has **Open on phone** (in its action menu): the worktree web UI
+opens in the phone's browser on the matching page, the same deep links the menu bar app's
+"Open in full UI" uses (`ui/src/lib/fullUiLink.ts`):
+
+| From | Opens |
+| --- | --- |
+| An event | its first worktree's page with its resource selected and the event's details open: `/worktree/<path>?resource=<type>:<id>&event=<id>` (the home page with `?event=` when no worktree follows it; a task event opens its task) |
+| A task | its first worktree's page with the task open: `/worktree/<path>?task=<id>` (home with none) |
+| A resource | its first worktree's page with it selected: `/worktree/<path>?resource=<type>:<id>` |
+
+The server builds the path (each row and detail carries `open_path`, a `fullUiLink` twin in Go)
+and PKJS prefixes the base URL the watch already uses (`https://<name>.local:8476`). The phone's
+browser needs its own web UI login, as today.
+
+**How the phone opens it is not settled.** The Pebble app's source offers no way for a running
+watchapp to open the browser: PKJS `Pebble.openURL` only feeds the settings-page flow, and the
+hidden WebView refuses popups and navigation. The one route found is a **settings handoff**: the
+watch saves the URL, the user opens the app's Settings in the Pebble app, and that page hands the
+URL to the browser through `Pebble.openUrl` (which shows the address and asks first). That is
+several taps on the phone. kitchen-sink's "Open on phone" demo (pebble-apps) tests every route on
+hardware. Depending on what it finds:
+
+- **A direct route works:** use it.
+- **Only the handoff works:** the watch shows "Open Settings for worktree in the Pebble app" with
+  the target's title; the page shows the saved target and offers it, auto-opening if the platform
+  allows it without a tap. The saved target expires after a few minutes.
+- **A cheaper alternative either way:** "Open on Mac": the server opens the same URL in the
+  Mac's default browser (and selects the matching cmux workspace when cmux is enabled). No phone
+  involved, and it suits "I'll deal with it at my desk".
 
 ### Undo
 
@@ -335,11 +370,15 @@ fallback.
 
 ## Milestones
 
+0. **Spikes on hardware** (kitchen-sink in pebble-apps): "List holds" and "Open on phone". Record
+   what they show in `docs/reverse-engineering/pebble-platform.md` (and, where general, in
+   pebble-apps' platform docs), then settle the button map and the Open on phone route here.
 1. **Session scope** and the `/home`, `/activity`, `/event`, mark read/unread routes, with the
    server-side undo store.
 2. **Watch app v1, part 1:** settings and pairing, Home, Activity with filters, event detail,
    marking, the undo toast, glance.
 3. **Mark all read:** the preview/confirm routes and the confirmation screen.
+   **Open on phone** (or its fallback), once the spike has picked a route.
 4. **Part 2:** Tasks (list and detail), Resources, resource activity.
 5. Polish: offline states, touch, icons per kind, a vibe when a refresh finds new unread.
 
@@ -348,7 +387,7 @@ fallback.
 - **v2: Slack threads.** From a Slack resource, open the thread itself (not just its activity)
   and scroll back through it. Needs a paged, plain-text route (`/thread?id&before`) built on
   `SlackThreadMessages`; that route must respect the Slack watcher toggle and degrade to the DB.
-  Viewing never marks the thread read.
+  Viewing never marks the thread read; marking it read (in Slack) is an explicit action there, and mark all read can then include Slack threads.
 - Task state changes from the watch (todo → in progress → done), and **dictation** to create a
   task (the Pebble Time 2 has a mic; `dictation_session_*`).
 - Timeline pins for tasks with due dates (local pins from PKJS, `Timeline` permission).
@@ -363,12 +402,13 @@ fallback.
 - The **type filter** is in v1, alongside humans only.
 - **Mark all read** with a confirmation listing what will be marked, and **undo** from a toast,
   on every activity list (see "Mark all read" and "Undo").
+- **Hold Up / hold Down shortcuts** are worth losing hold-to-fast-scroll in lists (pending the
+  "List holds" measurements on hardware).
+- **Mark all read respects the list's filters**: it marks exactly what it lists.
+- **No Slack marking in v1**; it comes with v2's thread viewer.
+- **Open on phone** for events, tasks and resources (pending the "Open on phone" spike).
 
 ## Open questions
 
-- Is losing hold-to-fast-scroll on Up/Down acceptable for the hold-to-mark and hold-to-undo
-  shortcuts? (See "Buttons".)
-- Should mark all read respect filters (proposed) or move whole resource cursors as the web UI
-  does, with the confirmation listing the hidden entries too?
-- Should the watch be allowed to mark Slack threads read in Slack at all, or leave Slack to the
-  phone and computer?
+- Open on phone: which route, once the kitchen-sink spike reports (see "Open on phone"). Is
+  "Open on Mac" wanted as well, or instead?
