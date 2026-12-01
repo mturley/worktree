@@ -23,6 +23,11 @@ Verified: Pebble Time 2 (`emery`, firmware 4.x) + Samsung Galaxy Z Fold8 (Androi
   ~700 MB (core, ARM toolchain, QEMU) to `~/.local/share/pebble-sdk/SDKs/<version>`.
 - `pebble sdk list` prints installed **and available** SDKs; to test whether one is installed,
   check its directory (this broke the first CI run).
+- pebble-tool 5.3.0 can fail **any** command on a fresh machine with `FileExistsError:
+  .../pebble-sdk/oauth_firebase`: its analytics thread and the command both create that
+  directory (`firebase_account.py`, `os.makedirs` without `exist_ok`). There is no analytics
+  opt-out. `mkdir -p ~/.local/share/pebble-sdk/oauth_firebase` first (CI does). Seen on the
+  second CI run, when the SDK came from the cache and nothing else had created the directory.
 - The emulator boots in a Claude Code cloud sandbox but the tool can't connect to it
   (`Connection refused`), so test there by building only.
 - SDK 4.44 builds every app as **manifest v2** (permissions): the app gets only what

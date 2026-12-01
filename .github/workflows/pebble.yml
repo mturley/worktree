@@ -44,6 +44,10 @@ jobs:
 
       - name: Install the Pebble SDK
         run: |
+          # pebble-tool's analytics and its main thread both create this
+          # directory on first use, without exist_ok: a race that fails the
+          # command with FileExistsError. Creating it first avoids the race.
+          mkdir -p "$HOME/.local/share/pebble-sdk/oauth_firebase"
           # `pebble sdk list` also lists available SDKs, so test the directory.
           if [ -d "$HOME/.local/share/pebble-sdk/SDKs/${PEBBLE_SDK_VERSION}" ]; then
             pebble sdk activate "${PEBBLE_SDK_VERSION}"
