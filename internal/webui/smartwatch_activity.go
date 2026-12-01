@@ -30,14 +30,8 @@ type swList struct {
 }
 
 // SmartwatchActivity is the body of GET /api/smartwatch/activity: one page of
-// the global timeline, or of one resource's events. Read-only.
-//
-// The global timeline has no resource filter, so a resource's page is
-// collected in rounds: fetch a page, keep the resource's events, and go on
-// from the last fetched event's ts until enough match or a short page ends
-// the timeline. A page can come back overfull (ties on its last ts are all
-// included, see "Paging and same-ts clusters"), so a round may add more than
-// it needs and the result may hold a few rows over the limit; none is lost.
+// the global timeline, or of one resource's events (which, as in the browser,
+// include task events of tasks linking that resource). Read-only.
 func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 	out := swList{APIVersion: smartwatchAPIVersion, Rows: []swRow{}}
 	if (q.ResourceType == "") != (q.ResourceID == "") {
@@ -53,37 +47,28 @@ func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 	if err != nil {
 		return out, err
 	}
-	match := s.swCmuxMatcher()
-	before := q.Before
-	for {
-		evs, err := s.Timeline(TimelineQuery{
-			UnreadOnly: q.UnreadOnly,
-			HumansOnly: q.HumansOnly,
-			EventTypes: types,
-			Before:     before,
-			Limit:      q.Limit,
-		})
-		if err != nil {
-			return out, err
-		}
-		for _, ev := range evs {
-			if q.ResourceType != "" && (ev.ResourceType != q.ResourceType || ev.ResourceID != q.ResourceID) {
-				continue
-			}
-			row := swEventRow(ev)
-			_, row.Cmux = match(ev.WorktreePaths)
-			out.Rows = append(out.Rows, row)
-		}
-		if len(evs) < q.Limit {
-			out.Next = ""
-			return out, nil
-		}
-		before = evs[len(evs)-1].TS
-		out.Next = before
-		if len(out.Rows) >= q.Limit {
-			return out, nil
-		}
+	evs, err := s.Timeline(TimelineQuery{
+		ResourceType: q.ResourceType,
+		ResourceID:   q.ResourceID,
+		UnreadOnly:   q.UnreadOnly,
+		HumansOnly:   q.HumansOnly,
+		EventTypes:   types,
+		Before:       q.Before,
+		Limit:        q.Limit,
+	})
+	if err != nil {
+		return out, err
 	}
+	match := s.swCmuxMatcher()
+	for _, ev := range evs {
+		row := swEventRow(ev)
+		_, row.Cmux = match(ev.WorktreePaths)
+		out.Rows = append(out.Rows, row)
+	}
+	if len(evs) >= q.Limit {
+		out.Next = evs[len(evs)-1].TS
+	}
+	return out, nil
 }
 
 func (s *Server) handleSmartwatchActivity(w http.ResponseWriter, r *http.Request) {
