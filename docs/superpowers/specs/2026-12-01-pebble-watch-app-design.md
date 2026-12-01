@@ -246,7 +246,7 @@ touch bridge on `MenuLayer`).
 
 ### Mark all read
 
-Holding Down (or the action menu's "Mark all read…") asks the server what would be marked for
+Double-clicking Down (or the action menu's "Mark all read…") asks the server what would be marked for
 the current screen's scope and filters, then shows a confirmation:
 
 ```
