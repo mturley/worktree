@@ -53,6 +53,24 @@ what in-process tests rely on.
    401s carrying that header, because Slack handlers also return 401 when
    Slack's own credentials fail.
 
+**Smartwatch API** (`smartwatch_api.go`, `/api/smartwatch/*`). For a Pebble
+watch app, whose requests come from PebbleKit JS in the Pebble phone app: on
+Android a hidden WebView loaded from `file://`, so an opaque origin that can
+neither keep the cookie nor pass `guardMutations` (`Origin: null`). These
+paths authenticate with `Authorization: Bearer <token>` and never the cookie;
+every other path reads only the cookie, so a watch token is refused outside
+the prefix and a browser cookie inside it. `guardMutations` skips its origin
+checks under the prefix (JSON is still required, and `hostGuard` still runs):
+forgery needs a credential the browser attaches by itself, and a bearer
+header is not one. `POST /api/smartwatch/login {password, device}` answers
+`{api_version, token, handle, label}` in the body and sets no cookie; the
+session is an ordinary `ui_sessions` row labelled `Smartwatch — <device>`,
+listed and revoked in the Devices tab. `GET /api/smartwatch/ping` answers
+`{api_version, server_time, label, unread}` (`unread` is `AppUnread`).
+Status: connectivity spike (see `pebble-apps/worktree-spike`); a watch token
+is still a full-strength session token, so a session scope that keeps it out
+of the cookie path is due before the API grows write routes.
+
 **Sessions** (`internal/uisession`, table `ui_sessions`). The cookie
 `worktree_session` is HttpOnly, SameSite=Lax, Path=/, 30-day Max-Age, and
 Secure when the login arrived over TLS (`r.TLS != nil`), decided per
@@ -258,6 +276,8 @@ contract; `ui/src/api/types.ts` must match it field-for-field.
 | POST | `/api/tabs/presence` | body: `{tab, route, visible}` | 204; 404 for an unknown tab or another session's |
 | POST | `/api/tabs/ack` | body: `{tab, notification_id, shown}` | 204; 404 for an unknown tab, another session's, or a notification nobody awaits |
 | GET | `/api/update-status` | — | `{available, behind_by, details_url}`; see "Update check" |
+| POST | `/api/smartwatch/login` | body: `{password, device?}`; no session needed; origin checks skipped (see "Smartwatch API") | `{api_version, token, handle, label}`; 401 for a wrong password. Sets no cookie |
+| GET | `/api/smartwatch/ping` | `Authorization: Bearer <token>` (the cookie is ignored) | `{api_version, server_time, label, unread: {unread, count}}` |
 | GET | `/api/link-image` | `url` (required), `type` (required: `favicon` or `preview`) | image bytes or 404 |
 
 ### `internal/worktreenew` step semantics

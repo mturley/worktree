@@ -111,13 +111,34 @@ func TestEveryAPIRouteRequiresASession(t *testing.T) {
 			t.Fatalf("route %q has a wildcard; teach this test to fill it in", rt.pattern)
 		}
 		rec := serve(h, apiRequest(method, path, "{}"))
-		if rt.pattern == "POST /api/login" {
+		if rt.pattern == "POST /api/login" || rt.pattern == "POST "+smartwatchLoginPath {
 			if rec.Code != http.StatusNoContent {
 				t.Errorf("%s without a session: status %d, want it reachable", rt.pattern, rec.Code)
 			}
 		} else if rec.Code != http.StatusUnauthorized || rec.Header().Get(loginRequiredHeader) != "1" {
 			t.Errorf("%s without a session: status %d, header %q; want 401 with %s: 1",
 				rt.pattern, rec.Code, rec.Header().Get(loginRequiredHeader), loginRequiredHeader)
+		}
+		if isSmartwatchPath(path) {
+			// The smartwatch API takes a bearer token and never the cookie.
+			if rt.pattern != "POST "+smartwatchLoginPath {
+				if rec := serve(h, apiRequest(method, path, "{}", cookie)); rec.Code != http.StatusUnauthorized {
+					t.Errorf("%s with only a cookie: status %d, want 401", rt.pattern, rec.Code)
+				}
+			}
+			req := apiRequest(method, path, "{}")
+			req.Header.Set("Authorization", "Bearer "+token)
+			if rec := serve(h, req); rec.Code != http.StatusNoContent {
+				t.Errorf("%s with a bearer token: status %d, want 204", rt.pattern, rec.Code)
+			}
+			continue
+		}
+		bearer := apiRequest(method, path, "{}")
+		bearer.Header.Set("Authorization", "Bearer "+token)
+		if rt.pattern != "POST /api/login" {
+			if rec := serve(h, bearer); rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s with only a bearer token: status %d, want 401", rt.pattern, rec.Code)
+			}
 		}
 		if rec := serve(h, apiRequest(method, path, "{}", cookie)); rec.Code != http.StatusNoContent {
 			t.Errorf("%s with a session: status %d, want 204", rt.pattern, rec.Code)

@@ -461,6 +461,11 @@ func (s *Server) routes() []route {
 		{"GET /api/session", s.handleSession},
 		{"GET /api/sessions", s.handleSessions},
 		{"POST /api/sessions/revoke", s.handleRevokeSession},
+
+		// Smartwatch API: bearer token only, never the cookie
+		// (smartwatch_api.go). Login is reachable without a session.
+		{"POST /api/smartwatch/login", s.handleSmartwatchLogin},
+		{"GET /api/smartwatch/ping", s.handleSmartwatchPing},
 	}
 }
 
