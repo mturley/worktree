@@ -43,14 +43,17 @@ The full set of platform findings is kept, and maintained, in
 ## Goals (v1)
 
 - **Three top-level views: Activity, Tasks, Resources**, each with an unread or attention count.
-- **Activity:** the global feed, newest first, paged. Filters: unread only, humans only, and
-  a type filter (the web UI's categories). Select an event to see its details; mark it read or
-  unread from there.
+- **Activity:** the global feed, newest first, paged. Filters: unread only (**on by default**),
+  humans only, and a type filter (the web UI's categories). Select an event to see its details;
+  mark it read or unread from there.
 - **Tasks:** open tasks in master order, with state, priority, star, due date and unread count.
   Select one to see its details.
 - **Resources:** every followed resource (`AllResources`) with type, title, status and unread
-  count. Select one to see **that resource's activity**, with the same filters and actions as
-  Activity, plus "mark resource read".
+  count, **sorted by most recent activity**. Select one to see **that resource's activity**, with
+  the same filters and actions as Activity.
+- **Mark all read** from any list, after a confirmation that lists exactly what will be marked,
+  as the web UI's does.
+- **Undo** for every mark, from a toast bar, as in the web UI.
 - The app's launcher entry shows the unread count after each run (an app glance).
 - Works with buttons alone; touch scrolls and selects as a bonus.
 - Never marks anything read by viewing it. Only an explicit action does, as in the web UI.
@@ -130,7 +133,15 @@ render "5m" itself against its own clock.
 | `GET /task?id` | task details: description (plain), subtasks done/total, blockers, links |
 | `GET /resources` | `{rows: [{type, id, title, sub, status, unread, attention}]}` via `AllResources` + attention |
 | `GET /resource-activity?type&id&...` | as `/activity`, for one resource |
-| `POST /resource-read` `{type, id, through_ts}` | as `/api/resource-read` |
+| `POST /mark-all/preview` `{scope, filters}` | `{token, summary, rows: [...first 20], more, kept}`: what a mark all read would mark (see "Mark all read") |
+| `POST /mark-all` `{token}` | `{marked, summary, undo}`: marks exactly the previewed set |
+| `POST /undo` `{id}` | `{undone}`; 409 when something changed since, 410 after the window |
+
+Every write answers `undo: {id, summary, expires_in}`. The server keeps what an undo needs (the
+cursors and marks it replaced, as `/api/resource-read/restore` takes them) in memory, per
+session, for the web UI's window (`UNDO_WINDOW_MS`, 10 s) plus a few seconds of grace for the
+Bluetooth round trip. A server restart drops pending undos, which is acceptable for a 10-second
+offer.
 
 `kind` is a one-letter class (PR, Jira, Slack, CI, task) the watch maps to an icon. `sub` is
 "resource · author", already joined. The server owns all of these strings so wording changes
@@ -180,30 +191,111 @@ Home (MenuLayer)                 Activity / Resource activity (MenuLayer)      E
 
 ### Buttons
 
-| Button | Lists | Detail |
-| --- | --- | --- |
-| Up / Down | move | scroll |
-| Select | open | (nothing; reserved) |
-| Hold Select | **action menu** (below) | **action menu** |
-| Back | previous screen (exits from Home) | back to the list |
+The rule: **Select opens, holding Select shows everything, holding Down marks, holding Up
+undoes.** The two hold shortcuts mean the same thing on every screen, so they are learned once.
 
-Holding Select opens the SDK's `ActionMenu`, the standard Pebble long-press menu:
+| Button | Home | Lists (Activity, Tasks, Resources, resource activity) | Event detail | Task detail |
+| --- | --- | --- | --- | --- |
+| Up / Down | move | move (one row per click, repeats while held briefly) | scroll | scroll |
+| Select | open | open | **toggle read / unread** | — |
+| Hold Select | action menu | action menu | action menu | action menu |
+| **Hold Down** | mark **everything** read… | mark **this list** read… | mark **its resource** read… | mark **its activity** read… |
+| **Hold Up** | undo | undo | undo | undo |
+| Back | exit | back | back | back |
 
-- **On a list:** Unread only ✓ · Humans only ✓ · Type ▸ (the web UI's categories: comments,
-  reviews, commits, CI, status, …, per resource type) · Mark all shown read (resource activity
-  only) · Refresh.
-- **On an event:** Mark read / Mark unread (only when `can_mark`) · Mark resource read ·
+"…" means a confirmation comes first. Hold Up with nothing to undo gives a short double vibe and
+does nothing else.
+
+The cost: holding Up or Down no longer scrolls fast in lists. Lists are paged 20 rows at a time
+and default to unread only, so they are short; the action menu also has "Jump to top". If fast
+scrolling turns out to matter more, the shortcuts move into the action menu only and holds go
+back to scrolling. (Check on hardware that `MenuLayer` lets an app take over long presses on
+Up/Down; the fallback is the same.)
+
+Holding Select opens the SDK's `ActionMenu`, the standard Pebble long-press menu. It lists every
+action of the screen, the shortcuts included, so nothing is only reachable by a gesture:
+
+- **On a list:** Undo "Marked 12 read" (only while an undo is pending, first) · Mark all read… ·
+  Unread only ✓ · Humans only ✓ · Type ▸ · Jump to top · Refresh.
+- **Type ▸** lists the web UI's categories (`ui/src/lib/eventTypeFilter.ts`) grouped by source:
+  GitHub ▸ Comments, Reviews, Commits, CI, Merged / closed, Edits · Jira ▸ Comments, Status,
+  Assignee, Edits · Tasks ▸ Progress, Blockers, Created / deleted · Clear filter. Each is a
+  checkmark toggle, as in the web UI.
+- **On an event:** Undo… · Mark read / Mark unread (only when `can_mark`) · Mark resource read… ·
   Open resource activity.
-- **On Home:** Refresh · Log out (forget the token).
+- **On Home:** Undo… · Mark everything read… · Refresh · Log out.
 
 Filters apply to every list and persist across launches, like the web UI's Unreads only and
-Humans only. Touch: swipe scrolls, tap selects (the SDK's touch bridge on `MenuLayer`).
+Humans only. A list's header shows what is filtering it ("Activity · unread · humans · CI"),
+so a short list never looks like missing data. Touch: swipe scrolls, tap selects (the SDK's
+touch bridge on `MenuLayer`).
+
+### Mark all read
+
+Holding Down (or the action menu's "Mark all read…") asks the server what would be marked for
+the current screen's scope and filters, then shows a confirmation:
+
+```
+┌──────────────────────────┐
+│ Mark 14 read?            │  header
+│ 9 GitHub · 4 Jira · 1 task│  summary, as the web UI's checkboxes name it
+├──────────────────────────┤
+│ ● Review requested    5m │  the entries that will be marked:
+│   ui-team/foo #42 · alice│  same rows as the list, scrollable
+│ ● PROJ-12 → In Review 1h │
+│   …                      │
+│ and 6 more               │  (first 20 shown)
+│ Filters keep 5 unread.   │  only when filters hide unread entries
+└──────────────────────────┘     [✓] on the action bar beside Select
+```
+
+- **Select confirms; Back cancels;** Up/Down scroll the entries. A short vibe on success, then
+  the list reloads (and, with unread only on, empties) and the undo toast appears.
+- **It marks exactly what it lists**, as of the preview. The preview answers a `token` that pins
+  the set (event ids and timestamps, and the cursor each resource would move to); confirming
+  marks that set only, so anything arriving in between stays unread, as the web UI's "through
+  what was shown" rule does.
+- **Filters are respected.** Unlike the web UI's button, which moves whole resource cursors, a
+  watch list may be filtered (humans only, a type), and marking hidden bot or CI events read
+  would be a surprise. So the server moves a resource's cursor only when the listed entries are
+  all of its unread up to that point, and otherwise marks the listed events one by one
+  (`event_read`), leaving the hidden ones unread. The confirmation's last line says how many the
+  filters keep unread.
+- **Slack threads** have no per-message read state of ours (Slack owns it): a thread is marked
+  read in Slack, through the newest listed message, only when the filters hide none of its unread
+  messages; otherwise it is left unread and counted in "Filters keep N unread". Marking a Slack
+  thread contacts Slack, so it needs the Slack watcher on; with it off, threads are left out and
+  the confirmation says so.
+- **Scope by screen:** Home = everything unread (no filters); Activity = the list as filtered;
+  resource activity = that resource's list as filtered; an event = its resource's unread; Tasks
+  = the unread events of the listed tasks (task cursors); a task = its unread activity.
+- **Nothing to mark:** no confirmation, just a toast "Nothing unread here".
+
+### Undo
+
+Every mark, single or all, shows a **toast bar** across the bottom of the screen:
+
+```
+│ ✓ Marked 14 read          │
+│ Hold ▲ to undo  ▬▬▬▬▬▬▭▭  │  a bar that empties over the 10 s window
+```
+
+- **Hold Up undoes** while the toast shows (also the first item of the action menu). The toast
+  then reads "Undone" or "Couldn't undo: it changed since" (the server's 409) for 2 s.
+- **One level:** a new mark replaces the pending undo, as the web UI's newest toast does. The
+  offer ends with the window, when the app exits, or when the server says it has expired.
+- The window is the web UI's (10 s, `UNDO_WINDOW_MS`), counted on the server; the bar on the watch
+  is only an estimate of it.
+- The toast overlays the bottom two lines of any screen and follows navigation (marking from an
+  event's detail and pressing Back still lets you undo from the list).
+- Toggling one event read or unread (Select in its detail) is undoable the same way, though
+  toggling again does the same thing.
 
 ### Unread semantics
 
 Exactly the web UI's. The server decides `unread` and `can_mark`. Opening an event never marks
 it read. After a mark, the row updates in place from the server's answer; on failure it shows a
-short error and keeps its old state. No undo in v1: marking again reverses it.
+short error toast and keeps its old state.
 
 ### App glance
 
@@ -243,11 +335,13 @@ fallback.
 
 ## Milestones
 
-1. **Session scope** and the `/home`, `/activity`, `/event`, mark read/unread routes.
+1. **Session scope** and the `/home`, `/activity`, `/event`, mark read/unread routes, with the
+   server-side undo store.
 2. **Watch app v1, part 1:** settings and pairing, Home, Activity with filters, event detail,
-   marking, glance.
-3. **Part 2:** Tasks (list and detail), Resources, resource activity, mark resource read.
-4. Polish: offline states, touch, icons per kind, a vibe when a refresh finds new unread.
+   marking, the undo toast, glance.
+3. **Mark all read:** the preview/confirm routes and the confirmation screen.
+4. **Part 2:** Tasks (list and detail), Resources, resource activity.
+5. Polish: offline states, touch, icons per kind, a vibe when a refresh finds new unread.
 
 ## Later
 
@@ -262,9 +356,19 @@ fallback.
   the certificate and `ui.allowed_hosts` would need that address too).
 - Click-through from an event to related tasks, and from a task to its resources.
 
+## Decisions
+
+- Resources sort by **most recent activity** (not attention).
+- Activity defaults to **unread only**.
+- The **type filter** is in v1, alongside humans only.
+- **Mark all read** with a confirmation listing what will be marked, and **undo** from a toast,
+  on every activity list (see "Mark all read" and "Undo").
+
 ## Open questions
 
-- Should Resources sort by attention (as `worktree attention` does) or by most recent activity?
-  Attention seems more useful on a small screen; it needs `AttentionInput` across all worktrees.
-- Should Activity default to "unread only"? On a watch that is probably the common case.
-- Is the type filter worth its menu depth in v1, or are unread-only and humans-only enough?
+- Is losing hold-to-fast-scroll on Up/Down acceptable for the hold-to-mark and hold-to-undo
+  shortcuts? (See "Buttons".)
+- Should mark all read respect filters (proposed) or move whole resource cursors as the web UI
+  does, with the confirmation listing the hidden entries too?
+- Should the watch be allowed to mark Slack threads read in Slack at all, or leave Slack to the
+  phone and computer?
