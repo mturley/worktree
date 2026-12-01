@@ -164,6 +164,11 @@ type Server struct {
 	jobsOnce sync.Once
 	jobsMgr  *jobs.Manager
 
+	// swUndo keeps what undoing a watch's mark needs, briefly; see
+	// smartwatch_undo.go. Lazily built by swUndos().
+	swUndoOnce sync.Once
+	swUndo     *swUndoStore
+
 	// tabs is the browser notification registry; see tabs.go. Lazily built
 	// by tabRegistry(), since Server is a bare struct literal everywhere.
 	tabsOnce sync.Once
@@ -466,6 +471,7 @@ func (s *Server) routes() []route {
 		// (smartwatch_api.go). Login is reachable without a session.
 		{"POST /api/smartwatch/login", s.handleSmartwatchLogin},
 		{"GET /api/smartwatch/ping", s.handleSmartwatchPing},
+		{"POST /api/smartwatch/undo", s.handleSmartwatchUndo},
 	}
 }
 

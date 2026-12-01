@@ -72,6 +72,7 @@ header is not one. `POST /api/smartwatch/login {password, device}` answers
 session is a `ui_sessions` row of scope `smartwatch` labelled `Smartwatch — <device>`,
 listed (with a watch icon, `scope` in `GET /api/sessions`) and revoked in the Devices tab. `GET /api/smartwatch/ping` answers
 `{api_version, server_time, label, unread}` (`unread` is `AppUnread`).
+`POST /api/smartwatch/undo {id}` takes back a watch's mark: a mark route keeps a restore closure in `swUndoStore` (`smartwatch_undo.go`, a `Server` field, in memory) keyed by the session's handle, for 30 s and one use; the watch offers it for 10 s. A restore that finds the state moved on (`unread.ErrCursorMoved`/`ErrEventChanged`) is a 409, never a partial rewind.
 The client is `pebble/` (see its README and
 `docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md`). On a real
 Android phone the WebView's POSTs turned out to pass the forgery guard, but
@@ -286,6 +287,7 @@ contract; `ui/src/api/types.ts` must match it field-for-field.
 | GET | `/api/update-status` | — | `{available, behind_by, details_url}`; see "Update check" |
 | POST | `/api/smartwatch/login` | body: `{password, device?}`; no session needed; origin checks skipped (see "Smartwatch API") | `{api_version, token, handle, label}`; 401 for a wrong password. Sets no cookie |
 | GET | `/api/smartwatch/ping` | `Authorization: Bearer <token>` (the cookie is ignored) | `{api_version, server_time, label, unread: {unread, count}}` |
+| POST | `/api/smartwatch/undo` | `Authorization: Bearer <token>`; body: `{id}` (from a mark route's `undo`) | `{api_version, undone: true}`; 410 when the id is unknown, another session's, used or older than 30 s; 409 when the state moved on since (`ErrCursorMoved`/`ErrEventChanged`) |
 | GET | `/api/link-image` | `url` (required), `type` (required: `favicon` or `preview`) | image bytes or 404 |
 
 ### `internal/worktreenew` step semantics
