@@ -42,7 +42,7 @@ The full set of platform findings is kept, and maintained, in
 
 ## Goals (v1)
 
-- **Three top-level views: Activity, Tasks, Resources**, each with an unread or attention count.
+- **Three top-level views: Activity, Tasks, Resources**, each with an unread count.
 - **Activity:** the global feed, newest first, paged. Filters: unread only (**on by default**),
   humans only, and a type filter (the web UI's categories). Select an event to see its details;
   mark it read or unread from there.
@@ -54,6 +54,8 @@ The full set of platform findings is kept, and maintained, in
 - **Mark all read** from any list, after a confirmation that lists exactly what will be marked,
   as the web UI's does.
 - **Undo** for every mark, from a toast bar, as in the web UI.
+- **Open on desktop** and **Switch cmux** for any event, task or resource: take it to the
+  computer running `worktree ui`.
 - The app's launcher entry shows the unread count after each run (an app glance).
 - Works with buttons alone; touch scrolls and selects as a bonus.
 - Never marks anything read by viewing it. Only an explicit action does, as in the web UI.
@@ -125,23 +127,25 @@ render "5m" itself against its own clock.
 | --- | --- |
 | `POST /login` | (exists) `{token, handle, label}` |
 | `GET /ping` | (exists) app unread summary; becomes the home screen's data |
-| `GET /home` | `{activity: {unread}, tasks: {open, unread}, resources: {count, unread, attention}}` |
+| `GET /home` | `{activity: {unread}, tasks: {open, unread}, resources: {count, unread}, cmux}` |
 | `GET /activity?unread_only&humans_only&types&before&limit` | `{rows: [{id, title, sub, ts, unread, can_mark, kind}], next}` via `Server.Timeline` |
 | `GET /event?id` | `{title, sub, body, ts, author, resource: {type, id, title}, unread, can_mark}` |
 | `POST /event-read` `{id, ts}` / `POST /event-unread` `{id, ts}` | `{unread}`, through `MarkEventRead` / `MarkEventUnread` |
 | `GET /tasks` | `{rows: [{id, ref, title, state, priority, starred, due, unread}]}` |
 | `GET /task?id` | task details: description (plain), subtasks done/total, blockers, links |
-| `GET /resources` | `{rows: [{type, id, title, sub, status, unread, attention}]}` via `AllResources` + attention |
+| `GET /resources` | `{rows: [{type, id, title, sub, status, unread, last_activity, cmux_switchable}]}` via `AllResources`, newest activity first |
 | `GET /resource-activity?type&id&...` | as `/activity`, for one resource |
 | `POST /mark-all/preview` `{scope, filters}` | `{token, summary, rows: [...first 20], more, kept}`: what a mark all read would mark (see "Mark all read") |
 | `POST /mark-all` `{token}` | `{marked, summary, undo}`: marks exactly the previewed set |
 | `POST /undo` `{id}` | `{undone}`; 409 when something changed since, 410 after the window |
+| `POST /open-desktop` `{kind, id}` | `{opened}`: opens the item's full-UI link in the server machine's browser |
+| `POST /cmux-switch` `{kind, id}` | `{workspace}`: selects the item's cmux workspace; 404 when none matches, 409 when cmux is off |
 
 Every write answers `undo: {id, summary, expires_in}`. The server keeps what an undo needs (the
 cursors and marks it replaced, as `/api/resource-read/restore` takes them) in memory, per
-session, for the web UI's window (`UNDO_WINDOW_MS`, 10 s) plus a few seconds of grace for the
-Bluetooth round trip. A server restart drops pending undos, which is acceptable for a 10-second
-offer.
+session, for 30 s: the watch offers an undo for the web UI's 10 s (`UNDO_WINDOW_MS`), and the
+rest is room for answering the confirmation that a double-click undo opens (see "Undo"). A server
+restart drops pending undos, which is acceptable for an offer this short.
 
 `kind` is a one-letter class (PR, Jira, Slack, CI, task) the watch maps to an icon. `sub` is
 "resource · author", already joined. The server owns all of these strings so wording changes
@@ -175,7 +179,7 @@ messages back:
 Home (MenuLayer)                 Activity / Resource activity (MenuLayer)      Event (ScrollLayer)
  Activity        12 unread  -->   ● Review requested            5m      -->    PR title
  Tasks       4 open · 2 new       ui-team/foo #42 · alice                      Review requested
- Resources   9 · 3 need you       ○ CI passed                  12m             by alice · 5m ago
+ Resources      9 · 3 unread      ○ CI passed                  12m             by alice · 5m ago
                                    …                                           body text …
                                                                                [hold Select: actions]
 ```
@@ -191,32 +195,33 @@ Home (MenuLayer)                 Activity / Resource activity (MenuLayer)      E
 
 ### Buttons
 
-The rule: **Select opens, holding Select shows everything, holding Down marks, holding Up
-undoes.** The two hold shortcuts mean the same thing on every screen, so they are learned once.
+The rule: **Select opens, holding Select shows everything, double-clicking Down marks read,
+double-clicking Up undoes, and every double click asks before it acts.** The shortcuts mean the
+same thing on every screen, so they are learned once.
 
-| Button | Home | Lists (Activity, Tasks, Resources, resource activity) | Event detail | Task detail |
+| Button | Home | Lists (Activity, Tasks, Resources, resource activity) | Event detail | Task / resource detail |
 | --- | --- | --- | --- | --- |
-| Up / Down | move | move (one row per click, repeats while held briefly) | scroll | scroll |
+| Up / Down | move | move; **hold = fast scroll** | scroll | scroll |
 | Select | open | open | **toggle read / unread** | — |
 | Hold Select | action menu | action menu | action menu | action menu |
-| **Hold Down** | mark **everything** read… | mark **this list** read… | mark **its resource** read… | mark **its activity** read… |
-| **Hold Up** | undo | undo | undo | undo |
+| **Double-click Down** | mark **everything** read… | mark **this list** read… | mark **its resource** read… | mark **its activity** read… |
+| **Double-click Up** | undo… | undo… | undo… | undo… |
 | Back | exit | back | back | back |
 
-"…" means a confirmation comes first. Hold Up with nothing to undo gives a short double vibe and
-does nothing else.
+"…" means a confirmation comes first, always: a double click never acts on its own. Double-click
+Up with nothing to undo gives a short double vibe and does nothing else.
 
-The cost, accepted: holding Up or Down no longer scrolls fast in lists (the SDK ignores a
-button's repeat interval once it has a long-click handler). Lists are paged 20 rows at a time
-and default to unread only, so they are short; the action menu also has "Jump to top". Two
-things are still to be measured on hardware with kitchen-sink's "List holds" demo (pebble-apps):
-whether single clicks on Up/Down feel slower once they also take long presses (the SDK fires a
-single click on release, not press, when a long or multi click is subscribed), and whether touch
-swipes still scroll a list whose Up/Down handlers are the app's own. If single clicks feel
-sluggish, the fallback is the action menu only, with holds back to scrolling.
+Why double clicks: measured with kitchen-sink's "List holds" demo on the watch (see
+`docs/reverse-engineering/pebble-platform.md`). Long presses on Up/Down would cost
+hold-to-fast-scroll (the SDK drops a button's repeat once it has a long-click handler), while
+repeating clicks plus double-clicks keep fast scrolling and responsive single clicks, and touch
+swipes still scroll. In code: Up/Down use `window_single_repeating_click_subscribe` plus
+`window_multi_click_subscribe(…, 2, 2, …)`, and the app moves the `MenuLayer` selection itself.
 
 Holding Select opens the SDK's `ActionMenu`, the standard Pebble long-press menu. It lists every
-action of the screen, the shortcuts included, so nothing is only reachable by a gesture:
+action of the screen, the shortcuts included, so nothing is only reachable by a gesture. Choosing
+an action there is already deliberate, so menu actions don't ask again, except mark all read,
+whose confirmation is also its preview:
 
 - **On a list:** Undo "Marked 12 read" (only while an undo is pending, first) · Mark all read… ·
   Unread only ✓ · Humans only ✓ · Type ▸ · Jump to top · Refresh.
@@ -224,10 +229,15 @@ action of the screen, the shortcuts included, so nothing is only reachable by a 
   GitHub ▸ Comments, Reviews, Commits, CI, Merged / closed, Edits · Jira ▸ Comments, Status,
   Assignee, Edits · Tasks ▸ Progress, Blockers, Created / deleted · Clear filter. Each is a
   checkmark toggle, as in the web UI.
-- **On an event:** Undo… · Mark read / Mark unread (only when `can_mark`) · Mark resource read… ·
-  Open resource activity · Open on phone.
-- **On a task or resource:** Undo… · Mark its activity read… · Open on phone.
-- **On Home:** Undo… · Mark everything read… · Refresh · Log out.
+- **On an event:** Undo · Mark read / Mark unread (only when `can_mark`) · Mark resource read… ·
+  Open resource activity · Open on desktop · Switch cmux.
+- **On a task or resource:** Undo · Mark its activity read… · Open on desktop · Switch cmux.
+- **On a list row** (the action menu while a row is highlighted adds, below the list's own
+  items): Open on desktop · Switch cmux, for that row's event, task or resource.
+- **On Home:** Undo · Mark everything read… · Refresh · Log out.
+
+"Switch cmux" appears only when the server says cmux is available (see "Open on desktop and
+Switch cmux").
 
 Filters apply to every list and persist across launches, like the web UI's Unreads only and
 Humans only. A list's header shows what is filtering it ("Activity · unread · humans · CI"),
@@ -274,37 +284,43 @@ the current screen's scope and filters, then shows a confirmation:
   = the unread events of the listed tasks (task cursors); a task = its unread activity.
 - **Nothing to mark:** no confirmation, just a toast "Nothing unread here".
 
-### Open on phone
+### Open on desktop and Switch cmux
 
-Every event, task and resource has **Open on phone** (in its action menu): the worktree web UI
-opens in the phone's browser on the matching page, the same deep links the menu bar app's
-"Open in full UI" uses (`ui/src/lib/fullUiLink.ts`):
+Two ways to take an item from the wrist to the computer running `worktree ui`:
 
-| From | Opens |
-| --- | --- |
-| An event | its first worktree's page with its resource selected and the event's details open: `/worktree/<path>?resource=<type>:<id>&event=<id>` (the home page with `?event=` when no worktree follows it; a task event opens its task) |
-| A task | its first worktree's page with the task open: `/worktree/<path>?task=<id>` (home with none) |
-| A resource | its first worktree's page with it selected: `/worktree/<path>?resource=<type>:<id>` |
+- **Open on desktop** opens the worktree web UI in that computer's default browser, on the
+  matching page: the same deep links as the menu bar app's "Open in full UI"
+  (`ui/src/lib/fullUiLink.ts`).
 
-The server builds the path (each row and detail carries `open_path`, a `fullUiLink` twin in Go)
-and PKJS prefixes the base URL the watch already uses (`https://<name>.local:8476`). The phone's
-browser needs its own web UI login, as today.
+  | From | Opens |
+  | --- | --- |
+  | An event | its first worktree's page with its resource selected and the event's details open: `/worktree/<path>?resource=<type>:<id>&event=<id>` (the home page with `?event=` when no worktree follows it; a task event opens its task) |
+  | A task | its first worktree's page with the task open: `/worktree/<path>?task=<id>` (home with none) |
+  | A resource | its first worktree's page with it selected: `/worktree/<path>?resource=<type>:<id>` |
 
-**How the phone opens it is not settled.** The Pebble app's source offers no way for a running
-watchapp to open the browser: PKJS `Pebble.openURL` only feeds the settings-page flow, and the
-hidden WebView refuses popups and navigation. The one route found is a **settings handoff**: the
-watch saves the URL, the user opens the app's Settings in the Pebble app, and that page hands the
-URL to the browser through `Pebble.openUrl` (which shows the address and asks first). That is
-several taps on the phone. kitchen-sink's "Open on phone" demo (pebble-apps) tests every route on
-hardware. Depending on what it finds:
+  The server builds the link (a Go twin of `fullUiLink.ts`, on the loopback address
+  `http://127.0.0.1:<port>`) and opens it with the same opener as `worktree ui`'s own browser
+  launch (`browserOpenCommand` in `cmd/ui.go`, moved where `webui` can call it: `open` on macOS,
+  `xdg-open` on Linux, a cmux browser pane when the server runs inside cmux). Named "desktop",
+  not "Mac", because nothing in it is macOS-only.
+- **Switch cmux** selects the cmux workspace of the item's first worktree that has one, and
+  brings cmux to the front: the web UI's Shift+click (`useModifierOpen`, `api.cmuxSelect`) for
+  the same item. Event → its `worktree_paths`; task → `taskWorktreePaths`; resource → the
+  worktrees following it; matched by the server's `cmux.Match`.
+- **Shown only where it can work.** `/home` answers `cmux: true` only when `s.cmuxEnabled()`
+  (cmux reachable from the server and the Settings toggle on), as the web UI hides its cmux
+  controls. Each row and detail carries `cmux_switchable` when a workspace matches, so the
+  action never appears for an item with none.
+- The watch sends only the item's kind and id. The server resolves the worktree paths, the link
+  and the workspace itself, so a watch can never name an arbitrary path or URL to open.
+- Afterwards the watch shows a toast: "Opened on desktop" or "Switched to <workspace>", or the
+  error. Neither action is undoable (there is nothing to restore), and neither needs a
+  confirmation: both come from the action menu.
 
-- **A direct route works:** use it.
-- **Only the handoff works:** the watch shows "Open Settings for worktree in the Pebble app" with
-  the target's title; the page shows the saved target and offers it, auto-opening if the platform
-  allows it without a tap. The saved target expires after a few minutes.
-- **A cheaper alternative either way:** "Open on Mac": the server opens the same URL in the
-  Mac's default browser (and selects the matching cmux workspace when cmux is enabled). No phone
-  involved, and it suits "I'll deal with it at my desk".
+**Open on phone is deferred (v3+).** Tested with kitchen-sink's "Open on phone" demo: a running
+watchapp can't make the phone open anything. Only a settings-page handoff works, and only once
+the user opens the app's Settings in the Pebble app themselves. Doing it unprompted would need an
+Android companion app (see "Later").
 
 ### Undo
 
@@ -312,15 +328,16 @@ Every mark, single or all, shows a **toast bar** across the bottom of the screen
 
 ```
 │ ✓ Marked 14 read          │
-│ Hold ▲ to undo  ▬▬▬▬▬▬▭▭  │  a bar that empties over the 10 s window
+│ ▲▲ to undo      ▬▬▬▬▬▬▭▭  │  double-click Up; the bar empties over 10 s
 ```
 
-- **Hold Up undoes** while the toast shows (also the first item of the action menu). The toast
-  then reads "Undone" or "Couldn't undo: it changed since" (the server's 409) for 2 s.
-- **One level:** a new mark replaces the pending undo, as the web UI's newest toast does. The
-  offer ends with the window, when the app exits, or when the server says it has expired.
-- The window is the web UI's (10 s, `UNDO_WINDOW_MS`), counted on the server; the bar on the watch
-  is only an estimate of it.
+- **Double-click Up** while the toast shows asks "Undo: Marked 14 read?" (Select confirms, Back
+  cancels). The action menu's Undo item undoes at once. The toast then reads "Undone" or
+  "Couldn't undo: it changed since" (the server's 409) for 2 s.
+- **One level:** a new mark replaces the pending undo, as the web UI's newest toast does.
+- **The window:** the toast, like the web UI's (`UNDO_WINDOW_MS`), offers the undo for 10 s. The
+  server keeps what the undo needs for 30 s, so a confirmation opened inside the 10 s can still
+  be answered after them. The offer also ends when the app exits.
 - The toast overlays the bottom two lines of any screen and follows navigation (marking from an
   event's detail and pressing Back still lets you undo from the list).
 - Toggling one event read or unread (Select in its detail) is undoable the same way, though
@@ -370,15 +387,14 @@ fallback.
 
 ## Milestones
 
-0. **Spikes on hardware** (kitchen-sink in pebble-apps): "List holds" and "Open on phone". Record
-   what they show in `docs/reverse-engineering/pebble-platform.md` (and, where general, in
-   pebble-apps' platform docs), then settle the button map and the Open on phone route here.
+0. ~~Spikes on hardware~~ (done: kitchen-sink's "List holds" and "Open on phone"; results in
+   `docs/reverse-engineering/pebble-platform.md`).
 1. **Session scope** and the `/home`, `/activity`, `/event`, mark read/unread routes, with the
    server-side undo store.
 2. **Watch app v1, part 1:** settings and pairing, Home, Activity with filters, event detail,
    marking, the undo toast, glance.
 3. **Mark all read:** the preview/confirm routes and the confirmation screen.
-   **Open on phone** (or its fallback), once the spike has picked a route.
+   **Open on desktop** and **Switch cmux**.
 4. **Part 2:** Tasks (list and detail), Resources, resource activity.
 5. Polish: offline states, touch, icons per kind, a vibe when a refresh finds new unread.
 
@@ -394,6 +410,9 @@ fallback.
 - Off-network access through Tailscale (a `100.x` address is `LocalNetwork` to the Pebble app;
   the certificate and `ui.allowed_hosts` would need that address too).
 - Click-through from an event to related tasks, and from a task to its resources.
+- **v3+: Open on phone.** Open the item's web UI page in the phone's browser. A watchapp can't
+  do it today (only a settings-page handoff works, after the user opens Settings themselves), so
+  it needs an Android companion app that PKJS can hand the URL to.
 
 ## Decisions
 
@@ -402,13 +421,13 @@ fallback.
 - The **type filter** is in v1, alongside humans only.
 - **Mark all read** with a confirmation listing what will be marked, and **undo** from a toast,
   on every activity list (see "Mark all read" and "Undo").
-- **Hold Up / hold Down shortcuts** are worth losing hold-to-fast-scroll in lists (pending the
-  "List holds" measurements on hardware).
+- **Shortcuts are double clicks** (Down marks, Up undoes), keeping hold-to-fast-scroll, and every
+  double click opens a confirmation before it acts. Measured on the watch.
 - **Mark all read respects the list's filters**: it marks exactly what it lists.
 - **No Slack marking in v1**; it comes with v2's thread viewer.
-- **Open on phone** for events, tasks and resources (pending the "Open on phone" spike).
+- **Open on desktop** and **Switch cmux** (only when cmux is available) in v1. **Open on phone**
+  is deferred to v3+: a watchapp can't open the phone's browser without an Android companion app.
 
 ## Open questions
 
-- Open on phone: which route, once the kitchen-sink spike reports (see "Open on phone"). Is
-  "Open on Mac" wanted as well, or instead?
+None at the moment.

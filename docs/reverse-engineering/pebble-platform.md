@@ -81,39 +81,47 @@ Verified: Pebble Time 2 (`emery`, firmware 4.x) + Samsung Galaxy Z Fold8 (Androi
 - `LocalNetwork` does not apply to a settings page: it can't reach the server itself. Do network
   work in PKJS.
 
-## Buttons in lists (SDK docs; hardware check pending)
+## Buttons in lists (verified on the watch)
 
-From the SDK 4.44 headers (`pebble.h`, "Clicks" and `window_*_click_subscribe`), to be confirmed
-by kitchen-sink's "List holds" demo:
+From the SDK 4.44 headers (`pebble.h`, "Clicks" and `window_*_click_subscribe`), confirmed with
+kitchen-sink's "List holds" demo (pebble-apps), Dec 2026:
 
 - A button with a long-click handler **ignores its repeat interval**: holding it no longer
-  repeats, so a list whose Up/Down take long presses loses hold-to-fast-scroll.
-- With a long- or multi-click handler on a button, its **single click fires on release**, not on
-  press (it has to wait to tell them apart).
+  repeats, so a list whose Up/Down take long presses loses hold-to-fast-scroll. (Setups 2 and 3.)
+- **Repeating clicks and double clicks coexist**: `window_single_repeating_click_subscribe` plus
+  `window_multi_click_subscribe(button, 2, 2, 0, true, …)` keeps fast scrolling and responsive
+  single clicks, with the double click as a separate event. (Setup 4; the watch app uses it.)
+- With a long- or multi-click handler on a button, its single click fires on release, not on
+  press (it has to wait to tell them apart). In practice it still feels responsive.
 - **Back** can't take a long or repeating handler: holding Back always exits the app.
 - `menu_layer_set_click_config_onto_window` installs the menu's own config (Select's single and
   long clicks go to `MenuLayerCallbacks`); an app that wants its own Up/Down handlers replaces the
   window's click config and moves the selection itself (`menu_layer_set_selected_next`).
 - `app_touch_navigation_enable(true)` opts the app into the system's touch bridge, which turns
-  swipes and taps on a `MenuLayer`/`ScrollLayer` into button presses.
+  swipes and taps on a `MenuLayer`/`ScrollLayer` into button presses. **Swipes still scroll with
+  the app's own Up/Down handlers** (setups 2-4).
 
-## Opening a URL on the phone (source; hardware check pending)
+## Opening a URL on the phone (verified on Android)
 
-From the Pebble app's source, to be confirmed by kitchen-sink's "Open on phone" demo:
+**A running watchapp can't make the phone open a URL.** Confirmed with kitchen-sink's "Open on
+phone" demo, Dec 2026: none of the routes opened anything on their own.
 
 - **PKJS `Pebble.openURL(url)` only feeds the settings flow.** It queues the URL
   (`JsRunner.loadUrl`), and the queue is read only while the app waits for a settings page after
   `showConfiguration`; a URL queued at any other time is discarded when Settings next opens
-  (`PKJSApp.kt`). So it can't open anything from a running watchapp.
+  (`PKJSApp.kt`).
 - The hidden PKJS WebView refuses new windows (`onCreateWindow` returns false) and every
-  navigation (`shouldOverrideUrlLoading` returns true).
+  navigation (`shouldOverrideUrlLoading` returns true), so `window.open` and `location.href` do
+  nothing.
 - **Settings pages have `Pebble.openUrl(url)`** (`ConfigPageBridge.kt`): it shows the user the
   address in a dialog and, if they agree, opens the system browser; it resolves to whether they
-  did. http(s) only. This makes a "settings handoff" possible: PKJS saves the URL, the user opens
-  the app's Settings on the phone, and the page offers it.
+  did. http(s) only. So a "settings handoff" works (PKJS saves the URL, the user opens the app's
+  Settings, the page offers it), but only after the user goes to Settings themselves.
 - A settings page can only load declared `Internet` domains; `LocalNetwork` doesn't apply to it,
   so it can't load the worktree server itself, but `Pebble.openUrl` hands the URL to the browser,
   which can.
+- Opening something on the phone unprompted would need an Android companion app. The watch app
+  defers "Open on phone" to v3+ for this reason.
 
 ## AppMessage
 
