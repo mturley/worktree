@@ -5,8 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-
-	"github.com/mturley/worktree/internal/unread"
 )
 
 var errSwEventNotFound = errors.New("event not found")
@@ -92,19 +90,12 @@ func (s *Server) swEventMark(w http.ResponseWriter, r *http.Request, wantUnread 
 		mark, summary = s.MarkEventUnread, "Marked unread"
 	}
 	ch, err := mark(req.ID, req.TS)
-	switch {
-	case err == nil:
-	case errors.Is(err, unread.ErrEventNotFound):
-		writeError(w, http.StatusNotFound, err.Error())
-		return
-	case errors.Is(err, unread.ErrSlackNotSupported), errors.Is(err, unread.ErrNeverUnread), errors.Is(err, unread.ErrNotFollowed):
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	case errors.Is(err, unread.ErrEventChanged):
-		writeError(w, http.StatusConflict, err.Error())
-		return
-	default:
-		writeError(w, http.StatusInternalServerError, "could not mark the event")
+	if err != nil {
+		code, msg := eventMarkStatus(err)
+		if code == http.StatusInternalServerError {
+			msg = "could not mark the event"
+		}
+		writeError(w, code, msg)
 		return
 	}
 	out := map[string]any{"api_version": smartwatchAPIVersion, "unread": wantUnread}
