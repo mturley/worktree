@@ -472,7 +472,7 @@ func TestOpenAtNeverLowersSchemaVersion(t *testing.T) {
 //
 // If this fails: you changed migrate. Bump schemaVersion, then paste the new
 // fingerprint here.
-const schemaFingerprint = "328f2779b4c85e3703eb19dd331c98d085b3883770dabcb7c0c50acfc6e8bf1e"
+const schemaFingerprint = "b14254cdd50d26d3c4aad5edf40f66bd3c78260d3334f93f6d2425520b99d00c"
 
 func TestSchemaVersionCoversSchema(t *testing.T) {
 	conn, err := OpenAt(filepath.Join(t.TempDir(), "w.db"))

@@ -28,6 +28,15 @@ afterEach(() => {
 })
 
 describe("DevicesPanel", () => {
+  it("shows a watch icon for a smartwatch session", async () => {
+    const watch: SessionInfo = { handle: "h-watch", label: "Smartwatch — Pebble", created_at: "2026-09-02T10:00:00Z", last_seen_at: "2026-09-14T10:00:00Z", current: false, scope: "smartwatch" }
+    vi.stubGlobal("fetch", vi.fn(async () => reply([laptop, watch])))
+    renderModal()
+    const rows = await screen.findAllByTestId("device-row")
+    expect(within(rows[1]).getByLabelText("Watch")).toBeInTheDocument()
+    expect(within(rows[0]).queryByLabelText("Watch")).not.toBeInTheDocument()
+  })
+
   it("lists every session and marks only the current one", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => reply([laptop, phone])))
     renderModal()

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/mturley/worktree/internal/uisession"
 )
 
 // The smartwatch API (/api/smartwatch/*) serves a watch app whose requests
@@ -23,8 +25,9 @@ import (
 //     this server never answers. POST /api/smartwatch/login answers its token
 //     in the body, which a cross-site page cannot read either.
 //
-// The token is an ordinary uisession token, so a watch shows up (and is
-// revoked) in Settings → Devices like any browser.
+// The token is a uisession token of scope "smartwatch": requireSession
+// refuses it on every other path, and refuses a browser session here. A watch
+// shows up (and is revoked) in Settings → Devices like any browser.
 const (
 	smartwatchPrefix     = "/api/smartwatch/"
 	smartwatchLoginPath  = "/api/smartwatch/login"
@@ -76,7 +79,7 @@ func (s *Server) handleSmartwatchLogin(w http.ResponseWriter, r *http.Request) {
 		s.Logger.Printf("deleting expired sessions: %v", err)
 	}
 	label := smartwatchLabel(req.Device)
-	token, sess, err := s.Security.Sessions.Create(label)
+	token, sess, err := s.Security.Sessions.CreateScoped(label, uisession.ScopeSmartwatch)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not create a session")
 		return

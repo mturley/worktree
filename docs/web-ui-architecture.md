@@ -59,22 +59,25 @@ Android a hidden WebView loaded from `file://`, so an opaque origin that can
 neither keep the cookie nor pass `guardMutations` (`Origin: null`). These
 paths authenticate with `Authorization: Bearer <token>` and never the cookie;
 every other path reads only the cookie, so a watch token is refused outside
-the prefix and a browser cookie inside it. `guardMutations` skips its origin
+the prefix and a browser cookie inside it. A watch session also has scope
+`smartwatch` (`ui_sessions.scope`, `uisession.ScopeSmartwatch`; browser
+sessions have scope `""`), and `requireSession` refuses a session on any
+path of the other scope (401 with `X-Worktree-Login-Required: 1`), so a
+leaked watch token cannot be put in a cookie and a browser session is no
+bearer token. `guardMutations` skips its origin
 checks under the prefix (JSON is still required, and `hostGuard` still runs):
 forgery needs a credential the browser attaches by itself, and a bearer
 header is not one. `POST /api/smartwatch/login {password, device}` answers
 `{api_version, token, handle, label}` in the body and sets no cookie; the
-session is an ordinary `ui_sessions` row labelled `Smartwatch — <device>`,
-listed and revoked in the Devices tab. `GET /api/smartwatch/ping` answers
+session is a `ui_sessions` row of scope `smartwatch` labelled `Smartwatch — <device>`,
+listed (with a watch icon, `scope` in `GET /api/sessions`) and revoked in the Devices tab. `GET /api/smartwatch/ping` answers
 `{api_version, server_time, label, unread}` (`unread` is `AppUnread`).
 The client is `pebble/` (see its README and
 `docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md`). On a real
 Android phone the WebView's POSTs turned out to pass the forgery guard, but
 its cookie was never sent back, so the bearer token is what makes it work;
 the guard exemption stays because nothing here controls which headers the
-Pebble app's WebView sends. Status: connectivity spike. A watch token is
-still a full-strength session token, so a session scope that keeps it out of
-the cookie path is due before the API grows write routes.
+Pebble app's WebView sends. Status: connectivity spike.
 
 **Sessions** (`internal/uisession`, table `ui_sessions`). The cookie
 `worktree_session` is HttpOnly, SameSite=Lax, Path=/, 30-day Max-Age, and

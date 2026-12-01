@@ -10,7 +10,7 @@ import (
 // PRAGMA user_version when migrate finishes. OpenRead compares against it, and
 // refuses a DB behind it rather than migrating. Bump it whenever migrate
 // changes the schema; TestSchemaVersionCoversSchema fails until you do.
-const schemaVersion = 5
+const schemaVersion = 6
 
 // migrate creates the worktree-owned tables. It is idempotent and disjoint
 // from the watcher library's Migrate (which owns all watcher_* tables). None
@@ -358,6 +358,10 @@ func migrate(conn *sql.DB) error {
 	}
 
 	// event_read predates its state column; every older row is a read mark.
+	// Watch-only sessions: "" is a browser session, "smartwatch" a watch's.
+	if err := addColumnIfMissing(conn, "ui_sessions", "scope", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(conn, "event_read", "state", "TEXT NOT NULL DEFAULT 'read'"); err != nil {
 		return err
 	}

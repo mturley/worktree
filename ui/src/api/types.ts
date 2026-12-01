@@ -403,6 +403,8 @@ export interface SessionInfo {
   created_at: string
   last_seen_at: string
   current: boolean
+  /** "smartwatch" for a watch session; absent for a browser. */
+  scope?: string
   /** The server's notification delivery path; only on GET /api/session. */
   notify_mode?: NotifyMode
   /** The Settings "Enable notifications" switch; only on GET /api/session. */

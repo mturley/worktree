@@ -159,3 +159,36 @@ func TestRevokeAll(t *testing.T) {
 		t.Fatalf("List after RevokeAll = %v", list)
 	}
 }
+
+func TestCreateScopedRoundTrips(t *testing.T) {
+	s, _ := newStore(t)
+	wtoken, _, err := s.CreateScoped("w", ScopeSmartwatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	btoken, _, err := s.Create("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.Lookup(wtoken)
+	if err != nil || !ok || got.Scope != ScopeSmartwatch {
+		t.Fatalf("Lookup watch: %+v ok=%v err=%v", got, ok, err)
+	}
+	got, ok, err = s.Lookup(btoken)
+	if err != nil || !ok || got.Scope != ScopeBrowser {
+		t.Fatalf("Lookup browser: %+v ok=%v err=%v", got, ok, err)
+	}
+	list, err := s.List()
+	if err != nil || len(list) != 2 {
+		t.Fatalf("List: %v %v", list, err)
+	}
+	for _, sess := range list {
+		want := ScopeBrowser
+		if sess.Label == "w" {
+			want = ScopeSmartwatch
+		}
+		if sess.Scope != want {
+			t.Errorf("List %q scope %q, want %q", sess.Label, sess.Scope, want)
+		}
+	}
+}

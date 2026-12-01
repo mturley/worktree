@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/mturley/worktree/internal/uisession"
 )
 
 // watchRequest is a request as the Pebble app's PebbleKit JS sends it: from
@@ -173,5 +176,73 @@ func TestSmartwatchLabel(t *testing.T) {
 		if got := smartwatchLabel(in); got != want {
 			t.Errorf("smartwatchLabel(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestSmartwatchTokenRefusedAsCookie(t *testing.T) {
+	srv, _, _ := securedServer(t)
+	h := srv.Handler()
+	watch := smartwatchLogin(t, h, "Pebble")
+	cookie := &http.Cookie{Name: sessionCookieName, Value: watch.Token}
+	rec := serve(h, apiRequest("GET", "/api/session", "", cookie))
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get(loginRequiredHeader) != "1" {
+		t.Fatalf("status %d; want 401 with %s", rec.Code, loginRequiredHeader)
+	}
+}
+
+func TestBrowserSessionRefusedAsBearer(t *testing.T) {
+	srv, store, _ := securedServer(t)
+	h := srv.Handler()
+	token, _, err := store.Create("browser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := serve(h, watchRequest("GET", "/api/smartwatch/ping", "", token))
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get(loginRequiredHeader) != "1" {
+		t.Fatalf("status %d; want 401 with %s", rec.Code, loginRequiredHeader)
+	}
+}
+
+func TestExpiredSmartwatchTokenIsRefused(t *testing.T) {
+	srv, _, clock := securedServer(t)
+	h := srv.Handler()
+	watch := smartwatchLogin(t, h, "Pebble")
+	clock.t = clock.t.Add(uisession.Lifetime + time.Minute)
+	rec := serve(h, watchRequest("GET", "/api/smartwatch/ping", "", watch.Token))
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get(loginRequiredHeader) != "1" {
+		t.Fatalf("status %d; want 401 with %s", rec.Code, loginRequiredHeader)
+	}
+}
+
+func TestSmartwatchSessionListedWithScope(t *testing.T) {
+	srv, _, _ := securedServer(t)
+	h := srv.Handler()
+	watch := smartwatchLogin(t, h, "Pebble")
+	browser := login(t, h)
+	rec := serve(h, apiRequest("GET", "/api/sessions", "", browser))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d %s", rec.Code, rec.Body)
+	}
+	var list []sessionDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, d := range list {
+		switch {
+		case d.Handle == watch.Handle:
+			found = true
+			if d.Scope != "smartwatch" {
+				t.Errorf("watch scope %q", d.Scope)
+			}
+		case d.Scope != "":
+			t.Errorf("browser session scope %q", d.Scope)
+		}
+	}
+	if !found {
+		t.Fatal("watch session not listed")
+	}
+	if !strings.Contains(rec.Body.String(), `"scope":"smartwatch"`) {
+		t.Errorf("body lacks scope: %s", rec.Body)
 	}
 }

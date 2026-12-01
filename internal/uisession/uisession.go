@@ -23,6 +23,14 @@ const (
 	TouchInterval = 5 * time.Minute
 )
 
+// Session scopes. A session works only on the paths of its own scope: a
+// browser session on every /api/ path but /api/smartwatch/, a watch session
+// only under /api/smartwatch/.
+const (
+	ScopeBrowser    = ""
+	ScopeSmartwatch = "smartwatch"
+)
+
 // tsLayout is fixed-width so that stored timestamps sort as strings.
 const tsLayout = "2006-01-02T15:04:05.000000000Z"
 
@@ -32,6 +40,8 @@ type Session struct {
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 	ExpiresAt  time.Time
+	// Scope is ScopeBrowser or ScopeSmartwatch.
+	Scope string
 }
 
 type Store struct {
@@ -61,8 +71,14 @@ func newToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// Create starts a session. The token goes in the cookie and is not kept.
+// Create starts a browser session. The token goes in the cookie and is not
+// kept.
 func (s *Store) Create(label string) (string, Session, error) {
+	return s.CreateScoped(label, ScopeBrowser)
+}
+
+// CreateScoped starts a session of the given scope.
+func (s *Store) CreateScoped(label, scope string) (string, Session, error) {
 	token, err := newToken()
 	if err != nil {
 		return "", Session{}, err
@@ -74,11 +90,12 @@ func (s *Store) Create(label string) (string, Session, error) {
 		CreatedAt:  now,
 		LastSeenAt: now,
 		ExpiresAt:  now.Add(Lifetime),
+		Scope:      scope,
 	}
 	_, err = s.DB.Exec(`INSERT INTO ui_sessions
-		(token_hash, label, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
+		(token_hash, label, created_at, last_seen_at, expires_at, scope) VALUES (?, ?, ?, ?, ?, ?)`,
 		sess.Handle, sess.Label, now.Format(tsLayout), now.Format(tsLayout),
-		sess.ExpiresAt.Format(tsLayout))
+		sess.ExpiresAt.Format(tsLayout), sess.Scope)
 	if err != nil {
 		return "", Session{}, err
 	}
@@ -91,7 +108,7 @@ func (s *Store) Lookup(token string) (Session, bool, error) {
 	if token == "" {
 		return Session{}, false, nil
 	}
-	row := s.DB.QueryRow(`SELECT token_hash, label, created_at, last_seen_at, expires_at
+	row := s.DB.QueryRow(`SELECT token_hash, label, created_at, last_seen_at, expires_at, scope
 		FROM ui_sessions WHERE token_hash = ?`, HandleFor(token))
 	sess, err := scanSession(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -141,7 +158,7 @@ func (s *Store) RevokeAll() (int64, error) {
 
 // List returns the live sessions, newest first.
 func (s *Store) List() ([]Session, error) {
-	rows, err := s.DB.Query(`SELECT token_hash, label, created_at, last_seen_at, expires_at
+	rows, err := s.DB.Query(`SELECT token_hash, label, created_at, last_seen_at, expires_at, scope
 		FROM ui_sessions WHERE expires_at > ? ORDER BY created_at DESC`,
 		s.now().Format(tsLayout))
 	if err != nil {
@@ -171,7 +188,7 @@ func (s *Store) DeleteExpired() (int64, error) {
 func scanSession(r interface{ Scan(...any) error }) (Session, error) {
 	var sess Session
 	var created, seen, expires string
-	if err := r.Scan(&sess.Handle, &sess.Label, &created, &seen, &expires); err != nil {
+	if err := r.Scan(&sess.Handle, &sess.Label, &created, &seen, &expires, &sess.Scope); err != nil {
 		return Session{}, err
 	}
 	var err error
