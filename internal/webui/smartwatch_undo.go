@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -110,8 +111,15 @@ func (s *Server) handleSmartwatchUndo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusGone, "this can no longer be undone")
 		return
 	}
-	switch err := restore(); {
-	case errors.Is(err, unread.ErrCursorMoved), errors.Is(err, unread.ErrEventChanged):
+	err = restore()
+	var partial swPartialUndoError
+	changed := errors.Is(err, unread.ErrCursorMoved) || errors.Is(err, unread.ErrEventChanged)
+	switch {
+	case errors.As(err, &partial) && changed:
+		writeError(w, http.StatusConflict, fmt.Sprintf("%d of %d could not be undone: they changed since, so they were left alone; the rest were undone", partial.failed, partial.total))
+	case errors.As(err, &partial):
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("%d of %d could not be undone; the rest were undone", partial.failed, partial.total))
+	case changed:
 		writeError(w, http.StatusConflict, "it changed since, so it was left alone")
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "could not undo")

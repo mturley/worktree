@@ -64,11 +64,17 @@ func swTaskRow(d taskDTO, match func([]string) (cmux.Workspace, bool)) swRow {
 	}
 }
 
+// swListedTasks is the tasks the watch's Tasks screen lists: the open ones,
+// in master order. Mark all read from that screen covers these only.
+func (s *Server) swListedTasks() ([]tasks.Task, error) {
+	return tasks.List(s.DB, tasks.Filter{Scope: tasks.Scope{Kind: tasks.ScopeAll}})
+}
+
 // SmartwatchTasks is the body of GET /api/smartwatch/tasks: the open tasks in
 // master order, unpaged. Read-only.
 func (s *Server) SmartwatchTasks() (swList, error) {
 	out := swList{APIVersion: smartwatchAPIVersion, Rows: []swRow{}}
-	ts, err := tasks.List(s.DB, tasks.Filter{Scope: tasks.Scope{Kind: tasks.ScopeAll}})
+	ts, err := s.swListedTasks()
 	if err != nil {
 		return out, err
 	}

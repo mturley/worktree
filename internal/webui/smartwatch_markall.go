@@ -158,6 +158,7 @@ func swScopeQuery(sc swMarkScope) (listed, inScope TimelineQuery, keep func(Time
 		// linking it included, as the resource's activity list shows them.
 		inScope.ResourceType, inScope.ResourceID = sc.Type, sc.ID
 	case "tasks":
+		// Narrowed to the listed (open) tasks by smartwatchPreview.
 		inScope.ResourceTypes = []string{taskResourceType}
 	case "task":
 		if sc.TaskID <= 0 {
@@ -260,6 +261,19 @@ func (s *Server) smartwatchPreview(handle string, sc swMarkScope) (swPreview, er
 	if err != nil {
 		return out, err
 	}
+	if sc.Kind == "tasks" {
+		// The Tasks screen's tasks only, as SmartwatchTasks lists them: never
+		// events of a completed task the screen did not show.
+		ts, err := s.swListedTasks()
+		if err != nil {
+			return out, err
+		}
+		ids := make(map[string]bool, len(ts))
+		for _, t := range ts {
+			ids[strconv.FormatInt(t.ID, 10)] = true
+		}
+		keep = func(ev TimelineEvent) bool { return ev.ResourceType == taskResourceType && ids[ev.ResourceID] }
+	}
 	notSlack := func(ev TimelineEvent) bool { return !swIsSlack(ev) && keep(ev) }
 	listed, _, err := s.swCollect(lq, notSlack, swMarkAllMax)
 	if err != nil {
@@ -332,6 +346,52 @@ func (s *Server) smartwatchPreview(handle string, sc swMarkScope) (swPreview, er
 	return out, nil
 }
 
+// swPartialUndoError is a multi-entry undo of which some entries could not be
+// restored; the others were. It wraps the first entry's error.
+type swPartialUndoError struct {
+	failed, total int
+	err           error
+}
+
+func (e swPartialUndoError) Error() string {
+	return fmt.Sprintf("%d of %d entries could not be restored", e.failed, e.total)
+}
+
+func (e swPartialUndoError) Unwrap() error { return e.err }
+
+// swCursorStillCovers reports whether moving op's cursor to op.Through still
+// marks only op's listed events: no other event of the resource reads as
+// unread at or before Through now. One marked unread elsewhere since the
+// preview, or a same-second arrival at Through, rules the move out.
+func (s *Server) swCursorStillCovers(op swMarkOp) (bool, error) {
+	through, err := time.Parse(time.RFC3339Nano, op.Through)
+	if err != nil {
+		return false, nil // unparseable: per-event marks are always exact
+	}
+	q := TimelineQuery{UnreadOnly: true, Before: through.Add(time.Second).UTC().Format(time.RFC3339)}
+	if op.ResType == taskResourceType {
+		q.ResourceTypes = []string{taskResourceType}
+	} else {
+		q.ResourceType, q.ResourceID = op.ResType, op.ResID
+	}
+	evs, complete, err := s.swCollect(q, func(ev TimelineEvent) bool {
+		return ev.ResourceType == op.ResType && ev.ResourceID == op.ResID && ev.TS <= op.Through
+	}, swMarkAllScanMax)
+	if err != nil || !complete {
+		return false, err
+	}
+	listed := make(map[string]bool, len(op.Events))
+	for _, e := range op.Events {
+		listed[e.ID] = true
+	}
+	for _, ev := range evs {
+		if !listed[ev.ID] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // smartwatchMarkAll is POST /api/smartwatch/mark-all: marks exactly what the
 // preview `token` pinned. Every op that lands joins one undo; a failing op
 // does not stop the rest, and the first failure is reported in Error beside
@@ -351,6 +411,16 @@ func (s *Server) smartwatchMarkAll(handle, token string) (swMarkResult, error) {
 		}
 	}
 	for _, op := range ops {
+		if op.Through != "" {
+			safe, err := s.swCursorStillCovers(op)
+			if err != nil {
+				fail(err)
+				continue
+			}
+			if !safe {
+				op.Through = "" // mark the listed events one by one instead
+			}
+		}
 		if op.Through != "" {
 			ch, err := unread.Mark(s.DB, op.ResType, op.ResID, op.Through)
 			if err != nil {
@@ -384,11 +454,20 @@ func (s *Server) smartwatchMarkAll(handle, token string) (swMarkResult, error) {
 	out.Summary = fmt.Sprintf("Marked %d read", out.Marked)
 	if len(restores) > 0 {
 		u := s.swUndos().put(handle, out.Summary, func() error {
+			// Each entry is restored if it can be, as the web UI's undoAll
+			// does; the rest are reported.
 			var first error
+			failed := 0
 			for i := len(restores) - 1; i >= 0; i-- {
-				if err := restores[i](); err != nil && first == nil {
-					first = err
+				if err := restores[i](); err != nil {
+					failed++
+					if first == nil {
+						first = err
+					}
 				}
+			}
+			if failed > 0 && len(restores) > 1 {
+				return swPartialUndoError{failed: failed, total: len(restores), err: first}
 			}
 			return first
 		})

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/mturley/worktree/internal/resources"
 	"github.com/mturley/worktree/internal/tasks"
 	"github.com/mturley/worktree/internal/testgit"
+	"github.com/mturley/worktree/internal/unread"
 )
 
 func swPreviewPost(t *testing.T, srv *Server, body string) (int, swPreview) {
@@ -286,5 +288,78 @@ func TestSwMarkAllOneTask(t *testing.T) {
 	_, p = swPreviewPost(t, srv, `{"kind":"tasks"}`)
 	if p.Total != 1 || p.Summary != "1 task" {
 		t.Fatalf("tasks: %+v", p)
+	}
+}
+
+// The Tasks screen lists open tasks only, so its mark all read leaves a
+// completed task's unread events alone.
+func TestSwMarkAllTasksSkipsCompleted(t *testing.T) {
+	t.Parallel()
+	srv, conn := swActivityFixture(t)
+	open, err := tasks.Create(conn, agentActor, tasks.NewTask{Title: "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := tasks.Create(conn, agentActor, tasks.NewTask{Title: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tasks.SetState(conn, agentActor, done.ID, tasks.StateDone); err != nil {
+		t.Fatal(err)
+	}
+	before := swUnreadIDs(t, srv)
+	_, p := swPreviewPost(t, srv, `{"kind":"tasks"}`)
+	if p.Total != 1 || p.Kept != 0 {
+		t.Fatalf("got %+v (unread before: %v)", p, before)
+	}
+	if code, _ := swConfirmPost(t, srv, p.Token); code != http.StatusOK {
+		t.Fatalf("confirm %d", code)
+	}
+	after := swUnreadIDs(t, srv)
+	if after[p.Rows[0].ID] || len(after) != len(before)-1 {
+		t.Fatalf("unread before %v, after %v; want only task %d's event marked", before, after, open.ID)
+	}
+}
+
+// A mark all read's undo restores every entry it can: one cursor moved on
+// since answers 409, and the other resource is rewound all the same.
+func TestSwMarkAllUndoPartial(t *testing.T) {
+	t.Parallel()
+	srv, conn := swActivityFixture(t)
+	insertEvent(t, conn, "e1", swFuture(1), "github", "pr_comment", "a", "pr", "o/r#1", "u1")
+	insertEvent(t, conn, "e2", swFuture(2), "github", "pr_comment", "b", "pr", "o/r#2", "u2")
+	_, p := swPreviewPost(t, srv, `{"kind":"activity"}`)
+	_, res := swConfirmPost(t, srv, p.Token)
+	if res.Undo == nil || res.Marked != 2 {
+		t.Fatalf("got %+v", res)
+	}
+	if _, err := unread.Mark(conn, "pr", "o/r#1", swFuture(5)); err != nil {
+		t.Fatal(err)
+	}
+	rec := serve(srv.Handler(), apiRequest("POST", "/api/smartwatch/undo", `{"id":"`+res.Undo.ID+`"}`))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "1 of 2") {
+		t.Fatalf("undo %d %s, want 409 naming 1 of 2", rec.Code, rec.Body)
+	}
+	if got := swUnreadIDs(t, srv); got["e1"] || !got["e2"] {
+		t.Fatalf("after undo = %v, want only e2 unread", got)
+	}
+}
+
+// An event arriving in the same second as the newest listed one (ts ties at
+// RFC 3339's second resolution) was never listed, so it stays unread.
+func TestSwMarkAllSameSecondArrivalStaysUnread(t *testing.T) {
+	t.Parallel()
+	srv, conn := swActivityFixture(t)
+	insertEvent(t, conn, "e1", swFuture(1), "github", "pr_comment", "a", "pr", "o/r#1", "u1")
+	_, p := swPreviewPost(t, srv, `{"kind":"resource","type":"pr","id":"o/r#1"}`)
+	if p.Total != 1 {
+		t.Fatalf("got %+v", p)
+	}
+	insertEvent(t, conn, "e1b", swFuture(1), "github", "pr_comment", "b", "pr", "o/r#1", "u1")
+	if code, res := swConfirmPost(t, srv, p.Token); code != http.StatusOK || res.Marked != 1 {
+		t.Fatalf("confirm %d %+v", code, res)
+	}
+	if got := swUnreadIDs(t, srv); got["e1"] || !got["e1b"] {
+		t.Fatalf("unread after = %v, want only e1b", got)
 	}
 }
