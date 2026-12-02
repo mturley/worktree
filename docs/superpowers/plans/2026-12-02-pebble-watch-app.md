@@ -65,6 +65,9 @@ checklist for the user.
   `"Opened on desktop"`, `"Switched to <workspace>"`.
 - C compiles with no warnings; host-tested C files include no `pebble.h`.
 
+Out of scope here (spec milestone 5 polish, later): a vibe when a refresh finds new unread, icons
+per kind, emulator screenshots in CI.
+
 ## Review Focus
 
 - **A reply for a screen the user already left** (Back pressed while a list loads, or a quick
@@ -147,7 +150,7 @@ pair (`Buffer.from(r).toString() === r`) and is ≤ 20 bytes; `capBytes("", 10) 
 **Files:**
 - Modify: `pebble/package.json` (`messageKeys`, replacing the spike's)
 - Create: `pebble/src/c/proto.h` (shared constants), `pebble/src/c/rowstore.c/.h`,
-  `pebble/src/c/reltime.c/.h`, `pebble/src/c/filters.c/.h`
+  `pebble/src/c/reltime.c/.h`, `pebble/src/c/filters.c/.h`, `pebble/src/c/reqid.c/.h`
 - Create: `pebble/src/pkjs/protocol.js`, `pebble/test/js/protocol.test.js`
 - Create: `pebble/test/c/test_main.c` (a ~30-line assert runner), `pebble/test/c/Makefile`
   (`cc -std=c99 -Wall -Werror -I../../src/c` the pure files + tests, then run)
@@ -183,8 +186,8 @@ pair (`Buffer.from(r).toString() === r`) and is ≤ 20 bytes; `capBytes("", 10) 
     `void filters_header(const char *list_name, Filters f, const char *const *type_labels,
     uint8_t n_types, char *out, size_t n);` → e.g. `"Activity · unread · humans · CI"` (type
     labels in index order; more than two types → `"· 3 types"`).
-  - `reqid.h` (in `filters.c`'s neighbour `reqid.c`): `uint32_t reqid_next(void); bool
-    reqid_is_current(uint32_t id);` — a new request makes every older id stale.
+  - `reqid.h`: `uint32_t reqid_next(void); bool reqid_is_current(uint32_t id);` — a new request
+    makes every older id stale.
   - `protocol.js`: `rowDict(reqId, index, row) → dict` (kind letter, flags bits, capped strings),
     `endDict(reqId, count, more)`, `errorDict(reqId, apiError)` (maps `ApiError.code` to
     `ERR_*`), `homeDicts(reqId, home) → dict[]` (one counts dict, then one `TF_*` dict per type
@@ -228,6 +231,7 @@ ROW_TS:5, ROW_FLAGS: 1|2|(80<<8)}`; a `task_id` sets `RF_TASK`; `errorDict(1, {c
 ### Task 3: App shell — settings, login, Home, glance, error states
 
 **Files:**
+- Create: `pebble/src/pkjs/device.js`
 - Create: `pebble/src/pkjs/app.js` (request dispatcher: `handle(payload) → Promise`, built from
   `createApi`, `createSender`, `protocol`; no Pebble globals — `index.js` passes them in),
   `pebble/test/js/app.test.js`
@@ -250,6 +254,9 @@ ROW_TS:5, ROW_FLAGS: 1|2|(80<<8)}`; a `task_id` sets `RF_TASK`; `errorDict(1, {c
     /api/smartwatch/home` → `homeDicts` (and remembers the type-filter keys, in order, for later
     `filterQuery` calls). Not configured (no `config` or no token) → `errorDict` with
     `ERR_NOT_CONFIGURED`. Any `ApiError` → `errorDict`.
+  - `device.js`: `deviceName(watchInfo) → string` — the login's `device` label: a model starting
+    `pebble_time_2` → `"Pebble Time 2"`; otherwise the model with `_` → space; no info →
+    `"Pebble"` (tested in `app.test.js`).
   - `home_cache.h`: `typedef struct { int32_t act_unread, tasks_open, tasks_unread, res_count,
     res_unread; int32_t fetched_at; } HomeCounts;` `void home_cache_encode(const HomeCounts *c,
     uint8_t *buf, size_t n); bool home_cache_decode(const uint8_t *buf, size_t n, HomeCounts
@@ -261,6 +268,9 @@ ROW_TS:5, ROW_FLAGS: 1|2|(80<<8)}`; a `task_id` sets `RF_TASK`; `errorDict(1, {c
   - Error/status texts are the Global Constraints' exact copy; `ERR_NOT_CONFIGURED` →
     `"Open worktree's Settings in the Pebble app"`.
   - Glance: after each fresh home, `"<n> unread · <m> tasks"` via `app_glance_reload`.
+  - `main.c` calls `app_touch_navigation_enable(true)` so swipes and taps drive every
+    `MenuLayer`/`ScrollLayer` (the platform doc: swipes still reach the app's own Up/Down handlers).
+  - Home action menu (hold Select): `Refresh` (Tasks 6-8 add Undo, Mark everything read…, Log out).
 
 - [ ] **Step 1: Write the failing tests**
   - C: `home_cache` round trip; decode of a version-2 buffer → false; decode of a short buffer →
@@ -460,8 +470,9 @@ ROW_TS:5, ROW_FLAGS: 1|2|(80<<8)}`; a `task_id` sets `RF_TASK`; `errorDict(1, {c
 
 **Interfaces:**
 - Produces:
-  - Menu items `"Open on desktop"` and `"Switch cmux"` on event, task and resource details and
-    for the highlighted list row; `"Switch cmux"` only when home's `cmux` was true **and** the
+  - Menu items `"Open on desktop"` and `"Switch cmux"` on event and task details, for the
+    highlighted list row, and in a resource-activity list for the resource itself
+    (`"Open resource on desktop"`, `"Switch cmux to resource"`); `"Switch cmux"` only when home's `cmux` was true **and** the
     item's `RF_CMUX` flag is set.
   - JS: the item is `{kind, id}` from the remembered row — activity row → `{kind:"event", id}`
     (a row with `task_id` → `{kind:"task", id:String(task_id)}`), task row → `{kind:"task"}`,
