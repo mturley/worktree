@@ -34,16 +34,23 @@ func currentSession(r *http.Request) (uisession.Session, bool) {
 }
 
 // requireSession refuses every /api/ request without a live session, except
-// the login call. It checks the path prefix, not a list of routes, so a
+// the two login calls. It checks the path prefix, not a list of routes, so a
 // route added later is covered without anyone remembering to list it.
+// /api/smartwatch/ paths take the session from a bearer token and every
+// other path from the cookie, never the other way round (see
+// smartwatch_api.go).
 func (s *Server) requireSession(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/") ||
-			(r.Method == http.MethodPost && r.URL.Path == "/api/login") {
+			(r.Method == http.MethodPost && (r.URL.Path == "/api/login" || r.URL.Path == smartwatchLoginPath)) {
 			h.ServeHTTP(w, r)
 			return
 		}
 		sess, ok := s.sessionFromRequest(r)
+		// A session works only on the paths of its own scope.
+		if ok && isSmartwatchPath(r.URL.Path) != (sess.Scope == uisession.ScopeSmartwatch) {
+			ok = false
+		}
 		if !ok {
 			w.Header().Set(loginRequiredHeader, "1")
 			writeError(w, http.StatusUnauthorized, "login required")
@@ -54,11 +61,21 @@ func (s *Server) requireSession(h http.Handler) http.Handler {
 }
 
 func (s *Server) sessionFromRequest(r *http.Request) (uisession.Session, bool) {
-	c, err := r.Cookie(sessionCookieName)
-	if err != nil {
-		return uisession.Session{}, false
+	var token string
+	if isSmartwatchPath(r.URL.Path) {
+		t, ok := bearerToken(r)
+		if !ok {
+			return uisession.Session{}, false
+		}
+		token = t
+	} else {
+		c, err := r.Cookie(sessionCookieName)
+		if err != nil {
+			return uisession.Session{}, false
+		}
+		token = c.Value
 	}
-	sess, ok, err := s.Security.Sessions.Lookup(c.Value)
+	sess, ok, err := s.Security.Sessions.Lookup(token)
 	if err != nil {
 		if s.Logger != nil {
 			s.Logger.Printf("session lookup: %v", err)
@@ -91,6 +108,8 @@ type sessionDTO struct {
 	CreatedAt  string `json:"created_at"`
 	LastSeenAt string `json:"last_seen_at"`
 	Current    bool   `json:"current"`
+	// Scope is "smartwatch" for a watch session and absent for a browser.
+	Scope string `json:"scope,omitempty"`
 	// NotifyMode is the server's notification delivery path ("cmux" or
 	// "browser"); set only on GET /api/session.
 	NotifyMode string `json:"notify_mode,omitempty"`
@@ -111,6 +130,7 @@ func tosessionDTO(sess uisession.Session, current bool) sessionDTO {
 		CreatedAt:  sess.CreatedAt.Format(time.RFC3339),
 		LastSeenAt: sess.LastSeenAt.Format(time.RFC3339),
 		Current:    current,
+		Scope:      sess.Scope,
 	}
 }
 

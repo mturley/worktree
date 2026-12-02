@@ -5,7 +5,7 @@ INSTALL_DIR := /usr/local/bin
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -ldflags "-X github.com/mturley/worktree/cmd.Version=$(VERSION)"
 
-.PHONY: build build-web build-cli install stop-running test test-web clean clean-web dev macapp
+.PHONY: build build-web build-cli build-pebble install stop-running test test-web clean clean-web dev macapp
 
 # Subcommands that run as long-lived servers. If any are running against the
 # installed binary when we go to reinstall, they'd keep executing old code, so
@@ -68,6 +68,14 @@ install: build stop-running
 macapp:
 	go run ./internal/macapp/devbuild
 
+# Builds the Pebble watch app (pebble/) into pebble/build/pebble.pbw. Needs the
+# Pebble SDK: uv tool install pebble-tool --python 3.13 && pebble sdk install 4.44.
+# Not part of `build`: most changes never touch the watch app, and CI builds it
+# (.github/workflows/pebble.yml).
+build-pebble:
+	@command -v pebble >/dev/null 2>&1 || { echo "Error: the pebble tool is required. See pebble/README.md."; exit 1; }
+	@cd pebble && pebble build
+
 test:
 	go test ./... -v
 	sh scripts/stop-running_test.sh
@@ -78,6 +86,7 @@ test-web:
 
 clean: clean-web
 	rm -rf $(BIN_DIR)
+	rm -rf pebble/build
 	rm -rf ui/node_modules
 
 dev:

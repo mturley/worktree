@@ -31,6 +31,13 @@ func guardMutations(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
+		// The smartwatch API never reads the cookie, only a bearer token,
+		// so there is no ambient credential to forge with; its client is an
+		// opaque-origin page (Origin: null). See smartwatch_api.go.
+		if isSmartwatchPath(r.URL.Path) {
+			requireJSON(h, w, r)
+			return
+		}
 		switch strings.ToLower(r.Header.Get("Sec-Fetch-Site")) {
 		case "cross-site", "same-site":
 			// same-site is refused too: SameSite cookies ignore the port, so
@@ -42,13 +49,18 @@ func guardMutations(h http.Handler) http.Handler {
 			http.Error(w, "cross-origin request refused", http.StatusForbidden)
 			return
 		}
-		ct := r.Header.Get("Content-Type")
-		if mt, _, err := mime.ParseMediaType(ct); err != nil || mt != "application/json" {
-			http.Error(w, "expected Content-Type: application/json", http.StatusUnsupportedMediaType)
-			return
-		}
-		h.ServeHTTP(w, r)
+		requireJSON(h, w, r)
 	})
+}
+
+// requireJSON serves r only if it declares a JSON body.
+func requireJSON(h http.Handler, w http.ResponseWriter, r *http.Request) {
+	ct := r.Header.Get("Content-Type")
+	if mt, _, err := mime.ParseMediaType(ct); err != nil || mt != "application/json" {
+		http.Error(w, "expected Content-Type: application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	h.ServeHTTP(w, r)
 }
 
 // sameOrigin compares an Origin header against the request's own host.

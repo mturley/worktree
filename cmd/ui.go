@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mturley/watcher/slack"
+	"github.com/mturley/worktree/internal/browseropen"
 	"github.com/mturley/worktree/internal/cmux"
 	"github.com/mturley/worktree/internal/config"
 	wdb "github.com/mturley/worktree/internal/db"
@@ -352,22 +353,10 @@ func detailPathForToplevel(toplevel string, entries []registry.Entry) string {
 // "for" anything, and marking it would leave a tab pointing back at itself.
 const HomeMarkerParam = "home"
 
-// browserOpenCommand returns the command+args to open url. Inside cmux
-// (CMUX_WORKSPACE_ID set) it uses `cmux open` so the URL lands in a cmux
-// browser pane; otherwise the platform opener (`open` on macOS, `xdg-open`
-// on Linux). Returns nil when there's no opener for the platform.
+// browserOpenCommand returns the command+args to open url: `cmux open` inside
+// cmux (CMUX_WORKSPACE_ID set), else the platform opener. Nil when none.
 func browserOpenCommand(url string) []string {
-	if os.Getenv("CMUX_WORKSPACE_ID") != "" {
-		return []string{"cmux", "open", url}
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		return []string{"open", url}
-	case "linux":
-		return []string{"xdg-open", url}
-	default:
-		return nil
-	}
+	return browseropen.Command(url, os.Getenv("CMUX_WORKSPACE_ID") != "", runtime.GOOS)
 }
 
 func openBrowser(url string) {

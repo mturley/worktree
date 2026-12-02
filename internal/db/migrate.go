@@ -10,7 +10,7 @@ import (
 // PRAGMA user_version when migrate finishes. OpenRead compares against it, and
 // refuses a DB behind it rather than migrating. Bump it whenever migrate
 // changes the schema; TestSchemaVersionCoversSchema fails until you do.
-const schemaVersion = 5
+const schemaVersion = 6
 
 // migrate creates the worktree-owned tables. It is idempotent and disjoint
 // from the watcher library's Migrate (which owns all watcher_* tables). None
@@ -357,6 +357,24 @@ func migrate(conn *sql.DB) error {
 		return err
 	}
 
+	// Watch-only sessions: "" is a browser session, "smartwatch" a watch's.
+	// Watch sessions made before the scope column (schema 6) would read as
+	// browser sessions, so delete them (the watch logs in again). Keyed on the
+	// stored schema version, which is written last, so a DELETE that failed is
+	// retried, and a later session labelled alike is never swept.
+	prev, err := userVersion(conn)
+	if err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(conn, "ui_sessions", "scope", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if prev < 6 {
+		if _, err := conn.Exec(`DELETE FROM ui_sessions WHERE scope = ''
+			AND (label = 'Smartwatch' OR label LIKE 'Smartwatch — %')`); err != nil {
+			return err
+		}
+	}
 	// event_read predates its state column; every older row is a read mark.
 	if err := addColumnIfMissing(conn, "event_read", "state", "TEXT NOT NULL DEFAULT 'read'"); err != nil {
 		return err
@@ -364,11 +382,7 @@ func migrate(conn *sql.DB) error {
 
 	// Last, so a migrate that failed part way leaves the DB reading as
 	// behind. Never lowered: an older binary may open a newer DB.
-	v, err := userVersion(conn)
-	if err != nil {
-		return err
-	}
-	if v < schemaVersion {
+	if prev < schemaVersion {
 		// PRAGMA takes no bound parameters; schemaVersion is a constant.
 		if _, err := conn.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 			return err

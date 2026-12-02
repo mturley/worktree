@@ -11,3 +11,7 @@ ui/vite.config.d.ts
 # playwright-cli scratch (snapshots, console logs)
 .playwright-cli/
 .superpowers/
+
+# Pebble watch app build output (CI builds the .pbw)
+pebble/build/
+pebble/.lock-waf*

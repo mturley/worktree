@@ -1,4 +1,5 @@
 import { Alert, Badge, Button, Group, Loader, Stack, Text } from "@mantine/core"
+import { IconDeviceDesktop, IconDeviceWatch } from "@tabler/icons-react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "../api/client"
 import type { SessionInfo } from "../api/types"
@@ -38,6 +39,9 @@ export function DevicesPanel({ active }: { active: boolean }) {
         <Group key={s.handle} justify="space-between" wrap="nowrap" data-testid="device-row">
           <Stack gap={0} style={{ minWidth: 0 }}>
             <Group gap={6} wrap="nowrap">
+              {s.scope === "smartwatch"
+                ? <IconDeviceWatch size={16} aria-label="Watch" />
+                : <IconDeviceDesktop size={16} aria-label="Browser" />}
               <Text fw={500} truncate>{s.label}</Text>
               {s.current && <Badge size="xs" variant="light">This device</Badge>}
             </Group>

@@ -46,12 +46,42 @@ what in-process tests rely on.
    rebinding changes the name, and the port varies between the two
    listeners and the Vite proxy (`Host: localhost:5175`). 400 otherwise.
 2. `guardMutations` — JSON content type and same-origin for non-GET.
-3. `requireSession` — every `/api/` path except `POST /api/login` needs a
-   live session. It checks the prefix, not the route table, so new routes
+3. `requireSession` — every `/api/` path except `POST /api/login` and
+   `POST /api/smartwatch/login` needs a live session. Smartwatch paths read
+   only a bearer token and require scope `smartwatch`; every other path reads
+   only the cookie and requires a browser session (scope `""`). It checks the prefix, not the route table, so new routes
    are covered automatically. A refusal is 401 with
    `X-Worktree-Login-Required: 1`; the UI shows the login screen only for
    401s carrying that header, because Slack handlers also return 401 when
    Slack's own credentials fail.
+
+**Smartwatch API** (`smartwatch_api.go`, `/api/smartwatch/*`). For a Pebble
+watch app, whose requests come from PebbleKit JS in the Pebble phone app: on
+Android a hidden WebView loaded from `file://`, so an opaque origin that can
+neither keep the cookie nor pass `guardMutations` (`Origin: null`). These
+paths authenticate with `Authorization: Bearer <token>` and never the cookie;
+every other path reads only the cookie, so a watch token is refused outside
+the prefix and a browser cookie inside it. A watch session also has scope
+`smartwatch` (`ui_sessions.scope`, `uisession.ScopeSmartwatch`; browser
+sessions have scope `""`), and `requireSession` refuses a session on any
+path of the other scope (401 with `X-Worktree-Login-Required: 1`), so a
+leaked watch token cannot be put in a cookie and a browser session is no
+bearer token. `guardMutations` skips its origin
+checks under the prefix (JSON is still required, and `hostGuard` still runs):
+forgery needs a credential the browser attaches by itself, and a bearer
+header is not one. `POST /api/smartwatch/login {password, device}` answers
+`{api_version, token, handle, label}` in the body and sets no cookie; the
+session is a `ui_sessions` row of scope `smartwatch` labelled `Smartwatch — <device>`,
+listed (with a watch icon, `scope` in `GET /api/sessions`) and revoked in the Devices tab. `GET /api/smartwatch/ping` answers
+`{api_version, server_time, label, unread}` (`unread` is `AppUnread`).
+`POST /api/smartwatch/undo {id}` takes back a watch's mark: a mark route keeps a restore closure in `swUndoStore` (`smartwatch_undo.go`, a `Server` field, in memory) keyed by the session's handle, for 30 s and one use; the watch offers it for 10 s. A single mark's undo is all-or-nothing: a restore that finds the state moved on (`unread.ErrCursorMoved`/`ErrEventChanged`) is a 409, never a partial rewind. A mark all read's undo restores each entry it can and reports the rest (a 409 naming how many changed since), as the web UI's `undoAll` does.
+Mark all read is two calls (`smartwatch_markall.go`): `POST /api/smartwatch/mark-all/preview` reads the scope's unread events through `Timeline` (unread only implied; `resource` scope by the timeline's own resource filter, `tasks` by `resource_types=task` narrowed to the open tasks `/api/smartwatch/tasks` lists (`swListedTasks`), one `task` by that plus a filter in Go, since a timeline resource filter of type `task` would mean tasks linking a task) and pins what it lists under a token in `swPreviewStore` (a `Server` field, 120 s, per session, one use); `POST /api/smartwatch/mark-all {token}` marks that set only, so anything newer stays unread; just before each cursor move it re-reads the resource's unread at or before the move and falls back to single-event marks if anything unlisted is there (an event marked unread elsewhere since, or a same-second arrival). **Filters are respected**: a resource's cursor moves (`unread.Mark` to its newest listed `ts`) only when the listed events are all of its in-scope unread up to there; otherwise each listed event is marked on its own (`MarkEventRead`), so events hidden by humans only or a type filter stay unread. Slack events are never listed (`slack_kept`). Every op that lands joins one undo.
+The client is `pebble/` (see its README and
+`docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md`). On a real
+Android phone the WebView's POSTs turned out to pass the forgery guard, but
+its cookie was never sent back, so the bearer token is what makes it work;
+the guard exemption stays because nothing here controls which headers the
+Pebble app's WebView sends. Watches paired before the scope column existed (schema 6) had their sessions deleted by the migration and must log in again. The server API is complete; only the `pebble/` client is still the connectivity spike.
 
 **Sessions** (`internal/uisession`, table `ui_sessions`). The cookie
 `worktree_session` is HttpOnly, SameSite=Lax, Path=/, 30-day Max-Age, and
@@ -258,6 +288,20 @@ contract; `ui/src/api/types.ts` must match it field-for-field.
 | POST | `/api/tabs/presence` | body: `{tab, route, visible}` | 204; 404 for an unknown tab or another session's |
 | POST | `/api/tabs/ack` | body: `{tab, notification_id, shown}` | 204; 404 for an unknown tab, another session's, or a notification nobody awaits |
 | GET | `/api/update-status` | — | `{available, behind_by, details_url}`; see "Update check" |
+| POST | `/api/smartwatch/login` | body: `{password, device?}`; no session needed; origin checks skipped (see "Smartwatch API") | `{api_version, token, handle, label}`; 401 for a wrong password. Sets no cookie |
+| GET | `/api/smartwatch/ping` | `Authorization: Bearer <token>` (the cookie is ignored) | `{api_version, server_time, label, unread: {unread, count}}` |
+| GET | `/api/smartwatch/home` | bearer | `{api_version, activity: {unread}, tasks: {open, unread}, resources: {count, unread}, cmux, type_filters: [{source, label, items: [{key, label, types}]}]}`; `type_filters` is the server-owned list (`swTypeFilters`, a Go twin of `EVENT_CATEGORIES`, guarded by a test) whose item keys the watch sends back |
+| GET | `/api/smartwatch/activity` | bearer; query: `unread_only=1`, `humans_only=1`, `types=pr.ci,…` (item keys from `home`'s `type_filters`; unknown key → 400), `type`+`id` (a single resource; one without the other → 400), `before` (the previous `next`), `limit` (default 20, max 50) | `{api_version, rows: [{id, kind, title, sub, ts, unread, can_mark, mark_ts, task_id?, cmux_switchable}], next}`; `next` is the last fetched event's `ts` while pages come back full, `""` at the end. With `type`+`id` it is that resource's timeline, task events of tasks linking it included, as in the browser |
+| POST | `/api/smartwatch/mark-all/preview` | bearer; body: `{kind, type?, id?, task_id?, humans_only?, types?}`; `kind` is `all` (home: filters ignored), `activity`, `resource` (`type`+`id`), `tasks` (the open tasks `/tasks` lists) or `task` (`task_id`); unread only is implied | `{api_version, token, total, summary, rows, more, kept, slack_kept}`: what a mark all read would mark (up to 500), `rows` the first 20 (activity rows), `summary` like `3 GitHub · 1 Jira · 2 tasks`, `kept` the in-scope unread the filters leave out, `slack_kept` the in-scope Slack messages (never marked here). `token` is `""` when `total` is 0. 400 for a bad scope or an unknown type key |
+| POST | `/api/smartwatch/mark-all` | bearer; body: `{token}` | `{api_version, marked, summary, undo?, error?}`: marks exactly the previewed set (cursor moves where nothing in scope is hidden, single-event marks otherwise); `undo` covers everything that landed, `error` says some entries failed. 410 for an unknown, used, expired (120 s) or other session's token |
+| POST | `/api/smartwatch/undo` | `Authorization: Bearer <token>`; body: `{id}` (from a mark route's `undo`) | `{api_version, undone: true}`; 410 when the id is unknown, another session's, used or older than 30 s; 409 when the state moved on since (`ErrCursorMoved`/`ErrEventChanged`); for a mark all read's undo every other entry is still restored and the 409 says how many were not |
+| GET | `/api/smartwatch/event` | bearer; query: `id` | `{api_version, id, kind, title, sub, ts, unread, can_mark, mark_ts, task_id?, cmux_switchable, body, author, type_label, resource: {type, id, title}}`; `body` is plain text cut to 600 runes. 404 for an unknown id and for `task:` ids (the watch opens those as their task via a row's `task_id`) |
+| POST | `/api/smartwatch/event-read`, `/api/smartwatch/event-unread` | bearer; body: `{id, ts}` (`ts` = the row's `mark_ts`) | `{api_version, unread, undo?}`; `undo` (`{id, summary, expires_in}`, for `POST /undo`) only when the mark changed something. Errors as `/api/event-read`: 400 Slack (or never-unread / unfollowed for `event-unread`), 404 unknown, 409 row rewritten since `ts` |
+| GET | `/api/smartwatch/tasks` | bearer | `{api_version, rows: [{id, kind: "T", title, sub, ts, unread, cmux_switchable}], next: ""}`; open tasks (completed excluded) in master order, unpaged. `title` is `T<id> <title>`, `sub` is `state · priority · due <date>` (empty parts and a `none` priority omitted); `ts` is `updated_at`; `unread` is the task's own `unread_count > 0` |
+| GET | `/api/smartwatch/task` | bearer; query: `id` | the task's row plus `{api_version, description, subtasks_done, subtasks_total, open_blockers, links, unread_count}`; `description` is plain text cut to 600 runes, `links` up to 8 labels (a resource's title or id, a worktree's branch). 400 for a bad id, 404 for a missing task |
+| GET | `/api/smartwatch/resources` | bearer | `{api_version, rows: [{id, kind, title, sub, ts, unread, cmux_switchable}], next: ""}`; every followed resource, newest activity first, unpaged. `id` is the raw `<type>:<id>` (split on the first colon, so Slack ids survive), not the UI's URL-encoded key; `title` is the custom name, else the title, else the id; `sub` is Jira status, PR state · CI status, or `thread` for Slack, then the first worktree's branch; `ts` is the newest event time (0 when none), found with one grouped query |
+| POST | `/api/smartwatch/open-desktop` | bearer; body: `{kind, id}` (`event`, `task` or `resource`) | `{api_version, opened: true, url}`; opens `http://127.0.0.1:<port>` + the item's web UI link in this machine's default browser (`browseropen.Default`, never `cmux open`; `Server.openURL` is the test seam). 400 for a bad item, 404 for an unknown one, 500 if no opener |
+| POST | `/api/smartwatch/cmux-switch` | bearer; body: `{kind, id}` | `{api_version, workspace}` (the workspace's display title); selects the cmux workspace matching the item's worktree and activates cmux. 409 `cmux is not available` when `cmuxEnabled()` is false, 404 when no workspace matches, 502 when cmux fails to select it, 400/404 for a bad/unknown item |
 | GET | `/api/link-image` | `url` (required), `type` (required: `favicon` or `preview`) | image bytes or 404 |
 
 ### `internal/worktreenew` step semantics

@@ -472,7 +472,7 @@ func TestOpenAtNeverLowersSchemaVersion(t *testing.T) {
 //
 // If this fails: you changed migrate. Bump schemaVersion, then paste the new
 // fingerprint here.
-const schemaFingerprint = "328f2779b4c85e3703eb19dd331c98d085b3883770dabcb7c0c50acfc6e8bf1e"
+const schemaFingerprint = "b14254cdd50d26d3c4aad5edf40f66bd3c78260d3334f93f6d2425520b99d00c"
 
 func TestSchemaVersionCoversSchema(t *testing.T) {
 	conn, err := OpenAt(filepath.Join(t.TempDir(), "w.db"))
@@ -737,5 +737,64 @@ func TestMigrateAddsEventReadState(t *testing.T) {
 	}
 	if state != "read" {
 		t.Fatalf("state = %q", state)
+	}
+}
+
+func TestMigrateDropsPreScopeWatchSessions(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "worktree.db")
+	raw, err := sql.Open("sqlite", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE ui_sessions (
+		token_hash TEXT PRIMARY KEY, label TEXT NOT NULL, created_at TEXT NOT NULL,
+		last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []string{"Smartwatch — Pebble", "Smartwatch", "Mac — Chrome"} {
+		if _, err := raw.Exec(`INSERT INTO ui_sessions VALUES (?, ?, 't', 't', 't')`, "h-"+l, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw.Close()
+
+	conn, err := OpenAt(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	check := func() {
+		t.Helper()
+		var label, scope string
+		rows, err := conn.Query(`SELECT label, scope FROM ui_sessions`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		n := 0
+		for rows.Next() {
+			n++
+			if err := rows.Scan(&label, &scope); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n != 1 || label != "Mac — Chrome" || scope != "" {
+			t.Fatalf("rows=%d label=%q scope=%q; want only the browser row", n, label, scope)
+		}
+	}
+	check()
+
+	// A later start must not sweep a browser session labelled that way.
+	if _, err := conn.Exec(`INSERT INTO ui_sessions VALUES ('h2', 'Smartwatch — x', 't', 't', 't', '')`); err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	conn, err = OpenAt(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM ui_sessions`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("after reopen: %d rows, err %v; want 2", n, err)
 	}
 }

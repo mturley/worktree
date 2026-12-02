@@ -127,7 +127,10 @@ type Server struct {
 	// cmuxList and cmuxListGroups are seams for tests. When nil, the handlers
 	// call the real cmux package functions. Package cmux's own exec stub is
 	// unexported, so injecting here is the only way to test the available path.
-	cmuxList       func() ([]cmux.Workspace, error)
+	cmuxList func() ([]cmux.Workspace, error)
+	// openURL opens a URL in the machine's default browser (smartwatch
+	// open-desktop); nil means browseropen.Default.
+	openURL        func(string) error
 	cmuxListGroups func() ([]cmux.WorkspaceGroup, error)
 	// cmuxSetDescription is the same kind of seam for the notes sync.
 	cmuxSetDescription func(workspaceRef, description string) error
@@ -163,6 +166,15 @@ type Server struct {
 	// jobs(), since Server is a bare struct literal everywhere.
 	jobsOnce sync.Once
 	jobsMgr  *jobs.Manager
+
+	// swUndo keeps what undoing a watch's mark needs, briefly; see
+	// smartwatch_undo.go. Lazily built by swUndos().
+	swUndoOnce sync.Once
+	swUndo     *swUndoStore
+	// swPreview pins mark all read previews, briefly; see
+	// smartwatch_markall.go. Lazily built by swPreviews().
+	swPreviewOnce sync.Once
+	swPreview     *swPreviewStore
 
 	// tabs is the browser notification registry; see tabs.go. Lazily built
 	// by tabRegistry(), since Server is a bare struct literal everywhere.
@@ -461,6 +473,24 @@ func (s *Server) routes() []route {
 		{"GET /api/session", s.handleSession},
 		{"GET /api/sessions", s.handleSessions},
 		{"POST /api/sessions/revoke", s.handleRevokeSession},
+
+		// Smartwatch API: bearer token only, never the cookie
+		// (smartwatch_api.go). Login is reachable without a session.
+		{"POST /api/smartwatch/login", s.handleSmartwatchLogin},
+		{"GET /api/smartwatch/ping", s.handleSmartwatchPing},
+		{"GET /api/smartwatch/home", s.handleSmartwatchHome},
+		{"GET /api/smartwatch/activity", s.handleSmartwatchActivity},
+		{"POST /api/smartwatch/undo", s.handleSmartwatchUndo},
+		{"POST /api/smartwatch/mark-all/preview", s.handleSmartwatchMarkAllPreview},
+		{"POST /api/smartwatch/mark-all", s.handleSmartwatchMarkAll},
+		{"GET /api/smartwatch/event", s.handleSmartwatchEvent},
+		{"POST /api/smartwatch/event-read", s.handleSmartwatchEventRead},
+		{"POST /api/smartwatch/event-unread", s.handleSmartwatchEventUnread},
+		{"GET /api/smartwatch/tasks", s.handleSmartwatchTasks},
+		{"GET /api/smartwatch/task", s.handleSmartwatchTask},
+		{"GET /api/smartwatch/resources", s.handleSmartwatchResources},
+		{"POST /api/smartwatch/open-desktop", s.handleSmartwatchOpenDesktop},
+		{"POST /api/smartwatch/cmux-switch", s.handleSmartwatchCmuxSwitch},
 	}
 }
 

@@ -170,17 +170,27 @@ func (s *Server) handleEventMark(w http.ResponseWriter, r *http.Request, mark fu
 		return
 	}
 	ch, err := mark(req.ID, req.TS)
+	if err != nil {
+		code, msg := eventMarkStatus(err)
+		writeError(w, code, msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, ch)
+}
+
+// eventMarkStatus maps a mark error to the status and message the mark routes
+// answer, browser and watch alike: 404 unknown, 400 refused, 409 rewritten
+// since ts, 500 otherwise (with the error's text).
+func eventMarkStatus(err error) (int, string) {
 	switch {
-	case err == nil:
-		writeJSON(w, http.StatusOK, ch)
 	case errors.Is(err, unread.ErrEventNotFound):
-		writeError(w, http.StatusNotFound, err.Error())
+		return http.StatusNotFound, err.Error()
 	case errors.Is(err, unread.ErrSlackNotSupported), errors.Is(err, unread.ErrNeverUnread), errors.Is(err, unread.ErrNotFollowed):
-		writeError(w, http.StatusBadRequest, err.Error())
+		return http.StatusBadRequest, err.Error()
 	case errors.Is(err, unread.ErrEventChanged):
-		writeError(w, http.StatusConflict, err.Error())
+		return http.StatusConflict, err.Error()
 	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		return http.StatusInternalServerError, err.Error()
 	}
 }
 
