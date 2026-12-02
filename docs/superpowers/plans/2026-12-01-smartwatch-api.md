@@ -54,13 +54,13 @@ exists.
 - **A watch token revoked or expired mid-session** must answer 401 with the login header on every
   smartwatch route, so the watch can say "Logged out". Pinned in Task 1.
 - **An event arriving between a mark-all preview and its confirm** must stay unread, even when it
-  belongs to a resource whose cursor the confirm moves. Pinned in Task 9.
+  belongs to a resource whose cursor the confirm moves. Pinned in Task 10.
 - **An undo after something else moved the same cursor** (a browser marked more read) must answer
   409, never rewind past the newer write. Pinned in Task 3.
 - **Titles with emoji, CJK, markdown links or newlines** must come out as one plain line, cut
   without splitting a rune. Pinned in Task 2.
 - **cmux off or no matching workspace**: rows carry no `cmux_switchable` flag and `/cmux-switch` answers
-  409/404 without running cmux. Pinned in Task 10.
+  409/404 without running cmux. Pinned in Task 11.
 
 ---
 

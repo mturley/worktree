@@ -494,6 +494,7 @@ func (s *Server) handleSmartwatchMarkAllPreview(w http.ResponseWriter, r *http.R
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.msg)
 	case err != nil:
+		s.swLog("mark-all preview", err)
 		writeError(w, http.StatusInternalServerError, "could not read what to mark")
 	default:
 		writeJSON(w, http.StatusOK, out)
@@ -515,6 +516,7 @@ func (s *Server) handleSmartwatchMarkAll(w http.ResponseWriter, r *http.Request)
 	case errors.Is(err, errSwPreviewGone):
 		writeError(w, http.StatusGone, "this preview has expired; ask again")
 	case err != nil:
+		s.swLog("mark-all", err)
 		writeError(w, http.StatusInternalServerError, "could not mark")
 	default:
 		writeJSON(w, http.StatusOK, out)

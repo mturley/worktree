@@ -19,6 +19,11 @@ func TestSwText(t *testing.T) {
 		{"heading quote code", "# Heading\n> quote `code`", 60, "Heading quote code"},
 		{"slack mrkdwn", "<@U123> said *hi* _there_ ~gone~", 60, "@U123 said hi there gone"},
 		{"slack link", "see <https://x.y|the docs> now", 60, "see the docs now"},
+		{"slack bare url", "see <https://x.y> now", 60, "see https://x.y now"},
+		{"slack channel", "in <#C1|dev>", 60, "in dev"},
+		{"generic angle kept", "Add Option<T> handling", 60, "Add Option<T> handling"},
+		{"slack entities", "a &amp; b &lt;c&gt;", 60, "a & b <c>"},
+		{"escaped token stays text", "&lt;@U1&gt;", 60, "<@U1>"},
 		{"snake_case kept", "call my_func_name now", 60, "call my_func_name now"},
 		{"cut", strings.Repeat("é", 70), 60, strings.Repeat("é", 59) + "…"},
 	}

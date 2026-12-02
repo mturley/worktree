@@ -46,8 +46,10 @@ what in-process tests rely on.
    rebinding changes the name, and the port varies between the two
    listeners and the Vite proxy (`Host: localhost:5175`). 400 otherwise.
 2. `guardMutations` — JSON content type and same-origin for non-GET.
-3. `requireSession` — every `/api/` path except `POST /api/login` needs a
-   live session. It checks the prefix, not the route table, so new routes
+3. `requireSession` — every `/api/` path except `POST /api/login` and
+   `POST /api/smartwatch/login` needs a live session. Smartwatch paths read
+   only a bearer token and require scope `smartwatch`; every other path reads
+   only the cookie and requires a browser session (scope `""`). It checks the prefix, not the route table, so new routes
    are covered automatically. A refusal is 401 with
    `X-Worktree-Login-Required: 1`; the UI shows the login screen only for
    401s carrying that header, because Slack handlers also return 401 when
@@ -79,7 +81,7 @@ The client is `pebble/` (see its README and
 Android phone the WebView's POSTs turned out to pass the forgery guard, but
 its cookie was never sent back, so the bearer token is what makes it work;
 the guard exemption stays because nothing here controls which headers the
-Pebble app's WebView sends. Watches paired before the scope column existed (schema 6) had their sessions deleted by the migration and must log in again. Status: connectivity spike.
+Pebble app's WebView sends. Watches paired before the scope column existed (schema 6) had their sessions deleted by the migration and must log in again. The server API is complete; only the `pebble/` client is still the connectivity spike.
 
 **Sessions** (`internal/uisession`, table `ui_sessions`). The cookie
 `worktree_session` is HttpOnly, SameSite=Lax, Path=/, 30-day Max-Age, and
@@ -299,7 +301,7 @@ contract; `ui/src/api/types.ts` must match it field-for-field.
 | GET | `/api/smartwatch/task` | bearer; query: `id` | the task's row plus `{api_version, description, subtasks_done, subtasks_total, open_blockers, links, unread_count}`; `description` is plain text cut to 600 runes, `links` up to 8 labels (a resource's title or id, a worktree's branch). 400 for a bad id, 404 for a missing task |
 | GET | `/api/smartwatch/resources` | bearer | `{api_version, rows: [{id, kind, title, sub, ts, unread, cmux_switchable}], next: ""}`; every followed resource, newest activity first, unpaged. `id` is the raw `<type>:<id>` (split on the first colon, so Slack ids survive), not the UI's URL-encoded key; `title` is the custom name, else the title, else the id; `sub` is Jira status, PR state · CI status, or `thread` for Slack, then the first worktree's branch; `ts` is the newest event time (0 when none), found with one grouped query |
 | POST | `/api/smartwatch/open-desktop` | bearer; body: `{kind, id}` (`event`, `task` or `resource`) | `{api_version, opened: true, url}`; opens `http://127.0.0.1:<port>` + the item's web UI link in this machine's default browser (`browseropen.Default`, never `cmux open`; `Server.openURL` is the test seam). 400 for a bad item, 404 for an unknown one, 500 if no opener |
-| POST | `/api/smartwatch/cmux-switch` | bearer; body: `{kind, id}` | `{api_version, workspace}` (the workspace's display title); selects the cmux workspace matching the item's worktree and activates cmux. 409 `cmux is not available` when `cmuxEnabled()` is false, 404 when no workspace matches, 400/404 for a bad/unknown item |
+| POST | `/api/smartwatch/cmux-switch` | bearer; body: `{kind, id}` | `{api_version, workspace}` (the workspace's display title); selects the cmux workspace matching the item's worktree and activates cmux. 409 `cmux is not available` when `cmuxEnabled()` is false, 404 when no workspace matches, 502 when cmux fails to select it, 400/404 for a bad/unknown item |
 | GET | `/api/link-image` | `url` (required), `type` (required: `favicon` or `preview`) | image bytes or 404 |
 
 ### `internal/worktreenew` step semantics

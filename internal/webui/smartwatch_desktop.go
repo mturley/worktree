@@ -17,7 +17,7 @@ func (s *Server) swDecodeItem(w http.ResponseWriter, r *http.Request) (paths []s
 		Kind string `json:"kind"`
 		ID   string `json:"id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return nil, "", false
 	}
@@ -48,6 +48,9 @@ func (s *Server) handleSmartwatchOpenDesktop(w http.ResponseWriter, r *http.Requ
 		open = browseropen.Default
 	}
 	if err := open(url); err != nil {
+		if s.Logger != nil {
+			s.Logger.Printf("smartwatch open-desktop: %v", err)
+		}
 		writeError(w, http.StatusInternalServerError, "could not open the browser")
 		return
 	}
@@ -75,6 +78,9 @@ func (s *Server) handleSmartwatchCmuxSwitch(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err := cmux.SelectWorkspace(ws.Ref); err != nil {
+		if s.Logger != nil {
+			s.Logger.Printf("smartwatch cmux-switch: %v", err)
+		}
 		writeError(w, http.StatusBadGateway, "cmux could not switch workspace")
 		return
 	}

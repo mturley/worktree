@@ -96,6 +96,13 @@ func (s *Server) swUndos() *swUndoStore {
 	return s.swUndo
 }
 
+// swLog logs a smartwatch failure the watch only sees as a status.
+func (s *Server) swLog(what string, err error) {
+	if s.Logger != nil {
+		s.Logger.Printf("smartwatch %s: %v", what, err)
+	}
+}
+
 // handleSmartwatchUndo is POST /api/smartwatch/undo {id}.
 func (s *Server) handleSmartwatchUndo(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -118,10 +125,12 @@ func (s *Server) handleSmartwatchUndo(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &partial) && changed:
 		writeError(w, http.StatusConflict, fmt.Sprintf("%d of %d could not be undone: they changed since, so they were left alone; the rest were undone", partial.failed, partial.total))
 	case errors.As(err, &partial):
+		s.swLog("undo", err)
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("%d of %d could not be undone; the rest were undone", partial.failed, partial.total))
 	case changed:
 		writeError(w, http.StatusConflict, "it changed since, so it was left alone")
 	case err != nil:
+		s.swLog("undo", err)
 		writeError(w, http.StatusInternalServerError, "could not undo")
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"api_version": smartwatchAPIVersion, "undone": true})

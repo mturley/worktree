@@ -30,8 +30,10 @@ type swRow struct {
 // Markdown and Slack mrkdwn stripping: an ordered set of regexps, applied
 // before whitespace is collapsed.
 var (
-	swSlackLink  = regexp.MustCompile(`<([^<>|]*)\|([^<>]*)>`)
-	swSlackAngle = regexp.MustCompile(`<([^<>]*)>`)
+	swSlackLink = regexp.MustCompile(`<([^<>|]*)\|([^<>]*)>`)
+	// Only spans that look like Slack tokens (@user, #channel, !here, URLs),
+	// so "Option<T>" survives.
+	swSlackAngle = regexp.MustCompile(`<((?:[@#!]|(?:https?|mailto|tel|ftp):)[^<>]*)>`)
 	swMdLink     = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
 	swFence      = regexp.MustCompile("```")
 	swCode       = regexp.MustCompile("`([^`]*)`")
@@ -50,6 +52,8 @@ var (
 func swStrip(s string) string {
 	s = swSlackLink.ReplaceAllString(s, "$2")
 	s = swSlackAngle.ReplaceAllString(s, "$1")
+	// After token stripping, so an escaped "&lt;@U1&gt;" is not made a token.
+	s = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(s)
 	s = swMdLink.ReplaceAllString(s, "$1")
 	s = swFence.ReplaceAllString(s, "")
 	s = swCode.ReplaceAllString(s, "$1")

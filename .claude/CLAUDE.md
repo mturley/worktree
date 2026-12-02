@@ -183,7 +183,9 @@ minutes serially; it now runs most tests in parallel.
   - `uisession` — web UI login sessions in the worktree DB (`ui_sessions`).
     The cookie holds a random token; the table holds only its SHA-256, the
     session's **handle**, which is also how the UI names a session to revoke
-    it. 30-day lifetime; `last_seen_at` rewritten at most every 5 minutes.
+    it. 30-day lifetime; `last_seen_at` rewritten at most every 5 minutes. A session has a scope
+    (`""` browser, `"smartwatch"` watch), enforced by path prefix in
+    webui's `requireSession`.
   - `uitls` — issues the web UI's HTTPS certificate. Creates a CA and signs
     exactly one leaf in the same call; the CA private key is never
     serialised, so the CA installed on a phone can sign nothing else.
