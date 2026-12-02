@@ -127,7 +127,10 @@ type Server struct {
 	// cmuxList and cmuxListGroups are seams for tests. When nil, the handlers
 	// call the real cmux package functions. Package cmux's own exec stub is
 	// unexported, so injecting here is the only way to test the available path.
-	cmuxList       func() ([]cmux.Workspace, error)
+	cmuxList func() ([]cmux.Workspace, error)
+	// openURL opens a URL in the machine's default browser (smartwatch
+	// open-desktop); nil means browseropen.Default.
+	openURL        func(string) error
 	cmuxListGroups func() ([]cmux.WorkspaceGroup, error)
 	// cmuxSetDescription is the same kind of seam for the notes sync.
 	cmuxSetDescription func(workspaceRef, description string) error
@@ -486,6 +489,8 @@ func (s *Server) routes() []route {
 		{"GET /api/smartwatch/tasks", s.handleSmartwatchTasks},
 		{"GET /api/smartwatch/task", s.handleSmartwatchTask},
 		{"GET /api/smartwatch/resources", s.handleSmartwatchResources},
+		{"POST /api/smartwatch/open-desktop", s.handleSmartwatchOpenDesktop},
+		{"POST /api/smartwatch/cmux-switch", s.handleSmartwatchCmuxSwitch},
 	}
 }
 

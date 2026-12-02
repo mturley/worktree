@@ -391,12 +391,13 @@ fallback.
 
 0. ~~Spikes on hardware~~ (done: kitchen-sink's "List holds" and "Open on phone"; results in
    `docs/reverse-engineering/pebble-platform.md`).
-1. **Session scope** and the `/home`, `/activity`, `/event`, mark read/unread routes, with the
-   server-side undo store.
+1. ~~**Session scope** and the `/home`, `/activity`, `/event`, mark read/unread routes, with the
+   server-side undo store.~~ (done)
 2. **Watch app v1, part 1:** settings and pairing, Home, Activity with filters, event detail,
    marking, the undo toast, glance.
 3. **Mark all read:** the preview/confirm routes and the confirmation screen.
-   **Open on desktop** and **Switch cmux**.
+   **Open on desktop** and **Switch cmux**. (Server parts done: mark-all preview/confirm,
+   `/open-desktop`, `/cmux-switch`; the watch screens remain.)
 4. **Part 2:** Tasks (list and detail), Resources, resource activity.
 5. Polish: offline states, touch, icons per kind, a vibe when a refresh finds new unread.
 
