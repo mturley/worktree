@@ -168,6 +168,10 @@ type Server struct {
 	// smartwatch_undo.go. Lazily built by swUndos().
 	swUndoOnce sync.Once
 	swUndo     *swUndoStore
+	// swPreview pins mark all read previews, briefly; see
+	// smartwatch_markall.go. Lazily built by swPreviews().
+	swPreviewOnce sync.Once
+	swPreview     *swPreviewStore
 
 	// tabs is the browser notification registry; see tabs.go. Lazily built
 	// by tabRegistry(), since Server is a bare struct literal everywhere.
@@ -474,6 +478,8 @@ func (s *Server) routes() []route {
 		{"GET /api/smartwatch/home", s.handleSmartwatchHome},
 		{"GET /api/smartwatch/activity", s.handleSmartwatchActivity},
 		{"POST /api/smartwatch/undo", s.handleSmartwatchUndo},
+		{"POST /api/smartwatch/mark-all/preview", s.handleSmartwatchMarkAllPreview},
+		{"POST /api/smartwatch/mark-all", s.handleSmartwatchMarkAll},
 		{"GET /api/smartwatch/event", s.handleSmartwatchEvent},
 		{"POST /api/smartwatch/event-read", s.handleSmartwatchEventRead},
 		{"POST /api/smartwatch/event-unread", s.handleSmartwatchEventUnread},
