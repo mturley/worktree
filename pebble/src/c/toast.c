@@ -13,26 +13,53 @@
 #define TEXT_MAX 256
 #define BAR_W 70
 #define BAR_H 8
-// "▲▲ to undo". The glyphs may be missing from the watch fonts (unverified).
-#define HINT "\xE2\x96\xB2\xE2\x96\xB2 to undo"
 
 static Layer *s_layer;
 static Window *s_window;  // the window the layer is on
 static ToastRefresh s_refresh;
 static void *s_context;
 static AppTimer *s_timer;
-static bool s_showing;
-static bool s_undoable;
-static bool s_pending;
+static GPath *s_arrow;  // the undo hint's triangles (the fonts may lack the glyph)
 static uint32_t s_undo_count;
-static char s_text[TEXT_MAX];
-static time_t s_start_s;
-static uint16_t s_start_ms;
+// The pending undo (10 s) and the plain toast (2 s) are separate: a plain
+// toast shows over the undo offer and leaves it alone.
+static bool s_pending;
+static char s_undo_text[TEXT_MAX];
+static time_t s_undo_s;
+static uint16_t s_undo_ms;
+static bool s_plain;
+static char s_plain_text[TEXT_MAX];
+static time_t s_plain_s;
+static uint16_t s_plain_ms;
 
-static int32_t elapsed_ms(void) {
+static const GPathInfo ARROW_INFO = {
+    .num_points = 3, .points = (GPoint[]){{0, 6}, {6, 6}, {3, 0}}};
+
+static int32_t since_ms(time_t start_s, uint16_t start_ms) {
   uint16_t ms;
   time_t s = time_ms(NULL, &ms);
-  return (int32_t)((s - s_start_s) * 1000 + (int32_t)ms - (int32_t)s_start_ms);
+  return (int32_t)((s - start_s) * 1000 + (int32_t)ms - (int32_t)start_ms);
+}
+
+static void draw_offer(GContext *ctx, GRect b) {
+  graphics_draw_text(ctx, s_undo_text, fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                     GRect(PAD, -2, b.size.w - 2 * PAD, 22), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentLeft, NULL);
+  for (int i = 0; i < 2 && s_arrow; i++) {
+    gpath_move_to(s_arrow, GPoint(PAD + i * 9, 27));
+    gpath_draw_filled(ctx, s_arrow);
+  }
+  graphics_draw_text(ctx, "to undo", fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                     GRect(PAD + 22, 22, b.size.w - 2 * PAD - 22 - BAR_W - 4, 18),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  int32_t left = UNDO_MS - since_ms(s_undo_s, s_undo_ms);
+  if (left < 0) {
+    left = 0;
+  }
+  GRect bar = GRect(b.size.w - PAD - BAR_W, 27, BAR_W, BAR_H);
+  graphics_draw_rect(ctx, bar);
+  bar.size.w = (int16_t)((BAR_W * left) / UNDO_MS);
+  graphics_fill_rect(ctx, bar, 0, GCornerNone);
 }
 
 static void draw(Layer *layer, GContext *ctx) {
@@ -42,26 +69,13 @@ static void draw(Layer *layer, GContext *ctx) {
   graphics_context_set_text_color(ctx, GColorWhite);
   graphics_context_set_stroke_color(ctx, GColorWhite);
   graphics_context_set_fill_color(ctx, GColorWhite);
-  if (!s_undoable) {
-    graphics_draw_text(ctx, s_text, fonts_get_system_font(FONT_KEY_GOTHIC_18),
+  if (s_plain) {
+    graphics_draw_text(ctx, s_plain_text, fonts_get_system_font(FONT_KEY_GOTHIC_18),
                        GRect(PAD, 0, b.size.w - 2 * PAD, b.size.h),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-    return;
+  } else if (s_pending) {
+    draw_offer(ctx, b);
   }
-  graphics_draw_text(ctx, s_text, fonts_get_system_font(FONT_KEY_GOTHIC_18),
-                     GRect(PAD, -2, b.size.w - 2 * PAD, 22), GTextOverflowModeTrailingEllipsis,
-                     GTextAlignmentLeft, NULL);
-  graphics_draw_text(ctx, HINT, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                     GRect(PAD, 22, b.size.w - 2 * PAD - BAR_W - 4, 18),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  int32_t left = UNDO_MS - elapsed_ms();
-  if (left < 0) {
-    left = 0;
-  }
-  GRect bar = GRect(b.size.w - PAD - BAR_W, 27, BAR_W, BAR_H);
-  graphics_draw_rect(ctx, bar);
-  bar.size.w = (int16_t)((BAR_W * left) / UNDO_MS);
-  graphics_fill_rect(ctx, bar, 0, GCornerNone);
 }
 
 static bool ensure_layer(void) {
@@ -72,31 +86,48 @@ static bool ensure_layer(void) {
       layer_set_hidden(s_layer, true);
     }
   }
+  if (!s_arrow) {
+    s_arrow = gpath_create(&ARROW_INFO);
+  }
   return s_layer != NULL;
 }
 
-static void hide(void) {
-  s_showing = false;
-  s_pending = false;
-  if (s_timer) {
-    app_timer_cancel(s_timer);
-    s_timer = NULL;
+static bool pending_open(void) {
+  return s_pending && since_ms(s_undo_s, s_undo_ms) < UNDO_MS;
+}
+
+// Expires what has run out; false when nothing is left to show.
+static bool update_state(void) {
+  if (s_plain && since_ms(s_plain_s, s_plain_ms) >= PLAIN_MS) {
+    s_plain = false;
   }
-  if (s_layer) {
-    layer_set_hidden(s_layer, true);
+  if (s_pending && !pending_open()) {
+    s_pending = false;
   }
+  return s_plain || s_pending;
 }
 
 static void tick(void *context) {
   s_timer = NULL;
-  if (!s_showing) {
+  if (!s_layer) {
     return;
   }
-  if (elapsed_ms() >= (s_undoable ? UNDO_MS : PLAIN_MS)) {
-    hide();
+  if (!update_state()) {
+    layer_set_hidden(s_layer, true);
     return;
   }
   layer_mark_dirty(s_layer);
+  s_timer = app_timer_register(TICK_MS, tick, NULL);
+}
+
+static void restart_ticks(void) {
+  if (s_layer) {
+    layer_set_hidden(s_layer, false);
+    layer_mark_dirty(s_layer);
+  }
+  if (s_timer) {
+    app_timer_cancel(s_timer);
+  }
   s_timer = app_timer_register(TICK_MS, tick, NULL);
 }
 
@@ -128,7 +159,16 @@ void toast_detach(Window *window) {
 }
 
 void toast_deinit(void) {
-  hide();
+  if (s_timer) {
+    app_timer_cancel(s_timer);
+    s_timer = NULL;
+  }
+  s_pending = false;
+  s_plain = false;
+  if (s_arrow) {
+    gpath_destroy(s_arrow);
+    s_arrow = NULL;
+  }
   if (s_layer) {
     layer_remove_from_parent(s_layer);
     layer_destroy(s_layer);
@@ -138,63 +178,74 @@ void toast_deinit(void) {
 }
 
 void toast_show(const char *text, bool undoable) {
-  snprintf(s_text, sizeof(s_text), "%s", text ? text : "");
-  s_undoable = undoable;
-  s_pending = undoable;
-  s_start_s = time_ms(NULL, &s_start_ms);
   if (!ensure_layer()) {
-    s_pending = false;
     return;
   }
-  s_showing = true;
-  layer_set_hidden(s_layer, false);
-  layer_mark_dirty(s_layer);
-  if (s_timer) {
-    app_timer_cancel(s_timer);
+  if (undoable) {
+    // A new mark replaces the pending undo (and what the plain toast hid).
+    snprintf(s_undo_text, sizeof(s_undo_text), "%s", text ? text : "");
+    s_undo_s = time_ms(NULL, &s_undo_ms);
+    s_pending = true;
+    s_plain = false;
+  } else {
+    snprintf(s_plain_text, sizeof(s_plain_text), "%s", text ? text : "");
+    s_plain_s = time_ms(NULL, &s_plain_ms);
+    s_plain = true;
   }
-  s_timer = app_timer_register(TICK_MS, tick, NULL);
+  restart_ticks();
 }
 
 bool toast_undo_pending(void) {
-  return s_pending && s_showing;
+  return pending_open();
 }
 
 void toast_undo_title(char *out, size_t n, bool question) {
   const char *prefix = "Undo: ";
   size_t room = n - 1 - strlen(prefix) - (question ? 1 : 0);
-  size_t len = strlen(s_text);
+  size_t len = strlen(s_undo_text);
   if (len > room) {
     len = room;
-    while (len > 0 && ((uint8_t)s_text[len] & 0xC0) == 0x80) {
+    while (len > 0 && ((uint8_t)s_undo_text[len] & 0xC0) == 0x80) {
       len--;
     }
   }
-  snprintf(out, n, "%s%.*s%s", prefix, (int)len, s_text, question ? "?" : "");
+  snprintf(out, n, "%s%.*s%s", prefix, (int)len, s_undo_text, question ? "?" : "");
 }
 
 // ---------- the undo request ----------
 
-static void on_message(DictionaryIterator *iter) {
-  const char *text = comm_find_str(iter, MESSAGE_KEY_TOAST_TEXT);
-  int32_t undoable = 0;
-  comm_find_int(iter, MESSAGE_KEY_TOAST_UNDO, &undoable);
-  if (!text) {
-    return;
-  }
-  toast_show(text, undoable != 0);
+// Whatever the answer (done, refused, lost), the window on top and any under
+// it show state the undo may have changed, and a window whose own request the
+// undo displaced is waiting on nothing: reload them.
+static void undone(void) {
   s_undo_count++;
   if (s_refresh) {
     s_refresh(s_context);
   }
 }
 
+static void on_message(DictionaryIterator *iter) {
+  const char *text = comm_find_str(iter, MESSAGE_KEY_TOAST_TEXT);
+  if (!text) {
+    return;
+  }
+  // The server used the undo up (or had none).
+  s_pending = false;
+  toast_show(text, false);
+  undone();
+}
+
+// An unreachable server keeps the undo: the offer stays for another try.
 static void on_error(int32_t code, const char *text) {
   toast_show(status_error_text(code, text), false);
+  undone();
 }
 
 static const CommReceiver RECEIVER = {on_message, on_error};
 
 void toast_undo_now(void) {
+  // Windows beneath reload when they appear, even if the answer is lost.
+  s_undo_count++;
   comm_request_undo(&RECEIVER);
 }
 
