@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "filters.h"
+#include "home_cache.h"
 #include "reltime.h"
 #include "reqid.h"
 #include "rowstore.h"
@@ -113,11 +114,92 @@ static void test_reqid(void) {
   CHECK(!reqid_is_current(0));
 }
 
+static HomeCounts sample_counts(void) {
+  HomeCounts c = {.act_unread = 12, .tasks_open = 4, .tasks_unread = 2,
+                  .res_count = 9, .res_unread = 3, .fetched_at = 1764800000};
+  return c;
+}
+
+static void test_home_cache(void) {
+  HomeCounts c = sample_counts();
+  uint8_t buf[HOME_CACHE_SIZE];
+  home_cache_encode(&c, buf, sizeof(buf));
+  CHECK(buf[0] == 1);
+
+  HomeCounts out = {0};
+  CHECK(home_cache_decode(buf, sizeof(buf), &out));
+  CHECK(out.act_unread == 12 && out.tasks_open == 4 && out.tasks_unread == 2);
+  CHECK(out.res_count == 9 && out.res_unread == 3 && out.fetched_at == 1764800000);
+
+  // Negative and large values survive (two's complement, little-endian).
+  HomeCounts big = {.act_unread = -1, .tasks_open = 0x7fffffff, .fetched_at = -5};
+  home_cache_encode(&big, buf, sizeof(buf));
+  CHECK(home_cache_decode(buf, sizeof(buf), &out));
+  CHECK(out.act_unread == -1 && out.tasks_open == 0x7fffffff && out.fetched_at == -5);
+
+  // A future layout is not misread.
+  home_cache_encode(&c, buf, sizeof(buf));
+  buf[0] = 2;
+  CHECK(!home_cache_decode(buf, sizeof(buf), &out));
+
+  // Short (or long) blobs are refused.
+  home_cache_encode(&c, buf, sizeof(buf));
+  CHECK(!home_cache_decode(buf, sizeof(buf) - 1, &out));
+  CHECK(!home_cache_decode(buf, 0, &out));
+  uint8_t longer[HOME_CACHE_SIZE + 1] = {0};
+  memcpy(longer, buf, sizeof(buf));
+  CHECK(!home_cache_decode(longer, sizeof(longer), &out));
+
+  // Encoding into a buffer too small writes nothing.
+  uint8_t small[4] = {9, 9, 9, 9};
+  home_cache_encode(&c, small, sizeof(small));
+  CHECK(small[0] == 9);
+}
+
+static void test_home_texts(void) {
+  HomeCounts c = sample_counts();
+  char out[48];
+  home_cache_row_text(&c, HOME_ROW_ACTIVITY, out, sizeof(out));
+  CHECK(strcmp(out, "12 unread") == 0);
+  home_cache_row_text(&c, HOME_ROW_TASKS, out, sizeof(out));
+  CHECK(strcmp(out, "4 open \xC2\xB7 2 new") == 0);
+  home_cache_row_text(&c, HOME_ROW_RESOURCES, out, sizeof(out));
+  CHECK(strcmp(out, "9 \xC2\xB7 3 unread") == 0);
+  home_cache_row_text(&c, 7, out, sizeof(out));
+  CHECK(strcmp(out, "") == 0);
+
+  home_cache_glance_text(&c, out, sizeof(out));
+  CHECK(strcmp(out, "12 unread \xC2\xB7 2 tasks") == 0);
+
+  // The cached counts' age, as the home header shows it.
+  home_cache_age_text(&c, c.fetched_at + 30, 0, out, sizeof(out));
+  CHECK(strcmp(out, "as of now") == 0);
+  home_cache_age_text(&c, c.fetched_at + 5 * 60, 0, out, sizeof(out));
+  CHECK(strcmp(out, "as of 5m") == 0);
+  home_cache_age_text(&c, c.fetched_at + 3 * 86400, 0, out, sizeof(out));
+  CHECK(strcmp(out, "as of 3d") == 0);
+  // Past a week it is a date, on the wearer's side of midnight: 2025-12-03 22:13 UTC is
+  // Dec 4 at UTC+2.
+  home_cache_age_text(&c, c.fetched_at + 30 * 86400, 0, out, sizeof(out));
+  CHECK(strcmp(out, "as of Dec 3") == 0);
+  home_cache_age_text(&c, c.fetched_at + 30 * 86400, 2 * 3600, out, sizeof(out));
+  CHECK(strcmp(out, "as of Dec 4") == 0);
+  HomeCounts never = {0};
+  home_cache_age_text(&never, 100, 0, out, sizeof(out));
+  CHECK(strcmp(out, "") == 0);
+
+  char tiny[6];
+  home_cache_row_text(&c, HOME_ROW_TASKS, tiny, sizeof(tiny));
+  CHECK(strlen(tiny) < sizeof(tiny));
+}
+
 int main(void) {
   test_rowstore();
   test_reltime();
   test_filters();
   test_reqid();
+  test_home_cache();
+  test_home_texts();
   printf("%d checks, %d failed\n", s_checks, s_failures);
   return s_failures ? 1 : 0;
 }

@@ -132,3 +132,24 @@ phone" demo, Dec 2026: none of the routes opened anything on their own.
   within 5 s, or `nack` without an ack in 10 s. Keep one send in flight and queue the rest.
 - Inbox/outbox sizes are set by the watch's `app_message_open`; keep each message small (one list
   row per message).
+
+## Clock and time zones
+
+From the SDK 4.44 headers (`pebble.h`: `struct tm`, `clock_is_timezone_set`, `time`), not yet
+checked on the watch:
+
+- `time(NULL)` is UTC once the phone has set the watch's time zone (`clock_is_timezone_set()`);
+  before that the firmware keeps local time in it and gmtime equals localtime.
+- `localtime(&t)->tm_gmtoff` is the wearer's offset in seconds east of UTC, DST included (never
+  add `tm_isdst` to it). The watch app takes its offset from there (`src/c/watch_time.h`) and
+  shifts both a row's `ts` and `now` by it before `reltime_format`, so "Mar 4" is the local
+  date. With no time zone set the offset is 0 and dates may be off by a day near midnight.
+
+## App glance
+
+From the SDK 4.44 headers (`app_glance_reload`, `app_glance_add_slice`), not yet checked on the
+watch: an app replaces its launcher glance by calling `app_glance_reload(cb, ctx)`; `cb` adds
+slices with `app_glance_add_slice`. A slice's `subtitle_template_string` is copied, must be at
+most 150 bytes, and is a template (braces are special). `APP_GLANCE_SLICE_NO_EXPIRATION` keeps
+it until the next reload. The SDK example reloads from the main window's unload handler; the app
+reloads after each fresh home, which the headers allow at any time.

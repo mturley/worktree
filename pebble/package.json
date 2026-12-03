@@ -1,7 +1,7 @@
 {
-  "name": "worktree-spike",
+  "name": "worktree",
   "author": "mturley",
-  "version": "1.0.1",
+  "version": "1.0.0",
   "keywords": [
     "pebble-app"
   ],
@@ -11,7 +11,7 @@
   },
   "dependencies": {},
   "pebble": {
-    "displayName": "worktree spike",
+    "displayName": "worktree",
     "uuid": "20640583-f4d8-4f97-b54a-9f94ec100f73",
     "sdkVersion": "3",
     "enableMultiJS": true,

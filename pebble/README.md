@@ -4,10 +4,10 @@ A watch app for the **Pebble Time 2** (SDK platform `emery`) that talks to `work
 the home network through the bearer-token `/api/smartwatch/*` API. Design:
 [`docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md`](../docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md).
 
-**Status: connectivity spike.** What's here runs a series of probes and shows one line per result
-on the watch. It proved the whole path works (see the design doc's "What the spike
-established"). The real app replaces it in this directory and keeps its UUID, so an installed
-spike is upgraded in place.
+Home shows Activity, Tasks and Resources with their counts (cached on the watch, so it shows
+something at once, marked with its age), and the launcher's app glance shows "12 unread · 2
+tasks" as of the last run. The lists, details, marks, undo and mark all read build on this shell.
+It keeps the connectivity spike's UUID, so an installed spike is upgraded in place.
 
 Before changing anything here, read
 [`docs/reverse-engineering/pebble-platform.md`](../docs/reverse-engineering/pebble-platform.md):
@@ -16,10 +16,19 @@ what the Pebble app, PebbleKit JS and the SDK actually do. Add to it whatever yo
 ## Layout
 
 ```
-package.json        app manifest: emery only, LocalNetwork permission, "configurable", messageKeys
-wscript             waf build rules (SDK default)
-src/c/main.c        the watch: header + scrolling log, buttons, AppMessage
-src/pkjs/index.js   the phone: probes, settings page (a data: URL), token storage
+package.json             app manifest: emery only, LocalNetwork permission, "configurable", messageKeys
+wscript                  waf build rules (SDK default)
+src/c/main.c             start-up; the AppMessage inbox drops stale REQ_IDs and routes the rest
+src/c/comm.c             requests to the phone (each with a fresh REQ_ID), the current receiver
+src/c/home_window.c      Home: three MenuLayer rows, cached counts, the hold-Select action menu
+src/c/status_layer.c     the centered state line ("Loading…", errors), never a blank screen
+src/c/glance.c           the launcher's app glance
+src/c/watch_time.h       the watch clock and UTC offset for rendering ages
+src/c/home_cache.c       pure: the home counts' persist blob and the texts made from them
+src/c/{rowstore,reltime,filters,reqid}.c  pure units (host-tested)
+src/pkjs/index.js        the phone's Pebble glue: events, settings page, login
+src/pkjs/app.js          the request dispatcher: one watch request -> AppMessages
+src/pkjs/{api,sender,protocol,settings_page,bytes,device}.js  its modules (Node-tested)
 ```
 
 ## Building
