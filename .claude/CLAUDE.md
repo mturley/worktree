@@ -20,6 +20,7 @@ make install   # installs to /usr/local/bin + runs setup
 make dev       # runs the Go API + Vite dev server concurrently (needs mprocs, else prints manual instructions)
 make macapp     # builds the macOS menu bar app into bin/ (go run ./internal/macapp/devbuild; -url/-out flags)
 make build-pebble # builds the Pebble watch app (pebble/) into pebble/build/pebble.pbw (needs the pebble tool; CI builds it too)
+make test-pebble  # runs the Pebble app's tests: the PKJS Node suite and the host C suite (pebble/test/c)
 make clean     # removes bin/, ui/dist contents (keeps ui/dist/.gitkeep), ui/node_modules, pebble/build
 ```
 

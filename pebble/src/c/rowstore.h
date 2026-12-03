@@ -29,6 +29,7 @@ const Row *rowstore_get(uint16_t index);
 // True once the store holds ROWSTORE_MAX rows.
 bool rowstore_full(void);
 
-// Replaces the flags of the row at index (an unread mark's new state). False
+// Replaces only the bits of mask in the row at index with those of flags (an
+// event detail's unread and can-mark state), keeping the row's others. False
 // when there is no such row.
-bool rowstore_set_flags(uint16_t index, uint32_t flags);
+bool rowstore_merge_flags(uint16_t index, uint32_t mask, uint32_t flags);

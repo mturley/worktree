@@ -1,7 +1,7 @@
 # Host-side tests for the pure C units (no pebble.h). Run: make -C pebble/test/c
 SRC := ../../src/c
 CFLAGS := -std=c99 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all -I$(SRC)
-UNITS := $(SRC)/rowstore.c $(SRC)/reltime.c $(SRC)/filters.c $(SRC)/reqid.c $(SRC)/home_cache.c
+UNITS := $(SRC)/rowstore.c $(SRC)/reltime.c $(SRC)/filters.c $(SRC)/reqid.c $(SRC)/reqwait.c $(SRC)/home_cache.c
 
 .PHONY: test clean
 test: test_main

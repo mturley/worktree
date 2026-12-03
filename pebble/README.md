@@ -33,7 +33,7 @@ src/c/status_layer.c     the centered state line ("Loading…", errors), never a
 src/c/glance.c           the launcher's app glance
 src/c/watch_time.h       the watch clock and UTC offset for rendering ages
 src/c/home_cache.c       pure: the home counts' persist blob and the texts made from them
-src/c/{rowstore,reltime,filters,reqid}.c  pure units (host-tested)
+src/c/{rowstore,reltime,filters,reqid,reqwait}.c  pure units (host-tested; reqwait: the 16 s request timeout's state)
 src/pkjs/index.js        the phone's Pebble glue: events, settings page, login
 src/pkjs/app.js          the request dispatcher: one watch request -> AppMessages
 src/pkjs/{api,sender,protocol,settings_page,bytes,device}.js  its modules (Node-tested)
@@ -94,7 +94,7 @@ hand after each release. One line each, with what should happen.
 
 1. First launch, nothing configured: "Open worktree's Settings…" fills the screen.
 2. Settings with the `.local` name, port and password, then save: Home fills with counts.
-3. First install over the connectivity spike (1.0.1 to 1.1.0): upgrades in place, and asks for Settings.
+3. First install over the connectivity spike (1.0.1 to 1.1.0): upgrades in place, and then either goes straight to Home (the spike's token is reused) or shows "Logged out: open Settings in the Pebble app" (the server refuses a spike token issued before session scopes); both are right.
 4. Activity shows unread rows only (Unread only is on at first launch).
 5. Hold Select, Humans only: CI and bot rows go away. Type ▸ CI: only CI rows.
 6. The ✓ and ▸ glyphs show in the action menu's labels (the toast's arrows are drawn, not glyphs).
@@ -114,6 +114,10 @@ hand after each release. One line each, with what should happen.
 20. Airplane mode: Home shows the cached counts marked "as of …"; lists say "Can't reach worktree. Same Wi-Fi?".
 21. Revoke the watch in the web UI's Settings → Devices: the next request shows "Logged out…".
 22. Home → hold Select → Log out: "Open worktree's Settings…" and no counts; saving Settings with the password fills Home again.
+23. Undo from the hold-Select menu (Home, a list, a detail) shows "Undone", and the screen reloads.
+24. Mark an event read in its detail, go Back to Home: the Activity count dropped.
+25. Turn Bluetooth off on the phone mid-load: an error appears within about 16 s, not an endless "Loading…".
+26. Log out right after a mark: the undo offer is gone, and Home's header no longer says "as of …".
 
 ## Debugging
 
@@ -127,7 +131,8 @@ hand after each release. One line each, with what should happen.
 AppMessage keys are the `messageKeys` in `package.json`; the numeric values below live in
 `src/c/proto.h` and are mirrored by `src/pkjs/protocol.js` (a test compares them). Every
 phone-to-watch message carries `REQ_ID`; the watch drops any that is not the one it waits for
-(`reqid.c`). One list row per message.
+(`reqid.c`). A request whose answer stops coming gives up after 16 s (`comm.c`, `reqwait.c`).
+One list row per message.
 
 - Watch to phone: `REQ` (kind) with `REQ_ID`, plus `LIST`, `FILTERS`, `TYPES`, `INDEX`, `PAGE`,
   `ACTION` as the request needs.

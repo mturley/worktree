@@ -9,6 +9,14 @@
 // moved on: its earlier request's answers are stale from then on, even while
 // the new one waits for the outbox.
 //
+// A request that is sent starts a 16 s timeout (reqwait.h), restarted by
+// every message of its answer until the one that ends it; when it runs out
+// the request goes stale and its receiver gets ERR_UNREACHABLE. A receiver
+// whose pending request another receiver's replaced, or whose send failed,
+// gets ERR_UNREACHABLE too: nothing is left waiting on an answer that cannot
+// come. (A receiver whose sent request another one's displaced is not told:
+// a window learns it on appear and asks again.)
+//
 // A window cancels its request when it goes away for good (its unload; not
 // disappear, which also fires under an ActionMenu), so a late answer can't
 // reach the window underneath.
@@ -71,6 +79,14 @@ void comm_cancel(const CommReceiver *from);
 
 // The receiver whose request carries the current REQ_ID, or NULL.
 const CommReceiver *comm_current_receiver(void);
+
+// True while r's request is the current one or the pending one.
+bool comm_waiting(const CommReceiver *r);
+
+// The inbox accepted a message for the current request: answer is its
+// ANSWER_* bits (reqwait.h; 0 when more follows). Call before the receiver
+// sees it, so a request the receiver makes then keeps its own timeout.
+void comm_answered(uint32_t answer);
 
 // Reads an integer tuple of any width; false when key is absent or not an
 // integer.

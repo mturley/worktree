@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { settingsHtml, parseSettings } = require('../../src/pkjs/settings_page');
+const { settingsHtml, parseSettings, scrubConfig } = require('../../src/pkjs/settings_page');
 
 test('parseSettings trims and defaults the port', () => {
   assert.deepEqual(
@@ -25,4 +25,17 @@ test('password placeholder says the token is kept when logged in', () => {
 
 test('Save returns through pebblejs://close#', () => {
   assert.ok(settingsHtml({}, false).includes('pebblejs://close#'));
+});
+
+test('scrubConfig drops the spike-era password, ip and clearPort and keeps host and port', () => {
+  assert.deepEqual(
+    scrubConfig({ host: 'mac.local', port: '8476', password: 'secret', ip: '10.0.0.2', clearPort: '8475' }),
+    { host: 'mac.local', port: '8476' });
+  assert.deepEqual(scrubConfig({ password: '' }), {});
+});
+
+test('scrubConfig returns null when there is nothing to scrub', () => {
+  assert.equal(scrubConfig({ host: 'mac.local', port: '8476' }), null);
+  assert.equal(scrubConfig({}), null);
+  assert.equal(scrubConfig(null), null);
 });

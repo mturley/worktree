@@ -67,10 +67,10 @@ bool rowstore_full(void) {
   return s_count >= ROWSTORE_MAX;
 }
 
-bool rowstore_set_flags(uint16_t index, uint32_t flags) {
+bool rowstore_merge_flags(uint16_t index, uint32_t mask, uint32_t flags) {
   if (index >= s_count || !s_rows[index].title) {
     return false;
   }
-  s_rows[index].flags = flags;
+  s_rows[index].flags = (s_rows[index].flags & ~mask) | (flags & mask);
   return true;
 }

@@ -69,6 +69,15 @@ function savedConfig() {
 
 Pebble.addEventListener('ready', function() {
   console.log('[worktree] PebbleKit JS ready');
+  // An upgrade over the connectivity spike leaves its password in storage.
+  var scrubbed = settingsPage.scrubConfig(savedConfig());
+  if (scrubbed) {
+    try {
+      localStorage.setItem('config', JSON.stringify(scrubbed));
+    } catch (e) {
+      console.log('[worktree] could not scrub the old config');
+    }
+  }
 });
 
 Pebble.addEventListener('appmessage', function(e) {

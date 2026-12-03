@@ -49,4 +49,28 @@ function parseSettings(response) {
   };
 }
 
-module.exports = { settingsHtml: settingsHtml, parseSettings: parseSettings };
+// The connectivity spike kept the password, a raw IP and a plain-HTTP port in
+// localStorage 'config'. scrubConfig returns the config without them (host and
+// port stay), or null when there is nothing to remove.
+var SPIKE_KEYS = ['password', 'ip', 'clearPort'];
+
+function scrubConfig(config) {
+  if (!config || typeof config !== 'object') {
+    return null;
+  }
+  var found = SPIKE_KEYS.some(function(k) {
+    return Object.prototype.hasOwnProperty.call(config, k);
+  });
+  if (!found) {
+    return null;
+  }
+  var out = {};
+  Object.keys(config).forEach(function(k) {
+    if (SPIKE_KEYS.indexOf(k) < 0) {
+      out[k] = config[k];
+    }
+  });
+  return out;
+}
+
+module.exports = { settingsHtml: settingsHtml, parseSettings: parseSettings, scrubConfig: scrubConfig };

@@ -254,13 +254,16 @@ static const CommReceiver RECEIVERS[ARRAY_LENGTH(s_lists)] = {
 };
 
 // An undo's answer arrived while this list is on top: reload page 0, keeping
-// the selected row.
+// the selected row (also when appear left another list's rows in the store
+// to wait for this answer).
 static void toast_refresh(void *context) {
   ListWin *w = context;
-  if (s_rows_owner != w || !w->window) {
+  if (!w->window) {
     return;
   }
-  w->keep_row = w->menu ? menu_layer_get_selected_index(w->menu).row : -1;
+  if (s_rows_owner == w && w->menu) {
+    w->keep_row = menu_layer_get_selected_index(w->menu).row;
+  }  // else appear kept the row while another list's rows were in the store
   load_first_page(w);
 }
 
@@ -551,6 +554,15 @@ static void window_appear(Window *window) {
   bool displaced = w->loading && comm_current_receiver() != w->rx;
   if (s_rows_owner != w || w->undo_seen != toast_undo_count() || displaced) {
     w->keep_row = w->menu ? menu_layer_get_selected_index(w->menu).row : -1;
+    if (toast_undo_waiting()) {
+      // Asking now would drop the undo's answer (Undo from the action menu
+      // that just closed); that answer reloads this list (toast_refresh).
+      if (s_rows_owner != w) {
+        show_status(w, STATUS_LOADING);
+        reload_menu(w);
+      }
+      return;
+    }
     load_first_page(w);
   }
 }

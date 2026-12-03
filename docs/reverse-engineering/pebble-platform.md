@@ -135,6 +135,13 @@ phone" demo, Dec 2026: none of the routes opened anything on their own.
   `did_close` (set a flag in the action, act in `did_close`), or the new window is pushed under
   the closing menu. Actions that only send a request (undo, open on desktop, log out) can run at
   once.
+- When the menu closes, the window under it gets **`appear`** again (the menu is a window of its
+  own; found by the final review's reading of the code, not yet traced on the watch). A window
+  that reloads on appear (worktree's do, after an undo or a mark elsewhere) would then send a
+  request that displaces the one the menu's action just sent, and that action's answer is
+  dropped as stale. worktree's windows skip that reload while the undo's request is out
+  (`toast_undo_waiting`), and the undo's answer reloads the window on top instead. The
+  confirmation dialog's check (pop, then act) leads to the same appear.
 - The menu's labels are drawn with the system font, so `✓` (U+2713) and `▸` (U+25B8) in a label
   depend on the font having them. The app writes them in labels (`Unread only ✓`, `Type ▸`);
   the toast's arrows and the confirmation's check are drawn shapes or a bitmap instead. Check
@@ -147,6 +154,14 @@ phone" demo, Dec 2026: none of the routes opened anything on their own.
   objects (the message is not sent).
 - `Pebble.sendAppMessage` fails with "Failed to connect to Pebble" if the watch doesn't accept
   within 5 s, or `nack` without an ack in 10 s. Keep one send in flight and queue the rest.
+- A send that fails **mid-answer** (a nack, or "Failed to connect" after a Bluetooth drop) ends
+  PKJS's chain of sends, so the rest of that answer (a list's end, the error) never reaches the
+  watch; neither does anything once Bluetooth is gone after the request left. The watch needs
+  its own timeout: worktree's `comm.c` gives each request 16 s (longer than PKJS's 10 s XHR
+  timeout, so a slow server still answers with its own error), restarted by every message of
+  the answer until the one that ends it (`reqwait.c`), then tells the receiver
+  `ERR_UNREACHABLE`. A request PKJS answers after two XHRs in a row (a list or preview that
+  must first fetch the type filters or an event's resource) can outlast it when both are slow.
 - Inbox/outbox sizes are set by the watch's `app_message_open`; keep each message small (one list
   row per message). A message larger than the inbox is not delivered at all: the watch's
   `inbox_dropped` fires with `APP_MSG_BUFFER_OVERFLOW` and the app never sees the content, so a

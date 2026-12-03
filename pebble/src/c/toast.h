@@ -11,9 +11,9 @@
 
 #include <pebble.h>
 
-// Called with the attach context after an undo's answer arrived (any answer:
-// the server may have changed things either way) so the top window reloads
-// what it shows.
+// Called with the attach context after an undo's answer arrived (any answer,
+// an error or the request timing out: the server may have changed things
+// either way) so the top window reloads what it shows.
 typedef void (*ToastRefresh)(void *context);
 
 // Puts the bar on window's root layer. refresh may be NULL.
@@ -36,11 +36,20 @@ void toast_undo_title(char *out, size_t n, bool question);
 // and the confirmation's check.
 void toast_undo_now(void);
 
+// True while the undo's request is out (sent or pending). A window that
+// appears then must not reload for toast_undo_count's change: its request
+// would displace the undo's, whose answer then never arrives. The answer
+// (or its failure) refreshes the window on top instead.
+bool toast_undo_waiting(void);
+
+// Forgets the pending undo and any toast (the login they belong to is gone).
+void toast_clear(void);
+
 // Double-click Up: pending -> confirm_dialog "Undo: <text>?" -> toast_undo_now;
 // nothing pending -> a double vibe.
 void toast_double_click_up(void);
 
-// How many undos (sent or answered) and other server-side changes
+// How many undos (counted once each, when sent) and other server-side changes
 // (toast_note_change) there have been; a window compares it with the value it
 // saw to learn that what it shows (beneath another window) is stale.
 uint32_t toast_undo_count(void);

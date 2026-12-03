@@ -214,11 +214,12 @@ void toast_undo_title(char *out, size_t n, bool question) {
 
 // ---------- the undo request ----------
 
-// Whatever the answer (done, refused, lost), the window on top and any under
-// it show state the undo may have changed, and a window whose own request the
-// undo displaced is waiting on nothing: reload them.
+// Whatever the answer (done, refused, lost), the window on top shows state
+// the undo may have changed, and its own request (if it had one) was
+// displaced by the undo's: reload it. It skipped its own reload while the
+// undo was waiting (toast_undo_waiting), and the windows under it reload on
+// appear (toast_undo_now counted the undo).
 static void undone(void) {
-  s_undo_count++;
   if (s_refresh) {
     s_refresh(s_context);
   }
@@ -244,9 +245,26 @@ static void on_error(int32_t code, const char *text) {
 static const CommReceiver RECEIVER = {on_message, on_error};
 
 void toast_undo_now(void) {
-  // Windows beneath reload when they appear, even if the answer is lost.
+  // Counted once, when sent: windows beneath reload when they appear, even
+  // if the answer is lost.
   s_undo_count++;
   comm_request_undo(&RECEIVER);
+}
+
+bool toast_undo_waiting(void) {
+  return comm_waiting(&RECEIVER);
+}
+
+void toast_clear(void) {
+  s_pending = false;
+  s_plain = false;
+  if (s_timer) {
+    app_timer_cancel(s_timer);
+    s_timer = NULL;
+  }
+  if (s_layer) {
+    layer_set_hidden(s_layer, true);
+  }
 }
 
 uint32_t toast_undo_count(void) {

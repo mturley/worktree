@@ -9,7 +9,29 @@
 #include "home_window.h"
 #include "proto.h"
 #include "reqid.h"
+#include "reqwait.h"
 #include "toast.h"
+
+// What the message means for the request timeout (reqwait.h).
+static uint32_t answer_bits(DictionaryIterator *iter) {
+  uint32_t bits = 0;
+  if (dict_find(iter, MESSAGE_KEY_ERR_CODE)) {
+    bits |= ANSWER_ERROR;
+  }
+  if (dict_find(iter, MESSAGE_KEY_END_COUNT)) {
+    bits |= ANSWER_END;
+  }
+  if (dict_find(iter, MESSAGE_KEY_DETAIL_TITLE)) {
+    bits |= ANSWER_DETAIL;
+  }
+  if (dict_find(iter, MESSAGE_KEY_TOAST_TEXT)) {
+    bits |= ANSWER_TOAST;
+  }
+  if (dict_find(iter, MESSAGE_KEY_HOME_ACT_UNREAD)) {
+    bits |= ANSWER_HOME;
+  }
+  return bits;
+}
 
 static void inbox_received(DictionaryIterator *iter, void *context) {
   int32_t id;
@@ -20,6 +42,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   if (!r) {
     return;
   }
+  comm_answered(answer_bits(iter));
   int32_t code;
   if (comm_find_int(iter, MESSAGE_KEY_ERR_CODE, &code)) {
     const char *text = comm_find_str(iter, MESSAGE_KEY_ERR_TEXT);
@@ -38,6 +61,9 @@ static void inbox_dropped(AppMessageResult reason, void *context) {
   // The dropped message's REQ_ID is unknown; it was most likely the answer to
   // the request being waited on, which would otherwise wait forever.
   const CommReceiver *r = comm_current_receiver();
+  if (r) {
+    comm_answered(ANSWER_ERROR);
+  }
   if (r && r->on_error) {
     r->on_error(ERR_HTTP, "Couldn't load that: too big");
   }

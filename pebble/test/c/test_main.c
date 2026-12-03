@@ -6,6 +6,7 @@
 #include "home_cache.h"
 #include "reltime.h"
 #include "reqid.h"
+#include "reqwait.h"
 #include "rowstore.h"
 
 static int s_failures = 0;
@@ -38,12 +39,18 @@ static void test_rowstore(void) {
 
   // Replacing frees the old strings (the sanitizers catch a leak).
   CHECK(rowstore_set(1, "replaced", "again", 99, 4));
+  // An event detail writes back only its unread and can-mark bits; the
+  // row's kind and task bit stay.
+  CHECK(rowstore_set(2, "t2", "s2", 12, (('P' << 8) | 8 | 2 | 1)));
+  CHECK(rowstore_merge_flags(2, 1 | 2, 2));
+  CHECK(rowstore_get(2)->flags == (uint32_t)(('P' << 8) | 8 | 2));
+  CHECK(!rowstore_merge_flags(50, 1, 1));
   CHECK(strcmp(rowstore_get(1)->title, "replaced") == 0);
   CHECK(rowstore_count() == 3);
 
-  CHECK(rowstore_set_flags(1, 7) && rowstore_get(1)->flags == 7);
+  CHECK(rowstore_merge_flags(1, 0xffffffffu, 7) && rowstore_get(1)->flags == 7);
   CHECK(strcmp(rowstore_get(1)->title, "replaced") == 0 && rowstore_get(1)->ts == 99);
-  CHECK(!rowstore_set_flags(3, 1) && !rowstore_set_flags(500, 1));
+  CHECK(!rowstore_merge_flags(3, 1, 1) && !rowstore_merge_flags(500, 1, 1));
   CHECK(rowstore_set(99, "last", "", 0, 0));
   CHECK(rowstore_count() == 100);
   CHECK(rowstore_full());
@@ -146,6 +153,34 @@ static void test_reqid(void) {
   CHECK(!list_accepts(0));
 }
 
+static void test_reqwait(void) {
+  // The answers that end a request: an error, a list's end, a detail, a
+  // toast and the home counts (the type filters after them are extras).
+  CHECK(reqwait_is_last(ANSWER_ERROR));
+  CHECK(reqwait_is_last(ANSWER_END));
+  CHECK(reqwait_is_last(ANSWER_DETAIL));
+  CHECK(reqwait_is_last(ANSWER_TOAST));
+  CHECK(reqwait_is_last(ANSWER_HOME));
+  CHECK(!reqwait_is_last(0));  // a row, a type filter, a preview's summary
+
+  ReqWait w = {0};
+  CHECK(reqwait_answer(&w, 0) == WAIT_IGNORE);  // nothing sent
+  reqwait_start(&w);
+  CHECK(w.waiting);
+  CHECK(reqwait_answer(&w, 0) == WAIT_RESTART);  // a row: more to come
+  CHECK(reqwait_answer(&w, 0) == WAIT_RESTART);
+  CHECK(reqwait_answer(&w, ANSWER_END) == WAIT_STOP);
+  CHECK(!w.waiting);
+  // The home's type filters arrive after its counts ended the wait: the
+  // timeout must not start again for them.
+  CHECK(reqwait_answer(&w, 0) == WAIT_IGNORE);
+
+  reqwait_start(&w);
+  reqwait_stop(&w);  // cancelled, timed out, or its send failed
+  CHECK(reqwait_answer(&w, ANSWER_TOAST) == WAIT_IGNORE);
+  CHECK(REQ_TIMEOUT_MS == 16000);
+}
+
 static HomeCounts sample_counts(void) {
   HomeCounts c = {.act_unread = 12, .tasks_open = 4, .tasks_unread = 2,
                   .res_count = 9, .res_unread = 3, .fetched_at = 1764800000};
@@ -230,6 +265,7 @@ int main(void) {
   test_reltime();
   test_filters();
   test_reqid();
+  test_reqwait();
   test_home_cache();
   test_home_texts();
   printf("%d checks, %d failed\n", s_checks, s_failures);

@@ -83,6 +83,17 @@ static void layout(void) {
   scroll_layer_set_content_offset(s_d.scroll, GPoint(0, 0), false);
 }
 
+// The list's copy of the row follows the detail's unread and can-mark state,
+// so the list shows the new unread dot; the row's kind and task bit stay. A
+// task opened from an activity row writes nothing back: its unread is the
+// task's overall unread, not the row's.
+static void write_back_flags(uint32_t flags) {
+  if (s_d.is_task && s_d.list_kind != LIST_TASKS) {
+    return;
+  }
+  rowstore_merge_flags(s_d.index, RF_UNREAD | RF_CAN_MARK, flags);
+}
+
 static void show_detail(DictionaryIterator *iter) {
   int32_t flags = 0;
   char age[16];
@@ -108,7 +119,9 @@ static void show_detail(DictionaryIterator *iter) {
   }
   s_d.loaded = true;
   s_d.loading = false;
-  rowstore_set_flags(s_d.index, (uint32_t)flags);
+  // A mark this detail sent was displaced by this request (an undo's refresh).
+  s_d.acting = false;
+  write_back_flags(s_d.flags);
   show_full(NULL);
 }
 
@@ -126,12 +139,15 @@ static void on_message(DictionaryIterator *iter) {
     return;
   }
   // A mark's answer. Its flags (when it worked) go into the detail and into
-  // the list's copy of the row, so the list shows the new unread dot.
+  // the list's copy of the row. Every window underneath (Home's counts
+  // included) is stale now and reloads when it appears; this one is not.
   s_d.acting = false;
   int32_t flags;
   if (comm_find_int(iter, MESSAGE_KEY_DETAIL_FLAGS, &flags)) {
     s_d.flags = (uint32_t)flags;
-    rowstore_set_flags(s_d.index, (uint32_t)flags);
+    write_back_flags(s_d.flags);
+    toast_note_change();
+    s_d.undo_seen = toast_undo_count();
   }
   int32_t undo = 0;
   comm_find_int(iter, MESSAGE_KEY_TOAST_UNDO, &undo);
@@ -157,12 +173,14 @@ static const CommReceiver RECEIVER = {on_message, on_error};
 static void request_detail(void) {
   s_d.undo_seen = toast_undo_count();
   s_d.loading = true;
+  s_d.acting = false;  // this request displaces a mark's, whose answer is dropped
   comm_request_detail(&RECEIVER, s_d.list_kind, s_d.index);
 }
 
-// After an undo, whatever it undid may be this event's own flags.
+// After an undo, whatever it undid may be this event's own flags; and a
+// detail still loading had its request displaced by the undo's.
 static void toast_refresh(void *context) {
-  if (s_d.window && s_d.loaded) {
+  if (s_d.window && (s_d.loaded || s_d.loading)) {
     request_detail();
   }
 }
@@ -354,11 +372,14 @@ static void window_load(Window *window) {
 
 // Back on screen after a mark all read or an undo over another window, or
 // with its request displaced by another window's: ask again. (The first
-// appear follows load's own request.)
+// appear follows load's own request.) Not while the undo's request is out
+// (Undo from the action menu that just closed): asking would drop its
+// answer, which reloads this detail instead (toast_refresh).
 static void window_appear(Window *window) {
   toast_attach(window, toast_refresh, NULL);
   bool displaced = s_d.loading && comm_current_receiver() != &RECEIVER;
-  if ((s_d.loaded && s_d.undo_seen != toast_undo_count()) || displaced) {
+  bool stale = (s_d.loaded && s_d.undo_seen != toast_undo_count()) || displaced;
+  if (stale && !toast_undo_waiting()) {
     request_detail();
   }
 }

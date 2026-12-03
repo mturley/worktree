@@ -167,11 +167,14 @@ static void action_refresh(ActionMenu *menu, const ActionMenuItem *item, void *c
   request_home();
 }
 
-// Log out forgets the login on the phone and the counts here: they belong to
-// the session that is gone. The phone answers ERR_NOT_CONFIGURED.
+// Log out forgets the login on the phone and, here, the counts (with the
+// header's "as of …") and the pending undo: they belong to the session that
+// is gone. The phone answers ERR_NOT_CONFIGURED.
 static void log_out(void) {
+  s_counts = (HomeCounts){0};
   s_have_counts = false;
   s_fresh = false;
+  toast_clear();
   s_cmux = false;
   s_type_count = 0;
   persist_delete(PERSIST_KEY_HOME);
@@ -345,13 +348,16 @@ static void window_load(Window *window) {
   request_home();
 }
 
-// Back on screen after an undo or a mark all read over another window: the
-// counts it changed are stale (the first appear is load's own request). So
-// are counts still loading for a request another window's displaced.
+// Back on screen after an undo, a mark or a mark all read over another
+// window: the counts it changed are stale (the first appear is load's own
+// request). So are counts still loading for a request another window's
+// displaced. While the undo's request is out (Undo from the action menu that
+// just closed), asking would drop its answer: that answer reloads Home
+// instead (toast_refresh).
 static void window_appear(Window *window) {
   toast_attach(window, toast_refresh, NULL);
   bool displaced = s_loading && comm_current_receiver() != &RECEIVER;
-  if (s_undo_seen != toast_undo_count() || displaced) {
+  if ((s_undo_seen != toast_undo_count() || displaced) && !toast_undo_waiting()) {
     request_home();
   }
 }
