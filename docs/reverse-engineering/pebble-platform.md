@@ -131,7 +131,11 @@ phone" demo, Dec 2026: none of the routes opened anything on their own.
 - `Pebble.sendAppMessage` fails with "Failed to connect to Pebble" if the watch doesn't accept
   within 5 s, or `nack` without an ack in 10 s. Keep one send in flight and queue the rest.
 - Inbox/outbox sizes are set by the watch's `app_message_open`; keep each message small (one list
-  row per message).
+  row per message). A message larger than the inbox is not delivered at all: the watch's
+  `inbox_dropped` fires with `APP_MSG_BUFFER_OVERFLOW` and the app never sees the content, so a
+  screen waiting for it hangs unless the dropped handler tells it. worktree opens the inbox at
+  min(4096, `app_message_inbox_size_maximum()`) because its largest detail message (255 + 160 +
+  2400 bytes of text plus ~7 bytes per tuple) is about 2.9 KB; the old 2048 would drop it.
 
 ## Clock and time zones
 

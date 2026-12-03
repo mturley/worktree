@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const p = require('../../src/pkjs/protocol');
+const { byteLength } = require("../../src/pkjs/bytes");
 
 test('rowDict packs flags and the kind letter', () => {
   const d = p.rowDict(7, 3, {
@@ -103,4 +104,14 @@ test('protocol.js agrees with proto.h and package.json messageKeys', () => {
       assert.ok(pkg.pebble.messageKeys.includes(k), k);
     }
   }
+});
+
+test('the largest detail dict stays under the watch inbox (4096 bytes), by a conservative estimate', () => {
+  const d = p.detailDict(1, { title: 'é'.repeat(300), sub: 'é'.repeat(300), body: 'é'.repeat(3000), kind: 'P' });
+  let bytes = 1; // dictionary header
+  Object.keys(d).forEach((k) => {
+    bytes += 7 + (typeof d[k] === 'string' ? byteLength(d[k]) + 1 : 4);
+  });
+  assert.ok(byteLength(d.DETAIL_BODY) <= 2400 && byteLength(d.DETAIL_TITLE) <= 255 && byteLength(d.DETAIL_SUB) <= 160);
+  assert.ok(bytes < 4096, 'estimated ' + bytes);
 });

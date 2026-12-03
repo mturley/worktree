@@ -13,6 +13,8 @@
 #define TITLE_MAX 256
 #define SUB_MAX 160
 #define BODY_MAX 2401
+// Taller than the longest body (2400 bytes is ~120 lines of ~20 px).
+#define TEXT_BOX_H 8000
 #define KIND_MASK 0xff00
 
 // One detail window at a time.
@@ -84,13 +86,12 @@ static void copy_str(char *dst, size_t n, const char *src) {
 // Lays the three texts out one under the other and sizes the scroll content.
 static void layout(void) {
   int16_t w = full_frame().size.w - 2 * PAD;
-  GRect box = GRect(PAD, 0, w, 2000);
   int16_t y = PAD;
   TextLayer *layers[3] = {s_d.title_layer, s_d.sub_layer, s_d.body_layer};
   for (int i = 0; i < 3; i++) {
-    text_layer_set_size(layers[i], GSize(w, 2000));
+    text_layer_set_size(layers[i], GSize(w, TEXT_BOX_H));
     GSize size = text_layer_get_content_size(layers[i]);
-    layer_set_frame(text_layer_get_layer(layers[i]), GRect(box.origin.x, y, w, size.h + 4));
+    layer_set_frame(text_layer_get_layer(layers[i]), GRect(PAD, y, w, size.h + 4));
     y += size.h + (i == 2 ? 4 : 8);
   }
   scroll_layer_set_content_size(s_d.scroll, GSize(full_frame().size.w, y + PAD));

@@ -7,6 +7,7 @@
 
 #include "comm.h"
 #include "home_window.h"
+#include "proto.h"
 #include "reqid.h"
 
 static void inbox_received(DictionaryIterator *iter, void *context) {
@@ -33,6 +34,12 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
 
 static void inbox_dropped(AppMessageResult reason, void *context) {
   APP_LOG(APP_LOG_LEVEL_WARNING, "inbox dropped: %d", (int)reason);
+  // The dropped message's REQ_ID is unknown; it was most likely the answer to
+  // the request being waited on, which would otherwise wait forever.
+  const CommReceiver *r = comm_current_receiver();
+  if (r && r->on_error) {
+    r->on_error(ERR_HTTP, "Couldn't load that: too big");
+  }
 }
 
 static void init(void) {
@@ -41,7 +48,10 @@ static void init(void) {
   comm_init();
   app_message_register_inbox_received(inbox_received);
   app_message_register_inbox_dropped(inbox_dropped);
-  app_message_open(2048, 512);
+  // 4096 holds the largest detail (title 255 + sub 160 + body 2400 + framing,
+  // about 2.9 KB); a smaller message than the inbox is fine, a larger one is dropped.
+  uint32_t inbox = app_message_inbox_size_maximum();
+  app_message_open(inbox < 4096 ? inbox : 4096, 512);
   home_window_push();
 }
 
