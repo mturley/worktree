@@ -92,9 +92,11 @@ static void refresh_view(void) {
   }
 }
 
+static const CommReceiver RECEIVER;
+
 static void request_home(void) {
   show_status(STATUS_LOADING);
-  comm_request_home();
+  comm_request_home(&RECEIVER);
 }
 
 // ---------- phone messages ----------
@@ -236,15 +238,11 @@ static void window_load(Window *window) {
 
   load_cache();
   refresh_view();
-  comm_set_receiver(&RECEIVER);
   request_home();
 }
 
-static void window_appear(Window *window) {
-  comm_set_receiver(&RECEIVER);
-}
-
 static void window_unload(Window *window) {
+  comm_cancel(&RECEIVER);
   status_layer_destroy(s_status);
   s_status = NULL;
   if (s_menu) {
@@ -261,7 +259,6 @@ void home_window_push(void) {
     }
     window_set_window_handlers(s_window, (WindowHandlers){
                                              .load = window_load,
-                                             .appear = window_appear,
                                              .unload = window_unload,
                                          });
   }

@@ -143,3 +143,11 @@ test('a request with no config rejects unreachable without sending', async () =>
   await assert.rejects(api.get('/x'), (e) => e.code === 'unreachable');
   assert.equal(requests.length, 0);
 });
+
+test('config reports the saved server, with the default port', () => {
+  assert.deepEqual(harness({ config: JSON.stringify({ host: 'mac.local', port: '9000' }) }).api.config(),
+    { host: 'mac.local', port: '9000' });
+  assert.deepEqual(harness({ config: JSON.stringify({ host: 'mac.local' }) }).api.config(),
+    { host: 'mac.local', port: '8476' });
+  assert.deepEqual(harness({}).api.config(), { host: '', port: '8476' });
+});

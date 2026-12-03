@@ -10,6 +10,11 @@ uint32_t reqid_next(void) {
   return s_current;
 }
 
+void reqid_cancel(void) {
+  // Burn an id that no request carries.
+  reqid_next();
+}
+
 bool reqid_is_current(uint32_t id) {
   return id != 0 && id == s_current;
 }

@@ -25,6 +25,8 @@ function fakeApi(opts) {
   return {
     calls,
     token: opts.token !== undefined ? opts.token : true,
+    saved: opts.saved || { host: 'mac.local', port: '8476' },
+    config() { return this.saved; },
     hasToken() { return this.token; },
     get(path, query) {
       calls.push(['get', path, query]);
@@ -39,6 +41,7 @@ function fakeApi(opts) {
       calls.push(['login', host, port, password, device]);
       if (opts.login && opts.login.reject) return Promise.reject(opts.login.reject);
       this.token = true;
+      this.saved = { host, port };
       return Promise.resolve({ label: 'x' });
     },
     forget() { this.token = false; },
@@ -127,14 +130,44 @@ test('a failed login is reported to the request the watch is waiting on', async 
   assert.deepEqual(sent, [{ REQ_ID: 3, ERR_CODE: 3, ERR_TEXT: 'wrong password' }]);
 });
 
-test('settings saved without a password keep the token and just re-answer', async () => {
+test('settings saved without a password keep the token and re-answer a failed request', async () => {
   const { api, sent, app } = setup({ get: HOME });
+  api.token = false;
   await app.handle({ REQ: 1, REQ_ID: 3 });
+  api.token = true;
   sent.length = 0;
   api.calls.length = 0;
   await app.saveSettings({ host: 'mac.local', port: '8476', password: '' }, 'Pebble');
   assert.deepEqual(api.calls, [['get', '/api/smartwatch/home', undefined]]);
   assert.equal(sent[0].REQ_ID, 3);
+});
+
+test('a request already answered is not answered again after a settings save', async () => {
+  const { api, sent, app } = setup({ get: HOME });
+  await app.handle({ REQ: 1, REQ_ID: 3 });
+  sent.length = 0;
+  api.calls.length = 0;
+  await app.saveSettings({ host: 'mac.local', port: '8476', password: '' }, 'Pebble');
+  assert.deepEqual(api.calls, []);
+  assert.deepEqual(sent, []);
+  // A login with a password does not answer it again either.
+  await app.saveSettings({ host: 'mac.local', port: '8476', password: 'pw' }, 'Pebble');
+  assert.deepEqual(api.calls.map((c) => c[0]), ['login']);
+  assert.deepEqual(sent, []);
+});
+
+test('a new host or port without a password is refused and keeps the old settings', async () => {
+  for (const changed of [{ host: 'other.local', port: '8476' }, { host: 'mac.local', port: '9000' }]) {
+    const { api, sent, app } = setup({ get: HOME });
+    await app.handle({ REQ: 1, REQ_ID: 6 });
+    sent.length = 0;
+    api.calls.length = 0;
+    await app.saveSettings(Object.assign({ password: '' }, changed), 'Pebble');
+    assert.deepEqual(api.calls, []);
+    assert.equal(api.token, true);
+    assert.deepEqual(api.saved, { host: 'mac.local', port: '8476' });
+    assert.deepEqual(sent, [{ REQ_ID: 6, ERR_CODE: 3, ERR_TEXT: 'Enter the password to switch servers' }]);
+  }
 });
 
 test('saving settings before the watch asked anything sends nothing', async () => {

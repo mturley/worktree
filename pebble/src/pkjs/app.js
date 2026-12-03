@@ -28,7 +28,9 @@ function createApp(deps) {
     // filterQuery.
     typeKeys: [],
     // The last request from the watch: the one it is waiting on.
-    last: null
+    last: null,
+    // How last was answered: null (not yet), 'ok' or 'error'.
+    lastOutcome: null
   };
 
   function home(payload, reqId) {
@@ -59,6 +61,7 @@ function createApp(deps) {
     var reqId = payload.REQ_ID;
     var h = handlers[payload.REQ];
     state.last = payload;
+    state.lastOutcome = null;
     var work;
     if (!h) {
       work = Promise.reject({ code: 'http', message: 'Unknown request ' + payload.REQ });
@@ -67,34 +70,54 @@ function createApp(deps) {
     } else {
       work = Promise.resolve().then(function() { return h.run(payload, reqId); });
     }
-    return work.then(sendAll, function(err) {
+    function outcome(o) {
+      if (state.last === payload) {
+        state.lastOutcome = o;
+      }
+    }
+    return work.then(function(dicts) {
+      outcome('ok');
+      return sendAll(dicts);
+    }, function(err) {
+      outcome('error');
       return sendAll([protocol.errorDict(reqId, err)]);
     });
   }
 
-  // Answers the request the watch is waiting on again, if it only reads.
+  // Answers the request the watch is waiting on again, if it only reads and
+  // was not already answered successfully (it may never have been answered).
   function replayLast() {
     var last = state.last;
-    if (!last || !handlers[last.REQ] || !handlers[last.REQ].replay) {
+    if (!last || state.lastOutcome === 'ok' || !handlers[last.REQ] || !handlers[last.REQ].replay) {
       return Promise.resolve();
     }
     return handle(last);
   }
 
-  // settings is parseSettings(...)'s result. A password means log in again;
-  // without one the saved token stays. Either way the watch's pending request
-  // is answered afresh, so its screen leaves "Open worktree's Settings…".
+  function answerLastWithError(err) {
+    if (!state.last) {
+      return Promise.resolve();
+    }
+    state.lastOutcome = 'error';
+    return sendAll([protocol.errorDict(state.last.REQ_ID, err)]);
+  }
+
+  // settings is parseSettings(...)'s result. A password means log in again
+  // (the new host and port are saved only by a successful login). Without
+  // one the token stays, which only makes sense for the same server: a new
+  // host or port is refused and the old settings kept. Then the request the
+  // watch is waiting on is answered afresh if it failed, so its screen leaves
+  // "Open worktree's Settings…".
   function saveSettings(settings, device) {
     if (!settings.password) {
+      var saved = api.config();
+      if (settings.host !== saved.host || String(settings.port) !== saved.port) {
+        return answerLastWithError({ code: 'http', message: 'Enter the password to switch servers' });
+      }
       return replayLast();
     }
     return api.login(settings.host, settings.port, settings.password, device)
-      .then(replayLast, function(err) {
-        if (!state.last) {
-          return undefined;
-        }
-        return sendAll([protocol.errorDict(state.last.REQ_ID, err)]);
-      });
+      .then(replayLast, answerLastWithError);
   }
 
   return {

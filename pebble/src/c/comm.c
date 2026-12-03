@@ -3,19 +3,33 @@
 #include "proto.h"
 #include "reqid.h"
 
-static const CommReceiver *s_receiver;
+// A request as data, so it can wait in the pending slot. A request kind adds
+// its parameters as integer key/value pairs (lists: LIST, FILTERS, ...).
+#define COMM_PARAMS_MAX 6
 
-void comm_set_receiver(const CommReceiver *r) {
-  s_receiver = r;
+typedef struct {
+  uint32_t key;
+  int32_t value;
+} CommParam;
+
+typedef struct {
+  const CommReceiver *from;
+  uint8_t req;
+  uint8_t n_params;
+  CommParam params[COMM_PARAMS_MAX];
+} CommRequest;
+
+static const CommReceiver *s_current;  // who the current REQ_ID belongs to
+static CommRequest s_pending;
+static bool s_has_pending;
+
+const CommReceiver *comm_current_receiver(void) {
+  return s_current;
 }
 
-const CommReceiver *comm_receiver(void) {
-  return s_receiver;
-}
-
-static void unreachable(void) {
-  if (s_receiver && s_receiver->on_error) {
-    s_receiver->on_error(ERR_UNREACHABLE, "");
+static void tell_unreachable(const CommReceiver *r) {
+  if (r && r->on_error) {
+    r->on_error(ERR_UNREACHABLE, "");
   }
 }
 
@@ -48,47 +62,91 @@ const char *comm_find_str(DictionaryIterator *iter, uint32_t key) {
   return t && t->type == TUPLE_CSTRING ? t->value->cstring : NULL;
 }
 
+typedef enum { SENT, BUSY, FAILED } SendResult;
+
+// Puts r in the outbox. Only once the outbox is ours does r take a REQ_ID
+// (and so make older answers stale).
+static SendResult try_send(const CommRequest *r) {
+  DictionaryIterator *iter;
+  AppMessageResult res = app_message_outbox_begin(&iter);
+  if (res == APP_MSG_BUSY) {
+    return BUSY;
+  }
+  if (res != APP_MSG_OK) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "outbox_begin: %d", (int)res);
+    return FAILED;
+  }
+  uint32_t id = reqid_next();
+  s_current = r->from;
+  dict_write_uint8(iter, MESSAGE_KEY_REQ, r->req);
+  dict_write_uint32(iter, MESSAGE_KEY_REQ_ID, id);
+  for (uint8_t i = 0; i < r->n_params; i++) {
+    dict_write_int32(iter, r->params[i].key, r->params[i].value);
+  }
+  res = app_message_outbox_send();
+  if (res != APP_MSG_OK) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "outbox_send: %d", (int)res);
+    return res == APP_MSG_BUSY ? BUSY : FAILED;
+  }
+  return SENT;
+}
+
+// Sends r now, or keeps it as the pending request while the outbox is busy.
+static bool comm_request(const CommRequest *r) {
+  switch (try_send(r)) {
+    case SENT:
+      s_has_pending = false;
+      return true;
+    case BUSY:
+      s_pending = *r;
+      s_has_pending = true;
+      return true;
+    default:
+      tell_unreachable(r->from);
+      return false;
+  }
+}
+
+static void send_pending(void) {
+  if (!s_has_pending) {
+    return;
+  }
+  CommRequest r = s_pending;
+  s_has_pending = false;
+  comm_request(&r);
+}
+
+static void outbox_sent(DictionaryIterator *iter, void *context) {
+  send_pending();
+}
+
 // A failed send matters only while it is still the request being waited on.
 static void outbox_failed(DictionaryIterator *iter, AppMessageResult reason, void *context) {
   int32_t id;
   APP_LOG(APP_LOG_LEVEL_WARNING, "send failed: %d", (int)reason);
-  if (comm_find_int(iter, MESSAGE_KEY_REQ_ID, &id) && reqid_is_current((uint32_t)id)) {
-    unreachable();
+  if (!s_has_pending && comm_find_int(iter, MESSAGE_KEY_REQ_ID, &id) &&
+      reqid_is_current((uint32_t)id)) {
+    tell_unreachable(s_current);
   }
+  send_pending();
 }
 
 void comm_init(void) {
+  app_message_register_outbox_sent(outbox_sent);
   app_message_register_outbox_failed(outbox_failed);
 }
 
-// Starts a request of kind req with a fresh REQ_ID. Parameters are written
-// by the caller into *iter before comm_send.
-static bool comm_begin(uint8_t req, DictionaryIterator **iter) {
-  uint32_t id = reqid_next();
-  AppMessageResult r = app_message_outbox_begin(iter);
-  if (r != APP_MSG_OK) {
-    APP_LOG(APP_LOG_LEVEL_WARNING, "outbox_begin: %d", (int)r);
-    return false;
+void comm_cancel(const CommReceiver *from) {
+  if (s_has_pending && s_pending.from == from) {
+    s_has_pending = false;
   }
-  dict_write_uint8(*iter, MESSAGE_KEY_REQ, req);
-  dict_write_uint32(*iter, MESSAGE_KEY_REQ_ID, id);
-  return true;
+  if (s_current == from) {
+    reqid_cancel();
+    s_current = NULL;
+  }
 }
 
-static bool comm_send(void) {
-  AppMessageResult r = app_message_outbox_send();
-  if (r != APP_MSG_OK) {
-    APP_LOG(APP_LOG_LEVEL_WARNING, "outbox_send: %d", (int)r);
-    return false;
-  }
-  return true;
-}
-
-bool comm_request_home(void) {
-  DictionaryIterator *iter;
-  if (!comm_begin(REQ_HOME, &iter) || !comm_send()) {
-    unreachable();
-    return false;
-  }
-  return true;
+bool comm_request_home(const CommReceiver *from) {
+  CommRequest r = {.from = from, .req = REQ_HOME};
+  return comm_request(&r);
 }

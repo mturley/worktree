@@ -1,7 +1,7 @@
 // worktree watch app: start-up and the AppMessage inbox. Every phone message
 // carries REQ_ID; one that is not the request being waited on is dropped
-// here, and the rest go to the receiver the window on screen registered
-// (comm_set_receiver), errors to its on_error.
+// here, and the rest go to the receiver whose request that is (comm.h),
+// errors to its on_error.
 
 #include <pebble.h>
 
@@ -14,7 +14,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   if (!comm_find_int(iter, MESSAGE_KEY_REQ_ID, &id) || !reqid_is_current((uint32_t)id)) {
     return;
   }
-  const CommReceiver *r = comm_receiver();
+  const CommReceiver *r = comm_current_receiver();
   if (!r) {
     return;
   }

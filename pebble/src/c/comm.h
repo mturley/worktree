@@ -1,28 +1,39 @@
-// Talking to the phone. Every request takes a fresh reqid_next(), so the
-// answers to anything asked before it are dropped (main.c's inbox handler).
-// Answers go to the current receiver: the window on screen sets itself as the
-// receiver when it appears.
+// Talking to the phone.
+//
+// A request names the receiver that asked (a window's CommReceiver). It gets
+// its REQ_ID only when it actually goes into the outbox; main.c's inbox then
+// delivers an answer only if it carries the current REQ_ID, and only to that
+// receiver. While the outbox is busy with an earlier message, the newest
+// request waits in a one-slot pending buffer (a newer one replaces it) and is
+// sent from the outbox sent/failed callbacks.
+//
+// A window cancels its request when it goes away for good (its unload; not
+// disappear, which also fires under an ActionMenu), so a late answer can't
+// reach the window underneath.
 #pragma once
 
 #include <pebble.h>
 
 typedef struct {
-  // A message for the current request that is not an error.
+  // A message for the receiver's current request that is not an error.
   void (*on_message)(DictionaryIterator *iter);
-  // An ERR_CODE answer, or ERR_UNREACHABLE when the request never left the
-  // watch. text is the phone's ERR_TEXT ("" when none); copy it to keep it.
+  // An ERR_CODE answer, or ERR_UNREACHABLE when the request could not be
+  // sent. text is the phone's ERR_TEXT ("" when none); copy it to keep it.
   void (*on_error)(int32_t code, const char *text);
 } CommReceiver;
 
 // Registers the outbox handlers. Call before app_message_open.
 void comm_init(void);
 
-void comm_set_receiver(const CommReceiver *r);
-const CommReceiver *comm_receiver(void);
-
 // Asks for the home counts and type filters. False when the request could
-// not be queued; the receiver has then been told ERR_UNREACHABLE.
-bool comm_request_home(void);
+// not be sent; from's on_error has then been told ERR_UNREACHABLE.
+bool comm_request_home(const CommReceiver *from);
+
+// Drops from's pending request and makes its in-flight one stale.
+void comm_cancel(const CommReceiver *from);
+
+// The receiver whose request carries the current REQ_ID, or NULL.
+const CommReceiver *comm_current_receiver(void);
 
 // Reads an integer tuple of any width; false when key is absent or not an
 // integer.

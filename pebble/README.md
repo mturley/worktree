@@ -7,7 +7,8 @@ the home network through the bearer-token `/api/smartwatch/*` API. Design:
 Home shows Activity, Tasks and Resources with their counts (cached on the watch, so it shows
 something at once, marked with its age), and the launcher's app glance shows "12 unread · 2
 tasks" as of the last run. The lists, details, marks, undo and mark all read build on this shell.
-It keeps the connectivity spike's UUID, so an installed spike is upgraded in place.
+It keeps the connectivity spike's UUID and a higher version (1.1.0; the spike was 1.0.1), so an
+installed spike is upgraded in place.
 
 Before changing anything here, read
 [`docs/reverse-engineering/pebble-platform.md`](../docs/reverse-engineering/pebble-platform.md):
@@ -19,7 +20,7 @@ what the Pebble app, PebbleKit JS and the SDK actually do. Add to it whatever yo
 package.json             app manifest: emery only, LocalNetwork permission, "configurable", messageKeys
 wscript                  waf build rules (SDK default)
 src/c/main.c             start-up; the AppMessage inbox drops stale REQ_IDs and routes the rest
-src/c/comm.c             requests to the phone (each with a fresh REQ_ID), the current receiver
+src/c/comm.c             requests to the phone: REQ_IDs, the window that asked, a busy-outbox slot
 src/c/home_window.c      Home: three MenuLayer rows, cached counts, the hold-Select action menu
 src/c/status_layer.c     the centered state line ("Loading…", errors), never a blank screen
 src/c/glance.c           the launcher's app glance

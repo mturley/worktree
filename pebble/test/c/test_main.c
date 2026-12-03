@@ -112,6 +112,12 @@ static void test_reqid(void) {
   CHECK(reqid_is_current(b));
   CHECK(!reqid_is_current(a));
   CHECK(!reqid_is_current(0));
+
+  // A window that goes away cancels its request: its late answer matches nothing.
+  uint32_t c = reqid_next();
+  reqid_cancel();
+  CHECK(!reqid_is_current(c));
+  CHECK(reqid_next() != c);
 }
 
 static HomeCounts sample_counts(void) {

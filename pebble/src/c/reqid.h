@@ -8,5 +8,9 @@
 // A fresh id, never 0. Every older id becomes stale.
 uint32_t reqid_next(void);
 
-// True only for the id reqid_next returned last.
+// Makes every id handed out so far stale, for a request nobody waits on any
+// more (its window went away).
+void reqid_cancel(void);
+
+// True only for the id reqid_next returned last, unless cancelled since.
 bool reqid_is_current(uint32_t id);

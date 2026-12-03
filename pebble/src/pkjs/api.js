@@ -135,6 +135,12 @@ function createApi(deps) {
     post: function(path, body) {
       return authed('POST', path, { body: body === undefined ? {} : body });
     },
+    // The server the token belongs to: {host, port}, port defaulting to 8476;
+    // host is "" before the first login.
+    config: function() {
+      var cfg = readConfig();
+      return { host: cfg.host || '', port: String(cfg.port || '8476') };
+    },
     hasToken: function() {
       return !!storage.getItem('token');
     },
