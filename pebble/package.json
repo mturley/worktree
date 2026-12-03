@@ -6,6 +6,9 @@
     "pebble-app"
   ],
   "private": true,
+  "scripts": {
+    "test:js": "node --test \"test/js/*.test.js\""
+  },
   "dependencies": {},
   "pebble": {
     "displayName": "worktree spike",

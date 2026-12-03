@@ -29,6 +29,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The phone-side (PKJS) modules are plain CommonJS tested with Node.
+      # A quoted glob: Node 22's --test does not accept a directory.
+      - name: Test the PKJS modules
+        run: node --test "pebble/test/js/*.test.js"
+
       - uses: astral-sh/setup-uv@v6
 
       - name: Install pebble-tool
