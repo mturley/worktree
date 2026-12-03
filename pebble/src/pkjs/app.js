@@ -38,19 +38,27 @@ function createApp(deps) {
     // Per LIST kind, the rows sent to the watch (index -> row) and the next
     // page's cursor. Page 0 replaces the entry. A resource activity entry
     // also keeps the resource it lists ({type, id}).
-    lists: {}
+    lists: {},
+    // Per LIST kind, the newest list request's number: an older one's
+    // answer is dropped (it would put rows under indexes the watch no longer
+    // has).
+    listSeq: {}
   };
+
+  function typeKeysOf(res) {
+    var keys = [];
+    (res.type_filters || []).forEach(function(group) {
+      (group.items || []).forEach(function(item) {
+        keys.push(item.key);
+      });
+    });
+    return keys;
+  }
 
   function home(payload, reqId) {
     return api.get('/api/smartwatch/home').then(function(res) {
       res = res || {};
-      var keys = [];
-      (res.type_filters || []).forEach(function(group) {
-        (group.items || []).forEach(function(item) {
-          keys.push(item.key);
-        });
-      });
-      state.typeKeys = keys;
+      state.typeKeys = typeKeysOf(res);
       return protocol.homeDicts(reqId, res);
     });
   }
@@ -74,6 +82,18 @@ function createApp(deps) {
     return { type: id.slice(0, colon), id: id.slice(colon + 1) };
   }
 
+  // The type filter keys a TYPES mask refers to. Before any home (PKJS
+  // restarted under an open list) they are fetched first, without telling the
+  // watch, so a type filter is never silently dropped.
+  function ensureTypeKeys(types) {
+    if (!types || state.typeKeys.length) {
+      return Promise.resolve();
+    }
+    return api.get('/api/smartwatch/home').then(function(res) {
+      state.typeKeys = typeKeysOf(res || {});
+    });
+  }
+
   function list(payload, reqId) {
     var kind = payload.LIST;
     var path = LIST_PATHS[kind];
@@ -81,8 +101,10 @@ function createApp(deps) {
       return Promise.reject({ code: 'http', message: 'Unknown list ' + kind });
     }
     var page = payload.PAGE || 0;
-    var entry = state.lists[kind];
-    if (page === 0 || !entry) {
+    var seq = (state.listSeq[kind] || 0) + 1;
+    state.listSeq[kind] = seq;
+    var entry;
+    if (page === 0) {
       entry = { rows: [], next: '', resource: null };
       if (kind === C.LIST_RESOURCE_ACTIVITY) {
         entry.resource = resourceAt(payload.INDEX || 0);
@@ -90,21 +112,37 @@ function createApp(deps) {
           return Promise.reject({ code: 'http', message: 'That resource is gone: go back and reopen it' });
         }
       }
-    }
-    var query;
-    if (kind === C.LIST_ACTIVITY || kind === C.LIST_RESOURCE_ACTIVITY) {
-      query = protocol.filterQuery({ bits: payload.FILTERS || 0, types: payload.TYPES || 0 },
-                                   state.typeKeys);
-      query.limit = String(PAGE_SIZE);
-      if (page > 0 && entry.next) {
-        query.before = entry.next;
-      }
-      if (entry.resource) {
-        query.type = entry.resource.type;
-        query.id = entry.resource.id;
+    } else {
+      entry = state.lists[kind];
+      if (!entry) {
+        // PKJS restarted mid-list: its rows (and so the watch's indexes) are
+        // gone. The watch reloads from page 0 on this error.
+        return Promise.reject({ code: 'http', message: 'The list changed: reloading' });
       }
     }
-    return api.get(path, query).then(function(res) {
+    var filtered = kind === C.LIST_ACTIVITY || kind === C.LIST_RESOURCE_ACTIVITY;
+    var types = filtered ? payload.TYPES || 0 : 0;
+    function stale() {
+      return state.listSeq[kind] !== seq || (page > 0 && state.lists[kind] !== entry);
+    }
+    return ensureTypeKeys(types).then(function() {
+      var query;
+      if (filtered) {
+        query = protocol.filterQuery({ bits: payload.FILTERS || 0, types: types }, state.typeKeys);
+        query.limit = String(PAGE_SIZE);
+        if (page > 0 && entry.next) {
+          query.before = entry.next;
+        }
+        if (entry.resource) {
+          query.type = entry.resource.type;
+          query.id = entry.resource.id;
+        }
+      }
+      return api.get(path, query);
+    }).then(function(res) {
+      if (stale()) {
+        return [];
+      }
       res = res || {};
       // Page 0 takes over only now, so a failed reload keeps the rows the
       // watch may still show.
@@ -122,6 +160,11 @@ function createApp(deps) {
       var more = entry.next !== '' && entry.rows.length < LIST_MAX;
       dicts.push(protocol.endDict(reqId, entry.rows.length, more));
       return dicts;
+    }, function(err) {
+      if (stale()) {
+        return [];
+      }
+      throw err;
     });
   }
 

@@ -103,7 +103,10 @@ phone-to-watch message carries `REQ_ID`; the watch drops any that is not the one
   activity adds `type` and `id` from the remembered Resources row at `INDEX`), Tasks `/tasks` and
   Resources `/resources` (unfiltered and unpaged). Row indexes continue across pages, `END_COUNT`
   is the rows the list has so far and `END_MORE` whether there are more; page 0 replaces the
-  rows PKJS remembers. PKJS sends at most the 100 rows the watch keeps.
+  rows PKJS remembers. PKJS sends at most the 100 rows the watch keeps, drops the answer of any
+  list request that a newer one for the same list overtook, refuses a later page of a list it
+  doesn't remember (the watch then reloads page 0), and fetches the home first when a `TYPES`
+  mask arrives before it knows the type keys.
 
 ## Tests
 

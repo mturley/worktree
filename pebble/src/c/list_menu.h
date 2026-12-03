@@ -1,6 +1,6 @@
 // A list's hold-Select ActionMenu: Unread only, Humans only, Type ▸ (home's
 // type filter items grouped by source, plus Clear filter), Jump to top and
-// Refresh. A filter choice is saved (filters_store) before on_filters runs.
+// Refresh (the filter items only on filtered lists). A filter choice is saved (filters_store) before on_filters runs.
 #pragma once
 
 #include <pebble.h>
@@ -12,4 +12,6 @@ typedef struct {
 } ListMenuCallbacks;
 
 // cb must outlive the menu (a static). context is passed back to each.
-void list_menu_open(const ListMenuCallbacks *cb, void *context);
+// with_filters false leaves out Unread only, Humans only and Type ▸ (for
+// lists whose routes take no filters: Tasks, Resources).
+void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filters);

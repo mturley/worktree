@@ -298,3 +298,72 @@ test('REQ_LIST sends at most the 100 rows the watch keeps', async () => {
   assert.equal(sent.filter((d) => d.ROW_INDEX !== undefined).length, 100);
   assert.deepEqual(sent[sent.length - 1], { REQ_ID: 1, END_COUNT: 100, END_MORE: 0 });
 });
+
+test('an older list answer arriving after a newer one is dropped: no dicts, rows unchanged', async () => {
+  const api = fakeApi();
+  const pending = [];
+  api.get = function(path, query) {
+    api.calls.push(['get', path, query]);
+    return new Promise((resolve) => pending.push(resolve));
+  };
+  const sent = [];
+  const app = createApp({ api, send: (d) => { sent.push(d); return Promise.resolve(); }, now: () => 0 });
+  // Page 0 so a page 1 has something to continue.
+  const p0 = app.handle({ REQ: 2, REQ_ID: 1, LIST: 1, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  await new Promise((r) => setImmediate(r));
+  pending.shift()({ rows: rows(2), next: 'c1' });
+  await p0;
+  sent.length = 0;
+  const p1 = app.handle({ REQ: 2, REQ_ID: 2, LIST: 1, FILTERS: 0, TYPES: 0, PAGE: 1 });
+  const p2 = app.handle({ REQ: 2, REQ_ID: 3, LIST: 1, FILTERS: 1, TYPES: 0, PAGE: 0 });
+  await new Promise((r) => setImmediate(r));
+  const [answerPage1, answerReload] = pending.splice(0);
+  answerReload({ rows: rows(1, 50), next: '' });
+  await p2;
+  answerPage1({ rows: rows(2, 2), next: 'c2' });
+  await p1;
+  assert.deepEqual(app.listRows(1).map((r) => r.id), ['e50']);
+  assert.ok(sent.every((d) => d.REQ_ID === 3), 'nothing sent for the stale page 1');
+});
+
+test('two overlapping page-0 reloads keep only the newest', async () => {
+  const api = fakeApi();
+  const pending = [];
+  api.get = function(path, query) {
+    api.calls.push(['get', path, query]);
+    return new Promise((resolve) => pending.push(resolve));
+  };
+  const sent = [];
+  const app = createApp({ api, send: (d) => { sent.push(d); return Promise.resolve(); }, now: () => 0 });
+  const a = app.handle({ REQ: 2, REQ_ID: 1, LIST: 1, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  const b = app.handle({ REQ: 2, REQ_ID: 2, LIST: 1, FILTERS: 1, TYPES: 0, PAGE: 0 });
+  await new Promise((r) => setImmediate(r));
+  const [first, second] = pending.splice(0);
+  second({ rows: rows(1, 7), next: '' });
+  await b;
+  first({ rows: rows(3), next: 'x' });
+  await a;
+  assert.deepEqual(app.listRows(1).map((r) => r.id), ['e7']);
+  assert.ok(sent.every((d) => d.REQ_ID === 2));
+});
+
+test('a later page with no remembered list (PKJS restarted) answers an error', async () => {
+  const { api, sent, app } = listSetup({});
+  await app.handle({ REQ: 2, REQ_ID: 5, LIST: 1, FILTERS: 0, TYPES: 0, PAGE: 2 });
+  assert.deepEqual(api.calls, []);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].REQ_ID, 5);
+  assert.equal(sent[0].ERR_CODE, 3);
+});
+
+test('a type filter before any home fetches the home first for the type keys, sending only the list', async () => {
+  const { api, sent, app } = listSetup({
+    '/api/smartwatch/home': [HOME],
+    '/api/smartwatch/activity': [{ rows: rows(1), next: '' }],
+  });
+  await app.handle({ REQ: 2, REQ_ID: 8, LIST: 1, FILTERS: 0, TYPES: 2, PAGE: 0 });
+  assert.deepEqual(api.calls.map((c) => c[1]), ['/api/smartwatch/home', '/api/smartwatch/activity']);
+  assert.deepEqual(api.calls[1][2], { types: 'pr.ci', limit: '20' });
+  assert.ok(sent.every((d) => d.HOME_ACT_UNREAD === undefined && d.TF_INDEX === undefined));
+  assert.deepEqual(sent[sent.length - 1], { REQ_ID: 8, END_COUNT: 1, END_MORE: 0 });
+});

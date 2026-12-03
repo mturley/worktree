@@ -105,21 +105,23 @@ static ActionMenuLevel *type_level(Filters f) {
   return level;
 }
 
-void list_menu_open(const ListMenuCallbacks *cb, void *context) {
+void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filters) {
   ActionMenuLevel *root = action_menu_level_create(ROOT_ITEMS);
   if (!root) {
     return;
   }
   s_cb = cb;
   s_context = context;
-  Filters f = filters_store_get();
-  set_label(s_unread_label, "Unread only", f.bits & FB_UNREAD_ONLY);
-  set_label(s_humans_label, "Humans only", f.bits & FB_HUMANS_ONLY);
-  add(root, s_unread_label, ITEM_UNREAD);
-  add(root, s_humans_label, ITEM_HUMANS);
-  ActionMenuLevel *types = type_level(f);
-  if (types) {
-    action_menu_level_add_child(root, types, "Type" MORE);
+  if (with_filters) {
+    Filters f = filters_store_get();
+    set_label(s_unread_label, "Unread only", f.bits & FB_UNREAD_ONLY);
+    set_label(s_humans_label, "Humans only", f.bits & FB_HUMANS_ONLY);
+    add(root, s_unread_label, ITEM_UNREAD);
+    add(root, s_humans_label, ITEM_HUMANS);
+    ActionMenuLevel *types = type_level(f);
+    if (types) {
+      action_menu_level_add_child(root, types, "Type" MORE);
+    }
   }
   add(root, "Jump to top", ITEM_TOP);
   add(root, "Refresh", ITEM_REFRESH);

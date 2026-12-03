@@ -40,6 +40,7 @@ typedef struct {
   bool appeared;           // appear has run once (load's own request)
   int32_t keep_row;        // the row to select again once reloaded; -1 none
   char note[NOTE_MAX];     // a failed next page: the last row says why
+  bool restarted;          // reloaded for a later page's ERR_HTTP, no later page since
 } ListWin;
 
 static ListWin s_lists[LIST_RESOURCE_ACTIVITY + 1];  // by LIST_*
@@ -162,6 +163,9 @@ static void on_end(ListWin *w, DictionaryIterator *iter) {
   comm_find_int(iter, MESSAGE_KEY_END_MORE, &more);
   w->loading = false;
   w->more = more && !rowstore_full();
+  if (w->next_page > 0) {
+    w->restarted = false;
+  }
   w->next_page++;
   w->keep_row = -1;
   if (rowstore_count() == 0) {
@@ -190,10 +194,19 @@ static void handle_message(ListWin *w, DictionaryIterator *iter) {
 static void handle_error(ListWin *w, int32_t code, const char *text) {
   w->loading = false;
   w->keep_row = -1;
+  if (code == ERR_HTTP && w->next_page > 0 && s_rows_owner == w && !w->restarted) {
+    // A later page the phone can't continue (PKJS restarted and forgot the
+    // rows): start the list again, once; a second refusal shows on the last
+    // row instead, so a page the server keeps refusing can't loop.
+    w->restarted = true;
+    load_first_page(w);
+    return;
+  }
   if (rowstore_count() == 0 || s_rows_owner != w) {
     show_status(w, status_error_text(code, text));
   } else {
-    // A later page failed: say so on the last row; selecting it retries.
+    // A later page couldn't reach the server: say so on the last row;
+    // selecting it retries.
     snprintf(w->note, sizeof(w->note), "%s", status_error_text(code, text));
   }
   reload_menu(w);
@@ -350,7 +363,8 @@ static void select_click(ClickRecognizerRef rec, void *context) {
 }
 
 static void select_long_click(ClickRecognizerRef rec, void *context) {
-  list_menu_open(&MENU_CALLBACKS, context);
+  ListWin *w = context;
+  list_menu_open(&MENU_CALLBACKS, w, filtered(w));
 }
 
 static void click_config(void *context) {
@@ -394,6 +408,7 @@ static void window_load(Window *window) {
     layer_add_child(root, status_layer_get_layer(w->status));
   }
   w->appeared = false;
+  w->restarted = false;
   w->keep_row = -1;
   load_first_page(w);
 }
