@@ -6,8 +6,9 @@ the home network through the bearer-token `/api/smartwatch/*` API. Design:
 
 Home shows Activity, Tasks and Resources with their counts (cached on the watch, so it shows
 something at once, marked with its age), and the launcher's app glance shows "12 unread · 2
-tasks" as of the last run. The lists, details, marks, undo and mark all read build on this shell.
-It keeps the connectivity spike's UUID and a higher version (1.1.0; the spike was 1.0.1), so an
+tasks" as of the last run. Each opens a list (paged, filtered for Activity); a row opens its
+event, task or resource's activity; you can mark events read, undo, mark everything read after a
+confirmation, open the item in the Mac's browser and switch cmux to its workspace. It keeps the connectivity spike's UUID and a higher version (1.1.0; the spike was 1.0.1), so an
 installed spike is upgraded in place.
 
 Before changing anything here, read
@@ -21,9 +22,9 @@ package.json             app manifest: emery only, LocalNetwork permission, "con
 wscript                  waf build rules (SDK default)
 src/c/main.c             start-up; the AppMessage inbox drops stale REQ_IDs and routes the rest
 src/c/comm.c             requests to the phone: REQ_IDs, the window that asked, a busy-outbox slot
-src/c/home_window.c      Home: three MenuLayer rows, cached counts, the hold-Select action menu
+src/c/home_window.c      Home: three MenuLayer rows, cached counts, the hold-Select action menu (Log out)
 src/c/list_window.c      Activity, Tasks, Resources, resource activity: one window type, paged rows
-src/c/list_menu.c        a list's hold-Select action menu: filters, Type ▸, Jump to top, Refresh, Mark all read…
+src/c/list_menu.c        a list's hold-Select action menu: filters, Type ▸, Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux
 src/c/markall_window.c   mark all read's confirmation (its preview): its own rows, ✓ on an action bar
 src/c/row_draw.c         one list row's drawing, shared by the lists and the confirmation
 resources/images/        the action bar's check icon (a bitmap: the fonts may lack a ✓ glyph)
@@ -69,6 +70,50 @@ Then, in the Pebble app: open the app → **Settings**, enter the `.local` name,
 `ui.password`, and save. The password is swapped for a session token at once and then forgotten;
 the session shows up in the web UI's Settings → Devices as "Smartwatch — …", where it can be
 revoked.
+
+## Buttons
+
+| Where | Up / Down | Select | Hold Select | Double-click Up | Double-click Down | Back |
+| --- | --- | --- | --- | --- | --- | --- |
+| Home | move | open the list | action menu: Undo, Refresh, Mark everything read…, Log out | undo (asks first) | mark everything read (asks first) | exit |
+| A list | move (hold to repeat); swipe scrolls | open the row | action menu: Undo, filters (Activity), Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux | undo (asks first) | mark all read in this list as filtered (asks first) | back |
+| Resources | move | the resource's activity | as a list; the items act on the highlighted resource | undo | mark that resource's activity read (asks first); a Slack resource: double vibe | back |
+| An event or task | scroll | event: toggle read / unread; task: nothing | action menu: Undo, Mark resource / its activity read…, Open on desktop, Switch cmux | undo | mark its resource's (task's) activity read (asks first) | back |
+| The confirmation | scroll | the check: mark | | | | cancel |
+
+A toast shows for 2 s; one that offers an undo shows for 10 s with a bar that empties. Opening or
+switching never offers an undo and never replaces one that is pending. Double clicks always ask
+first; action-menu choices act at once (Mark all read's confirmation is its preview). Slack
+rows are never marked from the watch. Switch cmux is offered only when the server said cmux is
+available (Home's `cmux`) and the item has a workspace (`RF_CMUX`).
+
+## On-wrist checklist
+
+Nothing here runs without the watch, the phone and a running `worktree ui`, so it is done by
+hand after each release. One line each, with what should happen.
+
+1. First launch, nothing configured: "Open worktree's Settings…" fills the screen.
+2. Settings with the `.local` name, port and password, then save: Home fills with counts.
+3. First install over the connectivity spike (1.0.1 to 1.1.0): upgrades in place, and asks for Settings.
+4. Activity shows unread rows only (Unread only is on at first launch).
+5. Hold Select, Humans only: CI and bot rows go away. Type ▸ CI: only CI rows.
+6. The ✓ and ▸ glyphs show in the action menu's labels (the toast's arrows are drawn, not glyphs).
+7. Event detail: Select marks read and a toast offers the undo with its bar.
+8. A long event body (1.6 KB or more, such as a long PR description) opens and scrolls to its end.
+9. Double-click Up: "Undo: …?" asks, the check undoes, and the list reloads.
+10. A plain toast (such as "Opened on desktop") shows for 2 s and the undo offer comes back.
+11. The toast follows window pushes and pops (open a detail, go back, undo from the list).
+12. Double-click Down on Activity: the confirmation shows the right count and rows, its check icon and action bar look right, and the check marks them.
+13. Mark all read chosen from an action menu opens the confirmation after the menu closes.
+14. Tasks and Resources open; a task opens its detail.
+15. A resource opens its activity, and going back keeps the highlighted resource.
+16. A Slack resource offers no "Mark its activity read…", and double-click Down on it gives a double vibe (also in its own activity list).
+17. Open on desktop (event, task, resource row, and "Open resource on desktop" in a resource's activity): the Mac's browser opens the page, toast "Opened on desktop".
+18. Switch cmux, if the server runs in cmux: cmux comes to the workspace and the toast says "Switched to …"; without cmux the item is absent.
+19. Back from a loading list never shows its rows on another screen.
+20. Airplane mode: Home shows the cached counts marked "as of …"; lists say "Can't reach worktree. Same Wi-Fi?".
+21. Revoke the watch in the web UI's Settings → Devices: the next request shows "Logged out…".
+22. Home → hold Select → Log out: "Open worktree's Settings…" and no counts; saving Settings with the password fills Home again.
 
 ## Debugging
 

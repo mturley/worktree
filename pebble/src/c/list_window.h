@@ -11,5 +11,7 @@
 
 // Opens a list. For LIST_RESOURCE_ACTIVITY, resource_index is the Resources
 // row it lists and title that row's title (the header); both are ignored for
-// the other lists.
-void list_window_push(uint8_t kind, uint16_t resource_index, const char *title);
+// the other lists. resource_flags are that row's flags (its kind letter and
+// RF_CMUX, for the actions on the resource itself).
+void list_window_push(uint8_t kind, uint16_t resource_index, const char *title,
+                      uint32_t resource_flags);

@@ -123,6 +123,23 @@ phone" demo, Dec 2026: none of the routes opened anything on their own.
 - Opening something on the phone unprompted would need an Android companion app. The watch app
   defers "Open on phone" to v3+ for this reason.
 
+## Action menus (from the headers and the build; the glyphs not yet seen on the watch)
+
+- `action_menu_open` shows a menu whose `did_close` fires after it is gone; a hierarchy of
+  `ActionMenuLevel`s is the app's to destroy (`action_menu_hierarchy_destroy`), from `did_close`.
+  Labels and a level's item count are **not copied or grown**: the menu keeps the label pointers
+  (so a formatted label needs storage that lives as long as the menu), and a level made for n
+  items is only n items wide. Every item an app may add in one menu must be counted in
+  `action_menu_level_create` (worktree: 9 on a list, 4 on a detail or Home).
+- An item's action runs **before** the menu closes. An action that opens a window must wait for
+  `did_close` (set a flag in the action, act in `did_close`), or the new window is pushed under
+  the closing menu. Actions that only send a request (undo, open on desktop, log out) can run at
+  once.
+- The menu's labels are drawn with the system font, so `✓` (U+2713) and `▸` (U+25B8) in a label
+  depend on the font having them. The app writes them in labels (`Unread only ✓`, `Type ▸`);
+  the toast's arrows and the confirmation's check are drawn shapes or a bitmap instead. Check
+  both on the watch (the README's on-wrist checklist does).
+
 ## AppMessage
 
 - Keys must be declared in `package.json` `messageKeys` (or be numeric strings); undeclared keys
@@ -136,6 +153,15 @@ phone" demo, Dec 2026: none of the routes opened anything on their own.
   screen waiting for it hangs unless the dropped handler tells it. worktree opens the inbox at
   min(4096, `app_message_inbox_size_maximum()`) because its largest detail message (255 + 160 +
   2400 bytes of text plus ~7 bytes per tuple) is about 2.9 KB; the old 2048 would drop it.
+- A phone-to-watch **answer may be any shape the receiver understands**: worktree answers a
+  request that acts (open on desktop, switch cmux, mark) with a toast message and one that fails
+  with `ERR_CODE`, both carrying the `REQ_ID`. The inbox hands them to the receiver of the
+  current request only, so an action sent from a list displaces that list's own paging request
+  (the page's answer is then dropped): the app sends an action only when its list is idle.
+- PKJS can **re-answer a request** after the settings page closes (the message just carries the
+  old `REQ_ID` again), which is how a login made after "Logged out" fills the screen that
+  was waiting. A log out sets that replay up on purpose: it forgets the token, answers
+  `ERR_NOT_CONFIGURED`, and the next login re-answers Home under the logout's `REQ_ID`.
 
 ## Clock and time zones
 
@@ -157,3 +183,6 @@ slices with `app_glance_add_slice`. A slice's `subtitle_template_string` is copi
 most 150 bytes, and is a template (braces are special). `APP_GLANCE_SLICE_NO_EXPIRATION` keeps
 it until the next reload. The SDK example reloads from the main window's unload handler; the app
 reloads after each fresh home, which the headers allow at any time.
+An app clears its glance by reloading with a callback that adds no slice (`glance_clear`, used
+by Log out so the launcher stops showing a signed-out login's counts); also not yet checked on the
+watch.

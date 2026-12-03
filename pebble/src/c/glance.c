@@ -18,6 +18,12 @@ static void reload(AppGlanceReloadSession *session, size_t limit, void *context)
   }
 }
 
+static void reload_none(AppGlanceReloadSession *session, size_t limit, void *context) {}
+
+void glance_clear(void) {
+  app_glance_reload(reload_none, NULL);
+}
+
 void glance_update(const HomeCounts *c) {
   home_cache_glance_text(c, s_text, sizeof(s_text));
   app_glance_reload(reload, NULL);

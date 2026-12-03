@@ -239,11 +239,60 @@ function createApp(deps) {
     });
   }
 
+  // The {kind, id} the server's open-desktop and cmux-switch routes take for
+  // what a REQ_ACTION names: a remembered row (LIST + INDEX), or with INDEX < 0
+  // a resource activity list's own resource. Null when it is not remembered.
+  function itemFor(payload) {
+    var kind = payload.LIST;
+    var index = typeof payload.INDEX === 'number' ? payload.INDEX : -1;
+    if (index < 0) {
+      var entry = state.lists[kind];
+      var r = kind === C.LIST_RESOURCE_ACTIVITY && entry && entry.resource;
+      return r ? { kind: 'resource', id: r.type + ':' + r.id } : null;
+    }
+    var row = rowFor(payload);
+    if (!row) {
+      return null;
+    }
+    if (kind === C.LIST_RESOURCES) {
+      return { kind: 'resource', id: row.id };
+    }
+    if (kind === C.LIST_TASKS) {
+      return { kind: 'task', id: String(row.id) };
+    }
+    return row.task_id ? { kind: 'task', id: String(row.task_id) } : { kind: 'event', id: row.id };
+  }
+
+  // Open on desktop / Switch cmux. Neither is undoable, so the toast offers no
+  // undo and the pending one stays. A refusal by the server (cmux off, no
+  // workspace, an item that is gone) is the toast's text.
+  function takeToDesktop(payload, reqId) {
+    var item = itemFor(payload);
+    if (!item) {
+      return Promise.reject(gone());
+    }
+    var open = payload.ACTION === C.ACT_OPEN_DESKTOP;
+    return api.post(open ? '/api/smartwatch/open-desktop' : '/api/smartwatch/cmux-switch', item)
+      .then(function(res) {
+        var text = open ? 'Opened on desktop'
+          : 'Switched to ' + (res && res.workspace ? res.workspace : 'workspace');
+        return [protocol.toastDict(reqId, text, false)];
+      }, function(err) {
+        if (err && err.code === 'http') {
+          return [protocol.toastDict(reqId, err.message, false)];
+        }
+        throw err;
+      });
+  }
+
   // Marks the event row read or unread. The remembered row's unread follows
   // the server's answer, and the watch gets the row's new flags to update its
   // own copy of the list row and the detail's. A refusal by the server (not an
   // unreachable or logged-out one) is a toast, not an error screen.
   function action(payload, reqId) {
+    if (payload.ACTION === C.ACT_OPEN_DESKTOP || payload.ACTION === C.ACT_CMUX) {
+      return takeToDesktop(payload, reqId);
+    }
     var row = rowFor(payload);
     var read = payload.ACTION === C.ACT_READ;
     if (!row || (!read && payload.ACTION !== C.ACT_UNREAD)) {
@@ -437,6 +486,24 @@ function createApp(deps) {
   // A preview only reads (its token is one more pinned set, unused).
   handlers[C.REQ_PREVIEW] = { run: markPreview, replay: true };
   handlers[C.REQ_CONFIRM] = { run: markConfirm, replay: false };
+  // anon: runs without a token too (forgetting one that is gone is a no-op).
+  handlers[C.REQ_LOGOUT] = { run: logout, replay: false, anon: true };
+
+  // Forgets the token and everything remembered under it. The watch is then
+  // told it is not configured, like a first launch. What the next settings
+  // save re-answers is Home, under this request's id: Home is the screen that
+  // asked, and it is the one thing a fresh login should fill.
+  function logout(payload, reqId) {
+    api.forget();
+    state.typeKeys = [];
+    state.lists = {};
+    state.listSeq = {};
+    state.undo = null;
+    state.preview = null;
+    state.previewSeq++;
+    state.last = { REQ: C.REQ_HOME, REQ_ID: reqId };
+    return Promise.reject(notConfigured());
+  }
 
   function sendAll(dicts) {
     return dicts.reduce(function(chain, dict) {
@@ -453,7 +520,7 @@ function createApp(deps) {
     var work;
     if (!h) {
       work = Promise.reject({ code: 'http', message: 'Unknown request ' + payload.REQ });
-    } else if (!api.hasToken()) {
+    } else if (!h.anon && !api.hasToken()) {
       work = Promise.reject(notConfigured());
     } else {
       work = Promise.resolve().then(function() { return h.run(payload, reqId); });

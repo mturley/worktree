@@ -185,7 +185,7 @@ bool comm_request_detail(const CommReceiver *from, uint8_t list_kind, uint16_t i
   return comm_request(&r);
 }
 
-bool comm_request_action(const CommReceiver *from, uint8_t list_kind, uint16_t index,
+bool comm_request_action(const CommReceiver *from, uint8_t list_kind, int32_t index,
                          uint8_t action) {
   CommRequest r = {
       .from = from,
@@ -195,6 +195,11 @@ bool comm_request_action(const CommReceiver *from, uint8_t list_kind, uint16_t i
                  {MESSAGE_KEY_INDEX, index},
                  {MESSAGE_KEY_ACTION, action}},
   };
+  return comm_request(&r);
+}
+
+bool comm_request_logout(const CommReceiver *from) {
+  CommRequest r = {.from = from, .req = REQ_LOGOUT};
   return comm_request(&r);
 }
 

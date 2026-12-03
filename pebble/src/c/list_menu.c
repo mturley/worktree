@@ -7,7 +7,7 @@
 #define CHECK " \xE2\x9C\x93"  // " ✓"
 #define MORE " \xE2\x96\xB8"   // " ▸"
 #define LABEL_MAX 48
-#define ROOT_ITEMS 7
+#define ROOT_ITEMS 9
 
 // The ActionMenu keeps label pointers, not copies, so the labels of the one
 // open menu live here until it closes.
@@ -33,6 +33,8 @@ enum {
   ITEM_TOP,
   ITEM_REFRESH,
   ITEM_MARK_ALL,
+  ITEM_OPEN,
+  ITEM_CMUX,
   ITEM_TYPE_BASE = 0x100,  // + the type filter item's index
 };
 
@@ -55,6 +57,12 @@ static void act(ActionMenu *menu, const ActionMenuItem *item, void *context) {
       return;
     case ITEM_MARK_ALL:
       s_mark_all = true;
+      return;
+    case ITEM_OPEN:
+      s_cb->on_open_desktop(s_context);
+      return;
+    case ITEM_CMUX:
+      s_cb->on_cmux(s_context);
       return;
     case ITEM_UNREAD:
       f.bits ^= FB_UNREAD_ONLY;
@@ -123,7 +131,7 @@ static ActionMenuLevel *type_level(Filters f) {
 }
 
 void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filters,
-                    const char *mark_label) {
+                    const char *mark_label, const char *open_label, const char *cmux_label) {
   ActionMenuLevel *root = action_menu_level_create(ROOT_ITEMS);
   if (!root) {
     return;
@@ -150,6 +158,12 @@ void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filter
   add(root, "Refresh", ITEM_REFRESH);
   if (mark_label) {
     add(root, mark_label, ITEM_MARK_ALL);
+  }
+  if (open_label) {
+    add(root, open_label, ITEM_OPEN);
+  }
+  if (cmux_label) {
+    add(root, cmux_label, ITEM_CMUX);
   }
   ActionMenuConfig config = {
       .root_level = root,

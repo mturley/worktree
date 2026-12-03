@@ -816,3 +816,158 @@ test('an older preview answering after a newer one sends nothing and keeps the n
   await s.app.handle({ REQ: 6, REQ_ID: 3 });
   assert.deepEqual(posted(s, MARK_ALL), [{ token: 'new' }]);
 });
+
+// ---------- ACT_OPEN_DESKTOP, ACT_CMUX and REQ_LOGOUT ----------
+
+const OPEN = '/api/smartwatch/open-desktop';
+const CMUX = '/api/smartwatch/cmux-switch';
+
+test('ACT_OPEN_DESKTOP on an event row posts {kind:"event", id} and toasts "Opened on desktop"', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    () => Promise.resolve({ opened: true, url: 'http://127.0.0.1:8475/x' }));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 3, ACTION: 3 });
+  assert.deepEqual(s.api.calls, [['post', OPEN, { kind: 'event', id: 'e3' }]]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 3, TOAST_TEXT: 'Opened on desktop', TOAST_UNDO: 0 }]);
+});
+
+test('ACT_OPEN_DESKTOP on an activity row with a task_id posts the task, id as a string', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] });
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 2, ACTION: 3 });
+  assert.deepEqual(s.api.calls, [['post', OPEN, { kind: 'task', id: '7' }]]);
+});
+
+test('ACT_OPEN_DESKTOP on a Slack event row is allowed (only marking is not)', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] });
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 1, ACTION: 3 });
+  assert.deepEqual(s.api.calls, [['post', OPEN, { kind: 'event', id: 'e1' }]]);
+});
+
+test('ACT_OPEN_DESKTOP on a task row posts the task; on a resource row, the raw resource id', async () => {
+  const s = detailSetup({
+    '/api/smartwatch/tasks': [{ rows: [{ id: 12, title: 'T12 x', sub: '', ts: 1, unread: false, kind: 'T' }], next: '' }],
+    '/api/smartwatch/resources': [{ rows: [{ id: 'slack:C1:123.4', title: 'thread', sub: '', ts: 1, unread: false, kind: 'S' }], next: '' }],
+  });
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  await s.app.handle({ REQ: 2, REQ_ID: 2, LIST: 3, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  s.api.calls.length = 0;
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 2, INDEX: 0, ACTION: 3 });
+  await s.app.handle({ REQ: 4, REQ_ID: 4, LIST: 3, INDEX: 0, ACTION: 3 });
+  assert.deepEqual(s.api.calls, [
+    ['post', OPEN, { kind: 'task', id: '12' }],
+    ['post', OPEN, { kind: 'resource', id: 'slack:C1:123.4' }],
+  ]);
+});
+
+test('ACT_OPEN_DESKTOP with INDEX -1 in a resource\'s activity list opens the resource itself', async () => {
+  const res = [{ id: 'pr:o/r#1', title: 'PR', sub: '', ts: 1, unread: true, kind: 'P' }];
+  const s = detailSetup({
+    '/api/smartwatch/resources': [{ rows: res, next: '' }],
+    '/api/smartwatch/activity': [{ rows: rows(1), next: '' }],
+  });
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 3, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  await s.app.handle({ REQ: 2, REQ_ID: 2, LIST: 4, FILTERS: 0, TYPES: 0, PAGE: 0, INDEX: 0 });
+  s.api.calls.length = 0;
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 4, INDEX: -1, ACTION: 4 });
+  assert.deepEqual(s.api.calls, [['post', CMUX, { kind: 'resource', id: 'pr:o/r#1' }]]);
+});
+
+test('ACT_CMUX toasts "Switched to <workspace>"', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    () => Promise.resolve({ workspace: 'feature-x' }));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 4 });
+  assert.deepEqual(s.api.calls, [['post', CMUX, { kind: 'event', id: 'e0' }]]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 3, TOAST_TEXT: 'Switched to feature-x', TOAST_UNDO: 0 }]);
+});
+
+test('a cmux 409 toasts the server\'s message', async () => {
+  const no = Object.assign(new Error('cmux is not available'), { status: 409, code: 'http' });
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    () => Promise.reject(no));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 4 });
+  assert.deepEqual(s.sent, [{ REQ_ID: 3, TOAST_TEXT: 'cmux is not available', TOAST_UNDO: 0 }]);
+});
+
+test('an unreachable server answers an error for open on desktop', async () => {
+  const down = Object.assign(new Error('timeout'), { status: 0, code: 'unreachable' });
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    () => Promise.reject(down));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 3 });
+  assert.equal(s.sent[0].ERR_CODE, 1);
+});
+
+test('an open or switch is not undoable and leaves the pending undo alone', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    (path) => Promise.resolve(path === OPEN ? { opened: true } : { unread: false, undo: { id: 'u1' } }));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 1 });
+  await s.app.handle({ REQ: 4, REQ_ID: 4, LIST: 1, INDEX: 3, ACTION: 3 });
+  assert.equal(s.sent[s.sent.length - 1].TOAST_UNDO, 0);
+  s.api.calls.length = 0;
+  await s.app.handle({ REQ: 7, REQ_ID: 5 });
+  assert.deepEqual(s.api.calls, [['post', '/api/smartwatch/undo', { id: 'u1' }]]);
+});
+
+test('ACT_OPEN_DESKTOP for a row that is not remembered answers an error and posts nothing', async () => {
+  const s = detailSetup({});
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 3, ACTION: 3 });
+  assert.deepEqual(s.api.calls, []);
+  assert.equal(s.sent[0].ERR_CODE, 3);
+});
+
+test('ACT_OPEN_DESKTOP is not answered again after a settings save', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    () => Promise.reject(Object.assign(new Error('logged out'), { status: 401, code: 'logged_out' })));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 3 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+  await s.app.saveSettings({ host: 'mac.local', port: '8476', password: 'pw' }, 'Pebble');
+  assert.deepEqual(s.api.calls.filter((c) => c[0] !== 'login'), []);
+});
+
+test('REQ_LOGOUT forgets the token and answers ERR_NOT_CONFIGURED', async () => {
+  const { api, sent, app } = setup({ get: HOME });
+  await app.handle({ REQ: 8, REQ_ID: 6 });
+  assert.equal(api.hasToken(), false);
+  assert.deepEqual(api.calls, []);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].REQ_ID, 6);
+  assert.equal(sent[0].ERR_CODE, 4);
+});
+
+test('REQ_LOGOUT with no token is the same answer', async () => {
+  const { api, sent, app } = setup({ token: false });
+  await app.handle({ REQ: 8, REQ_ID: 6 });
+  assert.equal(api.hasToken(), false);
+  assert.equal(sent[0].ERR_CODE, 4);
+});
+
+test('after a logout, saving settings with a password loads Home again, under the logout\'s REQ_ID', async () => {
+  const { api, sent, app } = setup({ get: HOME });
+  await app.handle({ REQ: 8, REQ_ID: 6 });
+  sent.length = 0;
+  await app.saveSettings({ host: 'mac.local', port: '8476', password: 'pw' }, 'Pebble');
+  assert.equal(api.hasToken(), true);
+  assert.deepEqual(api.calls.filter((c) => c[0] === 'get').map((c) => c[1]), ['/api/smartwatch/home']);
+  assert.ok(sent.length > 0 && sent.every((d) => d.REQ_ID === 6));
+  assert.equal(sent[0].HOME_ACT_UNREAD, 12);
+});
+
+test('a logout forgets what was remembered: no row, undo or preview survives', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    () => Promise.resolve({ unread: false, undo: { id: 'u1' } }));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 1 });
+  await s.app.handle({ REQ: 8, REQ_ID: 4 });
+  s.api.hasToken = () => true;
+  s.api.calls.length = 0;
+  await s.app.handle({ REQ: 7, REQ_ID: 5 });
+  assert.deepEqual(s.api.calls, []);
+  assert.equal(s.sent[s.sent.length - 1].TOAST_TEXT, 'Nothing to undo');
+});

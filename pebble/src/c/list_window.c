@@ -31,6 +31,8 @@ typedef struct {
   StatusLayer *status;
   uint8_t kind;
   uint16_t resource_index;
+  uint32_t resource_flags;  // a resource activity list's resource: its Resources row's flags
+  bool acting;             // an open on desktop or switch cmux request is out
   char header[HEADER_MAX];  // the filters header (not resource activity)
   char title[ROW_TITLE_MAX];  // a resource activity list's resource: its header
   uint16_t next_page;      // the page the next request asks for
@@ -110,6 +112,7 @@ static void reload_menu(ListWin *w) {
 
 static void request_page(ListWin *w) {
   w->loading = true;
+  w->acting = false;  // this request displaces the action's, whose answer is dropped
   w->note[0] = '\0';
   comm_request_list(w->rx, w->kind, filters_store_get(), w->next_page, w->resource_index);
 }
@@ -181,8 +184,17 @@ static void on_end(ListWin *w, DictionaryIterator *iter) {
 
 static void handle_message(ListWin *w, DictionaryIterator *iter) {
   int32_t id, v;
-  if (!comm_find_int(iter, MESSAGE_KEY_REQ_ID, &id) || !list_accepts((uint32_t)id) ||
-      s_rows_owner != w) {
+  if (!comm_find_int(iter, MESSAGE_KEY_REQ_ID, &id) || !list_accepts((uint32_t)id)) {
+    return;
+  }
+  const char *toast = comm_find_str(iter, MESSAGE_KEY_TOAST_TEXT);
+  if (toast) {
+    // An open on desktop or switch cmux was answered: never undoable.
+    w->acting = false;
+    toast_show(toast, false);
+    return;
+  }
+  if (s_rows_owner != w) {
     return;
   }
   if (comm_find_int(iter, MESSAGE_KEY_ROW_INDEX, &v)) {
@@ -193,6 +205,12 @@ static void handle_message(ListWin *w, DictionaryIterator *iter) {
 }
 
 static void handle_error(ListWin *w, int32_t code, const char *text) {
+  if (w->acting) {
+    // The action failed; the rows are as they were.
+    w->acting = false;
+    toast_show(status_error_text(code, text), false);
+    return;
+  }
   w->loading = false;
   w->keep_row = -1;
   if (code == ERR_HTTP && w->next_page > 0 && s_rows_owner == w && !w->restarted) {
@@ -265,20 +283,92 @@ static void menu_mark_all(void *context) {
   mark_all(context);
 }
 
+// The row the highlight is on, or NULL (no rows, or the extra last row).
+static const Row *selected_row(const ListWin *w, uint16_t *index) {
+  if (!w->menu || s_rows_owner != w) {
+    return NULL;
+  }
+  uint16_t i = menu_layer_get_selected_index(w->menu).row;
+  if (index) {
+    *index = i;
+  }
+  return rowstore_get(i);
+}
+
+static char flags_kind(uint32_t flags) {
+  return (char)((flags >> RF_KIND_SHIFT) & 0xff);
+}
+
+// Slack threads are never marked from the watch: the Resources list and a
+// Slack resource's own list offer no mark action.
+static bool slack_scope(const ListWin *w) {
+  if (w->kind == LIST_RESOURCE_ACTIVITY) {
+    return flags_kind(w->resource_flags) == 'S';
+  }
+  const Row *row = w->kind == LIST_RESOURCES ? selected_row(w, NULL) : NULL;
+  return row && flags_kind(row->flags) == 'S';
+}
+
+// The action menu's mark all read item: a resource's own list, and the
+// selected resource on Resources, mark "its activity".
+static const char *mark_label(const ListWin *w) {
+  if (slack_scope(w)) {
+    return NULL;
+  }
+  return w->kind == LIST_RESOURCE_ACTIVITY || w->kind == LIST_RESOURCES
+             ? "Mark its activity read\xE2\x80\xA6"
+             : "Mark all read\xE2\x80\xA6";
+}
+
+// Open on desktop and Switch cmux act on the highlighted row, or in a
+// resource's activity list on the resource itself (index -1). Not while a
+// request is out: its answer would be displaced.
+static bool action_target(const ListWin *w, int32_t *index, uint32_t *flags) {
+  if (w->loading || w->acting) {
+    return false;
+  }
+  if (w->kind == LIST_RESOURCE_ACTIVITY) {
+    *index = -1;
+    *flags = w->resource_flags;
+    return true;
+  }
+  uint16_t i;
+  const Row *row = selected_row(w, &i);
+  if (!row) {
+    return false;
+  }
+  *index = i;
+  *flags = row->flags;
+  return true;
+}
+
+static void send_action(void *context, uint8_t action) {
+  ListWin *w = context;
+  int32_t index;
+  uint32_t flags;
+  if (!action_target(w, &index, &flags)) {
+    vibes_double_pulse();
+    return;
+  }
+  w->acting = comm_request_action(w->rx, w->kind, index, action);
+}
+
+static void menu_open_desktop(void *context) {
+  send_action(context, ACT_OPEN_DESKTOP);
+}
+
+static void menu_cmux(void *context) {
+  send_action(context, ACT_CMUX);
+}
+
 static const ListMenuCallbacks MENU_CALLBACKS = {
     .on_filters = menu_filters,
     .on_top = menu_top,
     .on_refresh = menu_filters,
     .on_mark_all = menu_mark_all,
+    .on_open_desktop = menu_open_desktop,
+    .on_cmux = menu_cmux,
 };
-
-// The action menu's mark all read item: a resource's own list, and the
-// selected resource on Resources, mark "its activity".
-static const char *mark_label(const ListWin *w) {
-  return w->kind == LIST_RESOURCE_ACTIVITY || w->kind == LIST_RESOURCES
-             ? "Mark its activity read\xE2\x80\xA6"
-             : "Mark all read\xE2\x80\xA6";
-}
 
 // ---------- menu layer ----------
 
@@ -343,12 +433,16 @@ static void double_up_click(ClickRecognizerRef rec, void *context) {
 // Mark all read for this list as filtered; on Resources, for the selected
 // resource. It always confirms first.
 static void mark_all(ListWin *w) {
+  if (slack_scope(w)) {
+    vibes_double_pulse();
+    return;
+  }
   if (w->kind != LIST_RESOURCES) {
     markall_window_push(w->kind, -1);
     return;
   }
-  uint16_t i = w->menu ? menu_layer_get_selected_index(w->menu).row : 0;
-  if (s_rows_owner != w || !rowstore_get(i)) {
+  uint16_t i;
+  if (!selected_row(w, &i)) {
     vibes_double_pulse();
     return;
   }
@@ -377,7 +471,7 @@ static void select_click(ClickRecognizerRef rec, void *context) {
     return;
   }
   if (w->kind == LIST_RESOURCES) {
-    list_window_push(LIST_RESOURCE_ACTIVITY, i, row->title);
+    list_window_push(LIST_RESOURCE_ACTIVITY, i, row->title, row->flags);
   } else {
     detail_window_push(w->kind, i, row->ts);
   }
@@ -385,7 +479,14 @@ static void select_click(ClickRecognizerRef rec, void *context) {
 
 static void select_long_click(ClickRecognizerRef rec, void *context) {
   ListWin *w = context;
-  list_menu_open(&MENU_CALLBACKS, w, filtered(w), mark_label(w));
+  int32_t index;
+  uint32_t flags;
+  bool target = action_target(w, &index, &flags);
+  bool cmux = target && home_window_cmux() && (flags & RF_CMUX);
+  bool own = w->kind == LIST_RESOURCE_ACTIVITY;
+  list_menu_open(&MENU_CALLBACKS, w, filtered(w), mark_label(w),
+                 target ? (own ? "Open resource on desktop" : "Open on desktop") : NULL,
+                 cmux ? (own ? "Switch cmux to resource" : "Switch cmux") : NULL);
 }
 
 static void click_config(void *context) {
@@ -472,7 +573,8 @@ static void window_unload(Window *window) {
   w->window = NULL;
 }
 
-void list_window_push(uint8_t kind, uint16_t resource_index, const char *title) {
+void list_window_push(uint8_t kind, uint16_t resource_index, const char *title,
+                      uint32_t resource_flags) {
   if (kind < LIST_ACTIVITY || kind > LIST_RESOURCE_ACTIVITY) {
     return;
   }
@@ -483,6 +585,8 @@ void list_window_push(uint8_t kind, uint16_t resource_index, const char *title) 
   w->rx = &RECEIVERS[kind];
   w->kind = kind;
   w->resource_index = resource_index;
+  w->resource_flags = resource_flags;
+  w->acting = false;
   snprintf(w->title, sizeof(w->title), "%s", title ? title : "");  // fits: titles are <= 255 bytes
   w->window = window_create();
   if (!w->window) {

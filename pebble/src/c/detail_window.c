@@ -1,6 +1,7 @@
 #include "detail_window.h"
 
 #include "comm.h"
+#include "home_window.h"
 #include "markall_window.h"
 #include "proto.h"
 #include "rowstore.h"
@@ -11,7 +12,7 @@
 #define PAD 6
 #define REPEAT_MS 100
 #define LONG_MS 500
-#define MENU_ITEMS 4  // Undo, Mark …, and room for Task 8's two
+#define MENU_ITEMS 4  // Undo, Mark …, Open on desktop, Switch cmux
 #define LABEL_MAX 48
 #define TITLE_MAX 256
 #define SUB_MAX 160
@@ -186,15 +187,27 @@ static void mark_all(void) {
 
 // What a menu item does, as its action_data. Items that open a window wait
 // for the menu to close (s_after_menu).
-enum { ITEM_UNDO = 1, ITEM_MARK_ALL };
+enum { ITEM_UNDO = 1, ITEM_MARK_ALL, ITEM_OPEN, ITEM_CMUX };
 
 static char s_undo_label[LABEL_MAX];  // the open menu keeps this pointer
 static uintptr_t s_after_menu;
+
+// Open on desktop and Switch cmux: the phone answers with a toast.
+static void send_action(uint8_t action) {
+  if (s_d.acting || !comm_request_action(&RECEIVER, s_d.list_kind, s_d.index, action)) {
+    return;
+  }
+  s_d.acting = true;
+}
 
 static void menu_act(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   uintptr_t what = (uintptr_t)action_menu_item_get_action_data(item);
   if (what == ITEM_UNDO) {
     toast_undo_now();
+  } else if (what == ITEM_OPEN) {
+    send_action(ACT_OPEN_DESKTOP);
+  } else if (what == ITEM_CMUX) {
+    send_action(ACT_CMUX);
   } else {
     s_after_menu = what;
   }
@@ -227,6 +240,16 @@ static void open_action_menu(void) {
                                  s_d.is_task ? "Mark its activity read\xE2\x80\xA6"
                                              : "Mark resource read\xE2\x80\xA6",
                                  menu_act, (void *)ITEM_MARK_ALL);
+  }
+  // A detail still loading can't say what it is, and a request out would be
+  // displaced by this one.
+  if (s_d.loaded && !s_d.loading) {
+    action_menu_level_add_action(root, "Open on desktop", menu_act, (void *)ITEM_OPEN);
+    n++;
+    if (home_window_cmux() && (s_d.flags & RF_CMUX)) {
+      action_menu_level_add_action(root, "Switch cmux", menu_act, (void *)ITEM_CMUX);
+      n++;
+    }
   }
   if (n == 0) {
     action_menu_hierarchy_destroy(root, NULL, NULL);

@@ -5,3 +5,5 @@
 #include "home_cache.h"
 
 void glance_update(const HomeCounts *c);
+// Removes the glance's text (after a log out: the counts are not this login's).
+void glance_clear(void);

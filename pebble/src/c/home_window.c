@@ -27,6 +27,7 @@ static char s_undo_label[48];  // the open action menu keeps this pointer
 static uint32_t s_undo_seen;   // toast_undo_count() when the counts were requested
 static bool s_loading;         // a home request is out
 static bool s_mark_all;        // the action menu chose Mark everything read…
+static bool s_logout;          // the action menu chose Log out
 
 static uint8_t s_type_count;
 static char s_type_group[HOME_TYPES_MAX][TYPE_TEXT];
@@ -166,6 +167,19 @@ static void action_refresh(ActionMenu *menu, const ActionMenuItem *item, void *c
   request_home();
 }
 
+// Log out forgets the login on the phone and the counts here: they belong to
+// the session that is gone. The phone answers ERR_NOT_CONFIGURED.
+static void log_out(void) {
+  s_have_counts = false;
+  s_fresh = false;
+  s_cmux = false;
+  s_type_count = 0;
+  persist_delete(PERSIST_KEY_HOME);
+  glance_clear();
+  refresh_view();
+  comm_request_logout(&RECEIVER);
+}
+
 // Mark everything read opens a window, so it waits for the menu to close.
 static void action_menu_closed(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
@@ -173,10 +187,18 @@ static void action_menu_closed(ActionMenu *menu, const ActionMenuItem *item, voi
     s_mark_all = false;
     markall_window_push(0, -1);
   }
+  if (s_logout) {
+    s_logout = false;
+    log_out();
+  }
 }
 
 static void action_undo(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   toast_undo_now();
+}
+
+static void action_log_out(ActionMenu *menu, const ActionMenuItem *item, void *context) {
+  s_logout = true;
 }
 
 static void action_mark_all(ActionMenu *menu, const ActionMenuItem *item, void *context) {
@@ -184,17 +206,19 @@ static void action_mark_all(ActionMenu *menu, const ActionMenuItem *item, void *
 }
 
 static void open_action_menu(void) {
-  ActionMenuLevel *root = action_menu_level_create(3);
+  ActionMenuLevel *root = action_menu_level_create(4);
   if (!root) {
     return;
   }
   s_mark_all = false;
+  s_logout = false;
   if (toast_undo_pending()) {
     toast_undo_title(s_undo_label, sizeof(s_undo_label), false);
     action_menu_level_add_action(root, s_undo_label, action_undo, NULL);
   }
   action_menu_level_add_action(root, "Refresh", action_refresh, NULL);
   action_menu_level_add_action(root, "Mark everything read\xE2\x80\xA6", action_mark_all, NULL);
+  action_menu_level_add_action(root, "Log out", action_log_out, NULL);
   ActionMenuConfig config = {
       .root_level = root,
       .colors = {.background = GColorCobaltBlue, .foreground = GColorWhite},
@@ -239,7 +263,7 @@ static void open_selected(void) {
   }
   uint16_t row = menu_layer_get_selected_index(s_menu).row;
   if (row < HOME_ROW_COUNT) {
-    list_window_push(LISTS[row], 0, NULL);
+    list_window_push(LISTS[row], 0, NULL, 0);
   }
 }
 

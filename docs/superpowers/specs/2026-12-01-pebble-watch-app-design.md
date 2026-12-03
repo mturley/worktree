@@ -233,8 +233,14 @@ whose confirmation is also its preview:
   Open resource activity · Open on desktop · Switch cmux.
 - **On a task or resource:** Undo · Mark its activity read… · Open on desktop · Switch cmux.
 - **On a list row** (the action menu while a row is highlighted adds, below the list's own
-  items): Open on desktop · Switch cmux, for that row's event, task or resource.
-- **On Home:** Undo · Mark everything read… · Refresh · Log out.
+  items): Open on desktop · Switch cmux, for that row's event, task or resource. In a
+  resource's own activity list the items are for the resource itself: Open resource on desktop ·
+  Switch cmux to resource. As built, an event's menu has no Mark read / Mark unread (Select
+  toggles it) and no Open resource activity.
+- **On Home:** Undo · Refresh · Mark everything read… · Log out.
+- **Slack resources** offer no mark action anywhere: on Resources a highlighted Slack resource
+  has no "Mark its activity read…" and double-click Down there gives a double vibe; the same
+  holds in a Slack resource's own activity list. Open on desktop still works for them.
 
 "Switch cmux" appears only when the server says cmux is available (see "Open on desktop and
 Switch cmux").
@@ -393,13 +399,14 @@ fallback.
    `docs/reverse-engineering/pebble-platform.md`).
 1. ~~**Session scope** and the `/home`, `/activity`, `/event`, mark read/unread routes, with the
    server-side undo store.~~ (done)
-2. **Watch app v1, part 1:** settings and pairing, Home, Activity with filters, event detail,
-   marking, the undo toast, glance.
-3. **Mark all read:** the preview/confirm routes and the confirmation screen.
-   **Open on desktop** and **Switch cmux**. (Server parts done: mark-all preview/confirm,
-   `/open-desktop`, `/cmux-switch`; the watch screens remain.)
-4. **Part 2:** Tasks (list and detail), Resources, resource activity.
-5. Polish: offline states, touch, icons per kind, a vibe when a refresh finds new unread.
+2. ~~**Watch app v1, part 1:** settings and pairing, Home, Activity with filters, event detail,
+   marking, the undo toast, glance.~~ (built; on-wrist checklist in `pebble/README.md` not yet run)
+3. ~~**Mark all read:** the preview/confirm routes and the confirmation screen.
+   **Open on desktop** and **Switch cmux**.~~ (built, server and watch; same caveat)
+4. ~~**Part 2:** Tasks (list and detail), Resources, resource activity.~~ (built; same caveat)
+5. Polish: offline states (the cached home with "as of …" and the error lines are built),
+   touch (the SDK's bridge is enabled on every list and detail), icons per kind, a vibe when a
+   refresh finds new unread. The last two are not built. **Next: run the on-wrist checklist.**
 
 ## Later
 

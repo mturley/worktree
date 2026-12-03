@@ -43,9 +43,14 @@ bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, u
 // the rows it sent; the watch never holds an id).
 bool comm_request_detail(const CommReceiver *from, uint8_t list_kind, uint16_t index);
 
-// Asks the phone to do ACT_* to row `index` of list `list_kind`.
-bool comm_request_action(const CommReceiver *from, uint8_t list_kind, uint16_t index,
+// Asks the phone to do ACT_* to row `index` of list `list_kind`. For ACT_OPEN_DESKTOP
+// and ACT_CMUX, index -1 on LIST_RESOURCE_ACTIVITY names the resource that
+// list is about. The answer is a toast (TOAST_TEXT).
+bool comm_request_action(const CommReceiver *from, uint8_t list_kind, int32_t index,
                          uint8_t action);
+
+// Asks the phone to forget the login. The answer is ERR_NOT_CONFIGURED.
+bool comm_request_logout(const CommReceiver *from);
 
 // Asks the phone to undo the newest mark. Its answer is a toast (TOAST_TEXT).
 bool comm_request_undo(const CommReceiver *from);
