@@ -103,6 +103,20 @@ static void test_filters(void) {
   char small[10];
   filters_header("Activity", f, labels, 4, small, sizeof(small));
   CHECK(strlen(small) < sizeof(small));
+
+  // First launch: unread only, nothing else.
+  Filters d = filters_default();
+  CHECK(d.bits == FB_UNREAD_ONLY);
+  CHECK(d.types == 0);
+
+  Filters t = {FB_HUMANS_ONLY, 1u << 1};
+  filters_toggle_type(&t, 3);
+  CHECK(t.types == ((1u << 1) | (1u << 3)));
+  CHECK(t.bits == FB_HUMANS_ONLY);
+  filters_toggle_type(&t, 3);
+  CHECK(t.types == (1u << 1));
+  filters_toggle_type(&t, 32);  // past the mask: ignored
+  CHECK(t.types == (1u << 1));
 }
 
 static void test_reqid(void) {
@@ -118,6 +132,15 @@ static void test_reqid(void) {
   reqid_cancel();
   CHECK(!reqid_is_current(c));
   CHECK(reqid_next() != c);
+
+  // A list's rows: after a new request, a row carrying the previous id is
+  // rejected, and the new one's accepted.
+  uint32_t page0 = reqid_next();
+  CHECK(list_accepts(page0));
+  uint32_t reload = reqid_next();
+  CHECK(!list_accepts(page0));
+  CHECK(list_accepts(reload));
+  CHECK(!list_accepts(0));
 }
 
 static HomeCounts sample_counts(void) {

@@ -22,6 +22,9 @@ wscript                  waf build rules (SDK default)
 src/c/main.c             start-up; the AppMessage inbox drops stale REQ_IDs and routes the rest
 src/c/comm.c             requests to the phone: REQ_IDs, the window that asked, a busy-outbox slot
 src/c/home_window.c      Home: three MenuLayer rows, cached counts, the hold-Select action menu
+src/c/list_window.c      Activity, Tasks, Resources, resource activity: one window type, paged rows
+src/c/list_menu.c        a list's hold-Select action menu: filters, Type ▸, Jump to top, Refresh
+src/c/filters_store.c    the list filters, persisted (first launch: unread only)
 src/c/status_layer.c     the centered state line ("Loading…", errors), never a blank screen
 src/c/glance.c           the launcher's app glance
 src/c/watch_time.h       the watch clock and UTC offset for rendering ages
@@ -95,6 +98,12 @@ phone-to-watch message carries `REQ_ID`; the watch drops any that is not the one
   (`ERR_UNREACHABLE` 1, `ERR_LOGGED_OUT` 2, `ERR_HTTP` 3, `ERR_NOT_CONFIGURED` 4) with `ERR_TEXT`.
   `NOW` is reserved for the phone's clock.
 - The watch holds no ids: PKJS keeps the rows it sent and the watch names a row by `INDEX`.
+- `REQ_LIST` asks for one page (`PAGE` 0 first; 20 rows): Activity and resource activity read
+  `/activity` with the filters (page _n_ passes `before` = page _n-1_'s `next`; resource
+  activity adds `type` and `id` from the remembered Resources row at `INDEX`), Tasks `/tasks` and
+  Resources `/resources` (unfiltered and unpaged). Row indexes continue across pages, `END_COUNT`
+  is the rows the list has so far and `END_MORE` whether there are more; page 0 replaces the
+  rows PKJS remembers. PKJS sends at most the 100 rows the watch keeps.
 
 ## Tests
 

@@ -14,3 +14,9 @@ void reqid_cancel(void);
 
 // True only for the id reqid_next returned last, unless cancelled since.
 bool reqid_is_current(uint32_t id);
+
+// Whether a list's row or end message carrying id belongs to the list
+// request being waited on: the inbox's check. Once a list asks again (a
+// reload, a filter change, the next page) the earlier request's late rows are
+// refused.
+bool list_accepts(uint32_t req_id);

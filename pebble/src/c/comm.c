@@ -100,6 +100,13 @@ static bool comm_request(const CommRequest *r) {
     case BUSY:
       s_pending = *r;
       s_has_pending = true;
+      // r's receiver no longer wants its earlier request's answers (a list
+      // that reloads must not take the old rows), so they go stale now, not
+      // only once r is sent.
+      if (s_current == r->from) {
+        reqid_cancel();
+        s_current = NULL;
+      }
       return true;
     default:
       tell_unreachable(r->from);
@@ -148,5 +155,22 @@ void comm_cancel(const CommReceiver *from) {
 
 bool comm_request_home(const CommReceiver *from) {
   CommRequest r = {.from = from, .req = REQ_HOME};
+  return comm_request(&r);
+}
+
+bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, uint16_t page,
+                       uint16_t resource_index) {
+  CommRequest r = {
+      .from = from,
+      .req = REQ_LIST,
+      .n_params = 5,
+      .params = {
+          {MESSAGE_KEY_LIST, list_kind},
+          {MESSAGE_KEY_FILTERS, (int32_t)f.bits},
+          {MESSAGE_KEY_TYPES, (int32_t)f.types},
+          {MESSAGE_KEY_PAGE, page},
+          {MESSAGE_KEY_INDEX, resource_index},
+      },
+  };
   return comm_request(&r);
 }

@@ -13,6 +13,17 @@ static void append(char *out, size_t n, const char *s) {
   snprintf(out + len, n - len, "%s", s);
 }
 
+Filters filters_default(void) {
+  Filters f = {FB_UNREAD_ONLY, 0};
+  return f;
+}
+
+void filters_toggle_type(Filters *f, uint8_t i) {
+  if (i < 32) {
+    f->types ^= 1u << i;
+  }
+}
+
 void filters_header(const char *list_name, Filters f, const char *const *type_labels,
                     uint8_t n_types, char *out, size_t n) {
   if (n == 0) {

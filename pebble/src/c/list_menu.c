@@ -1,0 +1,135 @@
+#include "list_menu.h"
+
+#include "filters_store.h"
+#include "home_window.h"
+
+#define CHECK " \xE2\x9C\x93"  // " ✓"
+#define MORE " \xE2\x96\xB8"   // " ▸"
+#define LABEL_MAX 48
+#define ROOT_ITEMS 5
+
+// The ActionMenu keeps label pointers, not copies, so the labels of the one
+// open menu live here until it closes.
+static char s_unread_label[LABEL_MAX];
+static char s_humans_label[LABEL_MAX];
+static char s_type_labels[HOME_TYPES_MAX][LABEL_MAX];
+static char s_group_labels[HOME_TYPES_MAX][LABEL_MAX];
+
+static const ListMenuCallbacks *s_cb;
+static void *s_context;
+
+// What an item does, as its action_data: a FB_* bit, a type index, or one of
+// these.
+enum {
+  ITEM_UNREAD = 1,
+  ITEM_HUMANS,
+  ITEM_CLEAR_TYPES,
+  ITEM_TOP,
+  ITEM_REFRESH,
+  ITEM_TYPE_BASE = 0x100,  // + the type filter item's index
+};
+
+static void set_label(char *out, const char *text, bool checked) {
+  snprintf(out, LABEL_MAX, "%s%s", text, checked ? CHECK : "");
+}
+
+static void act(ActionMenu *menu, const ActionMenuItem *item, void *context) {
+  uintptr_t what = (uintptr_t)action_menu_item_get_action_data(item);
+  Filters f = filters_store_get();
+  switch (what) {
+    case ITEM_TOP:
+      s_cb->on_top(s_context);
+      return;
+    case ITEM_REFRESH:
+      s_cb->on_refresh(s_context);
+      return;
+    case ITEM_UNREAD:
+      f.bits ^= FB_UNREAD_ONLY;
+      break;
+    case ITEM_HUMANS:
+      f.bits ^= FB_HUMANS_ONLY;
+      break;
+    case ITEM_CLEAR_TYPES:
+      f.types = 0;
+      break;
+    default:
+      filters_toggle_type(&f, (uint8_t)(what - ITEM_TYPE_BASE));
+      break;
+  }
+  filters_store_set(f);
+  s_cb->on_filters(s_context);
+}
+
+static void add(ActionMenuLevel *level, const char *label, uintptr_t what) {
+  action_menu_level_add_action(level, label, act, (void *)what);
+}
+
+static void closed(ActionMenu *menu, const ActionMenuItem *item, void *context) {
+  action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
+}
+
+// Type ▸: one level per source group (consecutive items with the same group,
+// in TF_INDEX order), then Clear filter. NULL when out of memory.
+static ActionMenuLevel *type_level(Filters f) {
+  uint8_t n = home_window_type_count();
+  uint8_t n_groups = 0;
+  for (uint8_t i = 0; i < n; i++) {
+    if (i == 0 || strcmp(home_window_type_group(i), home_window_type_group(i - 1)) != 0) {
+      n_groups++;
+    }
+  }
+  ActionMenuLevel *level = action_menu_level_create(n_groups + 1);
+  if (!level) {
+    return NULL;
+  }
+  uint8_t g = 0;
+  for (uint8_t start = 0; start < n;) {
+    const char *group = home_window_type_group(start);
+    uint8_t end = start + 1;
+    while (end < n && strcmp(home_window_type_group(end), group) == 0) {
+      end++;
+    }
+    ActionMenuLevel *child = action_menu_level_create(end - start);
+    if (child) {
+      for (uint8_t i = start; i < end; i++) {
+        set_label(s_type_labels[i], home_window_type_label(i), f.types & (1u << i));
+        add(child, s_type_labels[i], ITEM_TYPE_BASE + i);
+      }
+      snprintf(s_group_labels[g], LABEL_MAX, "%s" MORE, group);
+      action_menu_level_add_child(level, child, s_group_labels[g]);
+      g++;
+    }
+    start = end;
+  }
+  add(level, "Clear filter", ITEM_CLEAR_TYPES);
+  return level;
+}
+
+void list_menu_open(const ListMenuCallbacks *cb, void *context) {
+  ActionMenuLevel *root = action_menu_level_create(ROOT_ITEMS);
+  if (!root) {
+    return;
+  }
+  s_cb = cb;
+  s_context = context;
+  Filters f = filters_store_get();
+  set_label(s_unread_label, "Unread only", f.bits & FB_UNREAD_ONLY);
+  set_label(s_humans_label, "Humans only", f.bits & FB_HUMANS_ONLY);
+  add(root, s_unread_label, ITEM_UNREAD);
+  add(root, s_humans_label, ITEM_HUMANS);
+  ActionMenuLevel *types = type_level(f);
+  if (types) {
+    action_menu_level_add_child(root, types, "Type" MORE);
+  }
+  add(root, "Jump to top", ITEM_TOP);
+  add(root, "Refresh", ITEM_REFRESH);
+  ActionMenuConfig config = {
+      .root_level = root,
+      .colors = {.background = GColorCobaltBlue, .foreground = GColorWhite},
+      .align = ActionMenuAlignCenter,
+      .did_close = closed,
+  };
+  if (!action_menu_open(&config)) {
+    action_menu_hierarchy_destroy(root, NULL, NULL);
+  }
+}

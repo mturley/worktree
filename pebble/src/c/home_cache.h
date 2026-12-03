@@ -8,6 +8,7 @@
 
 // persist_* keys used by the app. One place, so they never collide.
 #define PERSIST_KEY_HOME 1
+#define PERSIST_KEY_FILTERS 2
 
 typedef struct {
   int32_t act_unread, tasks_open, tasks_unread, res_count, res_unread;

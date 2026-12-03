@@ -18,3 +18,7 @@ void reqid_cancel(void) {
 bool reqid_is_current(uint32_t id) {
   return id != 0 && id == s_current;
 }
+
+bool list_accepts(uint32_t req_id) {
+  return reqid_is_current(req_id);
+}

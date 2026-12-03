@@ -5,7 +5,9 @@
 // delivers an answer only if it carries the current REQ_ID, and only to that
 // receiver. While the outbox is busy with an earlier message, the newest
 // request waits in a one-slot pending buffer (a newer one replaces it) and is
-// sent from the outbox sent/failed callbacks.
+// sent from the outbox sent/failed callbacks. A receiver that asks again has
+// moved on: its earlier request's answers are stale from then on, even while
+// the new one waits for the outbox.
 //
 // A window cancels its request when it goes away for good (its unload; not
 // disappear, which also fires under an ActionMenu), so a late answer can't
@@ -13,6 +15,8 @@
 #pragma once
 
 #include <pebble.h>
+
+#include "filters.h"
 
 typedef struct {
   // A message for the receiver's current request that is not an error.
@@ -28,6 +32,12 @@ void comm_init(void);
 // Asks for the home counts and type filters. False when the request could
 // not be sent; from's on_error has then been told ERR_UNREACHABLE.
 bool comm_request_home(const CommReceiver *from);
+
+// Asks for one page of a list (LIST_*): page 0 is the first, and page n
+// continues where page n-1 ended. resource_index is the Resources row whose
+// activity LIST_RESOURCE_ACTIVITY lists (ignored for the other lists).
+bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, uint16_t page,
+                       uint16_t resource_index);
 
 // Drops from's pending request and makes its in-flight one stale.
 void comm_cancel(const CommReceiver *from);

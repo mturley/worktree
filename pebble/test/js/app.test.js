@@ -184,3 +184,117 @@ test('deviceName', () => {
   assert.equal(deviceName(undefined), 'Pebble');
   assert.equal(deviceName({}), 'Pebble');
 });
+
+// ---------- REQ_LIST ----------
+
+function rows(n, from) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const k = (from || 0) + i;
+    out.push({ id: 'e' + k, title: 'T' + k, sub: 'S' + k, ts: 1000 + k, unread: true, kind: 'P' });
+  }
+  return out;
+}
+
+// An api whose get answers each path from a queue of pages.
+function listSetup(pages) {
+  const api = fakeApi();
+  api.get = function(path, query) {
+    api.calls.push(['get', path, query]);
+    const q = pages[path] || [];
+    return Promise.resolve(q.length ? q.shift() : { rows: [], next: '' });
+  };
+  const sent = [];
+  const app = createApp({ api, send: (d) => { sent.push(d); return Promise.resolve(); }, now: () => 0 });
+  return { api, sent, app };
+}
+
+test('REQ_LIST activity page 0 queries the filters and sends the rows, then END_MORE', async () => {
+  const { api, sent, app } = listSetup({
+    '/api/smartwatch/activity': [{ rows: rows(3), next: 'c1' }],
+  });
+  await app.handle({ REQ: 2, REQ_ID: 11, LIST: 1, FILTERS: 1, TYPES: 0, PAGE: 0 });
+  assert.deepEqual(api.calls, [['get', '/api/smartwatch/activity', { unread_only: '1', limit: '20' }]]);
+  assert.equal(sent.length, 4);
+  assert.deepEqual(sent.slice(0, 3).map((d) => [d.REQ_ID, d.ROW_INDEX, d.ROW_TITLE]),
+    [[11, 0, 'T0'], [11, 1, 'T1'], [11, 2, 'T2']]);
+  assert.deepEqual(sent[3], { REQ_ID: 11, END_COUNT: 3, END_MORE: 1 });
+});
+
+test('REQ_LIST page 1 passes before = the previous next, and indexes continue', async () => {
+  const { api, sent, app } = listSetup({
+    '/api/smartwatch/activity': [{ rows: rows(2), next: 'c1' }, { rows: rows(2, 2), next: '' }],
+  });
+  await app.handle({ REQ: 2, REQ_ID: 1, LIST: 1, FILTERS: 2, TYPES: 0, PAGE: 0 });
+  sent.length = 0;
+  await app.handle({ REQ: 2, REQ_ID: 2, LIST: 1, FILTERS: 2, TYPES: 0, PAGE: 1 });
+  assert.deepEqual(api.calls[1],
+    ['get', '/api/smartwatch/activity', { humans_only: '1', limit: '20', before: 'c1' }]);
+  assert.deepEqual(sent.map((d) => d.ROW_INDEX).filter((i) => i !== undefined), [2, 3]);
+  assert.deepEqual(sent[sent.length - 1], { REQ_ID: 2, END_COUNT: 4, END_MORE: 0 });
+});
+
+test('REQ_LIST passes the type filter keys from the last home', async () => {
+  const { api, app } = listSetup({ '/api/smartwatch/home': [HOME] });
+  await app.handle({ REQ: 1, REQ_ID: 1 });
+  await app.handle({ REQ: 2, REQ_ID: 2, LIST: 1, FILTERS: 0, TYPES: 5, PAGE: 0 });
+  assert.deepEqual(api.calls[1][2], { types: 'pr.comments,jira.status', limit: '20' });
+});
+
+test('REQ_LIST tasks and resources read their routes', async () => {
+  const { api, sent, app } = listSetup({
+    '/api/smartwatch/tasks': [{ rows: rows(2), next: '' }],
+    '/api/smartwatch/resources': [{ rows: rows(1), next: '' }],
+  });
+  await app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, FILTERS: 1, TYPES: 0, PAGE: 0 });
+  await app.handle({ REQ: 2, REQ_ID: 2, LIST: 3, FILTERS: 1, TYPES: 0, PAGE: 0 });
+  assert.deepEqual(api.calls.map((c) => c[1]), ['/api/smartwatch/tasks', '/api/smartwatch/resources']);
+  assert.deepEqual(sent.filter((d) => d.END_COUNT !== undefined),
+    [{ REQ_ID: 1, END_COUNT: 2, END_MORE: 0 }, { REQ_ID: 2, END_COUNT: 1, END_MORE: 0 }]);
+});
+
+test('REQ_LIST resource activity splits the remembered resource id on the first colon', async () => {
+  const res = [{ id: 'pr:o/r#1', title: 'PR', sub: '', ts: 1, unread: false, kind: 'P' },
+    { id: 'slack:C1:123.4', title: 'Thread', sub: '', ts: 2, unread: true, kind: 'S' }];
+  const { api, app } = listSetup({
+    '/api/smartwatch/resources': [{ rows: res, next: '' }],
+    '/api/smartwatch/activity': [{ rows: rows(1), next: 'c9' }, { rows: rows(1, 1), next: '' }],
+  });
+  await app.handle({ REQ: 2, REQ_ID: 1, LIST: 3, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  await app.handle({ REQ: 2, REQ_ID: 2, LIST: 4, FILTERS: 1, TYPES: 0, PAGE: 0, INDEX: 1 });
+  assert.deepEqual(api.calls[1],
+    ['get', '/api/smartwatch/activity', { unread_only: '1', limit: '20', type: 'slack', id: 'C1:123.4' }]);
+  await app.handle({ REQ: 2, REQ_ID: 3, LIST: 4, FILTERS: 1, TYPES: 0, PAGE: 1, INDEX: 1 });
+  assert.deepEqual(api.calls[2][2],
+    { unread_only: '1', limit: '20', before: 'c9', type: 'slack', id: 'C1:123.4' });
+});
+
+test('REQ_LIST resource activity for an unknown row answers an error', async () => {
+  const { api, sent, app } = listSetup({});
+  await app.handle({ REQ: 2, REQ_ID: 4, LIST: 4, FILTERS: 0, TYPES: 0, PAGE: 0, INDEX: 7 });
+  assert.deepEqual(api.calls, []);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].ERR_CODE, 3);
+});
+
+test('a late page-0 request replaces the remembered rows and restarts the indexes', async () => {
+  const { sent, app } = listSetup({
+    '/api/smartwatch/activity': [
+      { rows: rows(2), next: 'c1' }, { rows: rows(2, 2), next: 'c2' }, { rows: rows(1, 10), next: '' },
+    ],
+  });
+  await app.handle({ REQ: 2, REQ_ID: 1, LIST: 1, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  await app.handle({ REQ: 2, REQ_ID: 2, LIST: 1, FILTERS: 0, TYPES: 0, PAGE: 1 });
+  assert.equal(app.listRows(1).length, 4);
+  sent.length = 0;
+  await app.handle({ REQ: 2, REQ_ID: 3, LIST: 1, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  assert.deepEqual(sent.map((d) => d.ROW_INDEX).filter((i) => i !== undefined), [0]);
+  assert.deepEqual(app.listRows(1).map((r) => r.id), ['e10']);
+});
+
+test('REQ_LIST sends at most the 100 rows the watch keeps', async () => {
+  const { sent, app } = listSetup({ '/api/smartwatch/tasks': [{ rows: rows(130), next: '' }] });
+  await app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  assert.equal(sent.filter((d) => d.ROW_INDEX !== undefined).length, 100);
+  assert.deepEqual(sent[sent.length - 1], { REQ_ID: 1, END_COUNT: 100, END_MORE: 0 });
+});

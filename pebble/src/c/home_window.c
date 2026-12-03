@@ -3,6 +3,7 @@
 #include "comm.h"
 #include "glance.h"
 #include "home_cache.h"
+#include "list_window.h"
 #include "proto.h"
 #include "status_layer.h"
 #include "watch_time.h"
@@ -203,7 +204,10 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
 }
 
 static void select_click(MenuLayer *menu, MenuIndex *index, void *context) {
-  // The list windows (Activity, Tasks, Resources) open from here.
+  static const uint8_t LISTS[HOME_ROW_COUNT] = {LIST_ACTIVITY, LIST_TASKS, LIST_RESOURCES};
+  if (index->row < HOME_ROW_COUNT) {
+    list_window_push(LISTS[index->row], 0, NULL);
+  }
 }
 
 static void select_long_click(MenuLayer *menu, MenuIndex *index, void *context) {

@@ -15,6 +15,10 @@ var protocol = require('./protocol');
 
 var C = protocol.consts;
 
+// Rows per list page, and the most rows the watch keeps (its ROWSTORE_MAX).
+var PAGE_SIZE = 20;
+var LIST_MAX = 100;
+
 function notConfigured() {
   return { code: 'not_configured', message: 'Not configured' };
 }
@@ -30,7 +34,11 @@ function createApp(deps) {
     // The last request from the watch: the one it is waiting on.
     last: null,
     // How last was answered: null (not yet), 'ok' or 'error'.
-    lastOutcome: null
+    lastOutcome: null,
+    // Per LIST kind, the rows sent to the watch (index -> row) and the next
+    // page's cursor. Page 0 replaces the entry. A resource activity entry
+    // also keeps the resource it lists ({type, id}).
+    lists: {}
   };
 
   function home(payload, reqId) {
@@ -47,8 +55,79 @@ function createApp(deps) {
     });
   }
 
+  var LIST_PATHS = {};
+  LIST_PATHS[C.LIST_ACTIVITY] = '/api/smartwatch/activity';
+  LIST_PATHS[C.LIST_TASKS] = '/api/smartwatch/tasks';
+  LIST_PATHS[C.LIST_RESOURCES] = '/api/smartwatch/resources';
+  LIST_PATHS[C.LIST_RESOURCE_ACTIVITY] = '/api/smartwatch/activity';
+
+  // The resource a resource activity list is about: the remembered Resources
+  // row at index, its id ("slack:C1:123.4") split on the first colon.
+  function resourceAt(index) {
+    var res = state.lists[C.LIST_RESOURCES];
+    var row = res && res.rows[index];
+    var id = row && typeof row.id === 'string' ? row.id : '';
+    var colon = id.indexOf(':');
+    if (colon <= 0) {
+      return null;
+    }
+    return { type: id.slice(0, colon), id: id.slice(colon + 1) };
+  }
+
+  function list(payload, reqId) {
+    var kind = payload.LIST;
+    var path = LIST_PATHS[kind];
+    if (!path) {
+      return Promise.reject({ code: 'http', message: 'Unknown list ' + kind });
+    }
+    var page = payload.PAGE || 0;
+    var entry = state.lists[kind];
+    if (page === 0 || !entry) {
+      entry = { rows: [], next: '', resource: null };
+      if (kind === C.LIST_RESOURCE_ACTIVITY) {
+        entry.resource = resourceAt(payload.INDEX || 0);
+        if (!entry.resource) {
+          return Promise.reject({ code: 'http', message: 'That resource is gone: go back and reopen it' });
+        }
+      }
+    }
+    var query;
+    if (kind === C.LIST_ACTIVITY || kind === C.LIST_RESOURCE_ACTIVITY) {
+      query = protocol.filterQuery({ bits: payload.FILTERS || 0, types: payload.TYPES || 0 },
+                                   state.typeKeys);
+      query.limit = String(PAGE_SIZE);
+      if (page > 0 && entry.next) {
+        query.before = entry.next;
+      }
+      if (entry.resource) {
+        query.type = entry.resource.type;
+        query.id = entry.resource.id;
+      }
+    }
+    return api.get(path, query).then(function(res) {
+      res = res || {};
+      // Page 0 takes over only now, so a failed reload keeps the rows the
+      // watch may still show.
+      state.lists[kind] = entry;
+      var dicts = [];
+      (res.rows || []).forEach(function(row) {
+        var index = entry.rows.length;
+        if (index >= LIST_MAX) {
+          return;
+        }
+        entry.rows.push(row);
+        dicts.push(protocol.rowDict(reqId, index, row));
+      });
+      entry.next = typeof res.next === 'string' ? res.next : '';
+      var more = entry.next !== '' && entry.rows.length < LIST_MAX;
+      dicts.push(protocol.endDict(reqId, entry.rows.length, more));
+      return dicts;
+    });
+  }
+
   var handlers = {};
   handlers[C.REQ_HOME] = { run: home, replay: true };
+  handlers[C.REQ_LIST] = { run: list, replay: true };
 
   function sendAll(dicts) {
     return dicts.reduce(function(chain, dict) {
@@ -123,7 +202,13 @@ function createApp(deps) {
   return {
     handle: handle,
     saveSettings: saveSettings,
-    typeKeys: function() { return state.typeKeys.slice(); }
+    typeKeys: function() { return state.typeKeys.slice(); },
+    // The rows remembered for a LIST kind, by index (for detail and action
+    // requests, which name a row by its index).
+    listRows: function(kind) {
+      var entry = state.lists[kind];
+      return entry ? entry.rows.slice() : [];
+    }
   };
 }
 
