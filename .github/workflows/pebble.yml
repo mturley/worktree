@@ -38,6 +38,12 @@ jobs:
       - name: Test the PKJS modules
         run: node --test "pebble/test/js/*.test.js"
 
+      # The watch's pure C units (row store, relative time, filters, request
+      # ids) compile on the host, under the address and undefined-behaviour
+      # sanitizers. No pebble.h.
+      - name: Test the pure C units
+        run: make -C pebble/test/c
+
       - uses: astral-sh/setup-uv@v6
 
       - name: Install pebble-tool

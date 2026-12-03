@@ -14,4 +14,5 @@ ui/vite.config.d.ts
 
 # Pebble watch app build output (CI builds the .pbw)
 pebble/build/
+pebble/test/c/test_main
 pebble/.lock-waf*

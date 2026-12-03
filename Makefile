@@ -5,7 +5,7 @@ INSTALL_DIR := /usr/local/bin
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -ldflags "-X github.com/mturley/worktree/cmd.Version=$(VERSION)"
 
-.PHONY: build build-web build-cli build-pebble install stop-running test test-web clean clean-web dev macapp
+.PHONY: build build-web build-cli build-pebble test-pebble install stop-running test test-web clean clean-web dev macapp
 
 # Subcommands that run as long-lived servers. If any are running against the
 # installed binary when we go to reinstall, they'd keep executing old code, so
@@ -83,6 +83,11 @@ test:
 
 test-web:
 	@cd ui && npm test
+
+# The Pebble app's host-side tests: the PKJS modules (Node) and the pure C units.
+test-pebble:
+	@cd pebble && npm run test:js
+	@$(MAKE) -C pebble/test/c
 
 clean: clean-web
 	rm -rf $(BIN_DIR)

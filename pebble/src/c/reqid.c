@@ -1,0 +1,15 @@
+#include "reqid.h"
+
+static uint32_t s_current;
+
+uint32_t reqid_next(void) {
+  s_current++;
+  if (s_current == 0) {
+    s_current = 1;
+  }
+  return s_current;
+}
+
+bool reqid_is_current(uint32_t id) {
+  return id != 0 && id == s_current;
+}

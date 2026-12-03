@@ -60,3 +60,33 @@ revoked.
 - For a real debugger: turn on **PKJS Debugger** in the Pebble app's settings (Debug section,
   shown once debug options are on), restart the watch app, then `chrome://inspect` on a computer
   with the phone on USB.
+
+## Protocol
+
+AppMessage keys are the `messageKeys` in `package.json`; the numeric values below live in
+`src/c/proto.h` and are mirrored by `src/pkjs/protocol.js` (a test compares them). Every
+phone-to-watch message carries `REQ_ID`; the watch drops any that is not the one it waits for
+(`reqid.c`). One list row per message.
+
+- Watch to phone: `REQ` (kind) with `REQ_ID`, plus `LIST`, `FILTERS`, `TYPES`, `INDEX`, `PAGE`,
+  `ACTION` as the request needs.
+  - `REQ` kinds: `REQ_HOME` 1, `REQ_LIST` 2, `REQ_DETAIL` 3, `REQ_ACTION` 4, `REQ_PREVIEW` 5,
+    `REQ_CONFIRM` 6, `REQ_UNDO` 7, `REQ_LOGOUT` 8.
+  - `LIST` kinds: `LIST_ACTIVITY` 1, `LIST_TASKS` 2, `LIST_RESOURCES` 3,
+    `LIST_RESOURCE_ACTIVITY` 4, `LIST_CONFIRM` 5.
+  - `ACTION`: `ACT_READ` 1, `ACT_UNREAD` 2, `ACT_OPEN_DESKTOP` 3, `ACT_CMUX` 4.
+  - `FILTERS` bits: `FB_UNREAD_ONLY` 1, `FB_HUMANS_ONLY` 2; `TYPES` has bit _i_ set for type
+    filter item _i_ (`TF_INDEX`).
+- Phone to watch: a row is `ROW_INDEX`, `ROW_TITLE`, `ROW_SUB`, `ROW_TS` (Unix seconds),
+  `ROW_FLAGS` (`RF_UNREAD` 1, `RF_CAN_MARK` 2, `RF_CMUX` 4, `RF_TASK` 8; bits 8-15 are the ASCII
+  kind letter P, J, S, C, T, L or ?), then `END_COUNT` + `END_MORE` after the last row. Home is
+  `HOME_*` counts and one `TF_INDEX`/`TF_GROUP`/`TF_LABEL` message per type filter item; detail is
+  `DETAIL_*`; `TOAST_TEXT`/`TOAST_UNDO`; confirmation is `CONFIRM_*`; failures are `ERR_CODE`
+  (`ERR_UNREACHABLE` 1, `ERR_LOGGED_OUT` 2, `ERR_HTTP` 3, `ERR_NOT_CONFIGURED` 4) with `ERR_TEXT`.
+  `NOW` is reserved for the phone's clock.
+- The watch holds no ids: PKJS keeps the rows it sent and the watch names a row by `INDEX`.
+
+## Tests
+
+`make test-pebble` runs `npm run test:js` (Node) and `make -C pebble/test/c` (the pure C units
+compiled on the host with the address and undefined-behaviour sanitizers).
