@@ -202,3 +202,21 @@ bool comm_request_undo(const CommReceiver *from) {
   CommRequest r = {.from = from, .req = REQ_UNDO};
   return comm_request(&r);
 }
+
+bool comm_request_preview(const CommReceiver *from, uint8_t list_kind, int32_t index, Filters f) {
+  CommRequest r = {
+      .from = from,
+      .req = REQ_PREVIEW,
+      .n_params = 4,
+      .params = {{MESSAGE_KEY_LIST, list_kind},
+                 {MESSAGE_KEY_INDEX, index},
+                 {MESSAGE_KEY_FILTERS, (int32_t)f.bits},
+                 {MESSAGE_KEY_TYPES, (int32_t)f.types}},
+  };
+  return comm_request(&r);
+}
+
+bool comm_request_confirm(const CommReceiver *from) {
+  CommRequest r = {.from = from, .req = REQ_CONFIRM};
+  return comm_request(&r);
+}

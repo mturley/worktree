@@ -45,7 +45,12 @@ function createApp(deps) {
     listSeq: {},
     // The newest mark's undo ({id, ...}) or null. One level deep: a new mark
     // replaces it, and an undo that reached the server uses it up.
-    undo: null
+    undo: null,
+    // The newest mark all read preview's {token}, until a confirm uses it
+    // (one use), or null. previewSeq numbers previews so an older one's late
+    // answer can't put its token back.
+    preview: null,
+    previewSeq: 0
   };
 
   function typeKeysOf(res) {
@@ -222,6 +227,11 @@ function createApp(deps) {
       if (typeof e.mark_ts === 'string') {
         row.mark_ts = e.mark_ts;
       }
+      // Mark all read from this detail covers the event's resource.
+      var resource = resourceOf(e);
+      if (resource) {
+        row.resource = resource;
+      }
       return [protocol.detailDict(reqId, {
         title: e.title, sub: e.sub, body: e.body, kind: e.kind, unread: e.unread,
         can_mark: e.can_mark, cmux_switchable: e.cmux_switchable
@@ -284,6 +294,139 @@ function createApp(deps) {
     });
   }
 
+  // ---------- mark all read ----------
+
+  function resourceOf(e) {
+    var r = e && e.resource;
+    return r && r.type && r.id ? { type: String(r.type), id: String(r.id) } : null;
+  }
+
+  // An event row's resource: remembered from its detail, or read now.
+  function eventResource(row) {
+    if (row.resource) {
+      return Promise.resolve(row.resource);
+    }
+    return api.get('/api/smartwatch/event', { id: String(row.id) }).then(function(e) {
+      var r = resourceOf(e);
+      if (!r) {
+        throw gone();
+      }
+      row.resource = r;
+      return r;
+    });
+  }
+
+  function resourceScope(r) {
+    return { kind: 'resource', type: r.type, id: r.id };
+  }
+
+  // The mark all read scope of the screen a REQ_PREVIEW comes from (spec
+  // "Scope by screen"). LIST 0 is Home; INDEX >= 0 names a row (an event or
+  // task detail, or the Resources list's selected resource), and INDEX < 0
+  // the list itself, as filtered.
+  function markScope(payload) {
+    var kind = payload.LIST || 0;
+    var index = typeof payload.INDEX === 'number' && payload.INDEX >= 0 ? payload.INDEX : -1;
+    if (!kind) {
+      return Promise.resolve({ kind: 'all' });
+    }
+    if (index >= 0) {
+      if (kind === C.LIST_RESOURCES) {
+        var r = resourceAt(index);
+        return r ? Promise.resolve(resourceScope(r)) : Promise.reject(gone());
+      }
+      var row = rowFor(payload);
+      if (!row || !LIST_PATHS[kind]) {
+        return Promise.reject(gone());
+      }
+      var taskId = kind === C.LIST_TASKS ? row.id : row.task_id;
+      if (taskId) {
+        return Promise.resolve({ kind: 'task', task_id: Number(taskId) });
+      }
+      return eventResource(row).then(resourceScope);
+    }
+    if (kind === C.LIST_TASKS) {
+      return Promise.resolve({ kind: 'tasks' });
+    }
+    var scope;
+    if (kind === C.LIST_ACTIVITY) {
+      scope = { kind: 'activity' };
+    } else if (kind === C.LIST_RESOURCE_ACTIVITY) {
+      var entry = state.lists[kind];
+      if (!entry || !entry.resource) {
+        return Promise.reject(gone());
+      }
+      scope = resourceScope(entry.resource);
+    } else {
+      return Promise.reject({ code: 'http', message: 'Nothing to mark here' });
+    }
+    var filters = { bits: payload.FILTERS || 0, types: payload.TYPES || 0 };
+    return ensureTypeKeys(filters.types).then(function() {
+      var f = protocol.filterScope(filters, state.typeKeys);
+      for (var k in f) {
+        scope[k] = f[k];
+      }
+      return scope;
+    });
+  }
+
+  // Asks the server what a mark all read would mark here. Nothing: a toast.
+  // Otherwise the confirmation, its rows (remembered as LIST_CONFIRM) and an
+  // end; the token stays here for REQ_CONFIRM.
+  function markPreview(payload, reqId) {
+    var seq = ++state.previewSeq;
+    state.preview = null;
+    return markScope(payload).then(function(scope) {
+      return api.post('/api/smartwatch/mark-all/preview', scope);
+    }).then(function(p) {
+      if (seq !== state.previewSeq) {
+        return [];
+      }
+      p = p || {};
+      if (!p.total || !p.token) {
+        return [protocol.toastDict(reqId, 'Nothing unread here', false)];
+      }
+      state.preview = { token: p.token };
+      var entry = { rows: [], next: '', resource: null };
+      state.lists[C.LIST_CONFIRM] = entry;
+      var dicts = [protocol.confirmDict(reqId, p)];
+      (p.rows || []).forEach(function(row) {
+        dicts.push(protocol.rowDict(reqId, entry.rows.length, row));
+        entry.rows.push(row);
+      });
+      dicts.push(protocol.endDict(reqId, entry.rows.length, p.more > 0));
+      return dicts;
+    });
+  }
+
+  // Marks what the newest preview listed. Any server answer uses the token
+  // up; an unreachable server keeps it for another try (a token that did
+  // land answers 410 then). The answer's CONFIRM_TOTAL tells the watch that
+  // something was marked.
+  function markConfirm(payload, reqId) {
+    var p = state.preview;
+    if (!p) {
+      return Promise.resolve([protocol.toastDict(reqId, 'That preview expired', false)]);
+    }
+    return api.post('/api/smartwatch/mark-all', { token: p.token }).then(function(res) {
+      res = res || {};
+      if (state.preview === p) state.preview = null;
+      var marked = res.marked || 0;
+      state.undo = res.undo && res.undo.id ? res.undo : null;
+      var text = res.error ? marked + ' marked; some failed' : 'Marked ' + marked + ' read';
+      var toast = protocol.toastDict(reqId, text, state.undo !== null);
+      toast.CONFIRM_TOTAL = marked;
+      return [toast];
+    }, function(err) {
+      if (!err || err.code !== 'http') {
+        throw err;
+      }
+      if (state.preview === p) state.preview = null;
+      var text = err.status === 410 ? 'That preview expired' : err.message;
+      return [protocol.toastDict(reqId, text, false)];
+    });
+  }
+
   var handlers = {};
   handlers[C.REQ_HOME] = { run: home, replay: true };
   handlers[C.REQ_LIST] = { run: list, replay: true };
@@ -291,6 +434,9 @@ function createApp(deps) {
   // A mark is never answered again after a settings save: it may have landed.
   handlers[C.REQ_ACTION] = { run: action, replay: false };
   handlers[C.REQ_UNDO] = { run: undo, replay: false };
+  // A preview only reads (its token is one more pinned set, unused).
+  handlers[C.REQ_PREVIEW] = { run: markPreview, replay: true };
+  handlers[C.REQ_CONFIRM] = { run: markConfirm, replay: false };
 
   function sendAll(dicts) {
     return dicts.reduce(function(chain, dict) {

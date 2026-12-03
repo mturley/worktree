@@ -110,16 +110,31 @@ function confirmDict(reqId, p) {
 
 // filters is {bits, types}; typeKeys lists the type filter item keys in
 // TF_INDEX order. Only what is set appears in the result.
+function pickedTypes(types, typeKeys) {
+  var picked = [];
+  (typeKeys || []).forEach(function(key, i) {
+    if (i < 32 && (types >>> i) & 1) picked.push(key);
+  });
+  return picked;
+}
+
 function filterQuery(filters, typeKeys) {
   var q = {};
   if (filters.bits & C.FB_UNREAD_ONLY) q.unread_only = '1';
   if (filters.bits & C.FB_HUMANS_ONLY) q.humans_only = '1';
-  var picked = [];
-  (typeKeys || []).forEach(function(key, i) {
-    if (i < 32 && (filters.types >>> i) & 1) picked.push(key);
-  });
+  var picked = pickedTypes(filters.types, typeKeys);
   if (picked.length) q.types = picked.join(',');
   return q;
+}
+
+// The same filters as a mark all read scope's fields ({humans_only?,
+// types?}). Unread only is left out: a mark all read implies it.
+function filterScope(filters, typeKeys) {
+  var s = {};
+  if (filters.bits & C.FB_HUMANS_ONLY) s.humans_only = true;
+  var picked = pickedTypes(filters.types, typeKeys);
+  if (picked.length) s.types = picked;
+  return s;
 }
 
 module.exports = {
@@ -132,5 +147,6 @@ module.exports = {
   detailDict: detailDict,
   toastDict: toastDict,
   confirmDict: confirmDict,
-  filterQuery: filterQuery
+  filterQuery: filterQuery,
+  filterScope: filterScope
 };

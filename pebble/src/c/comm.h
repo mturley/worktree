@@ -50,6 +50,17 @@ bool comm_request_action(const CommReceiver *from, uint8_t list_kind, uint16_t i
 // Asks the phone to undo the newest mark. Its answer is a toast (TOAST_TEXT).
 bool comm_request_undo(const CommReceiver *from);
 
+// Asks what a mark all read would mark for a screen: list_kind 0 is Home,
+// index >= 0 a row of list_kind (an event or task detail, or the Resources
+// list's selected resource) and index < 0 the list itself with filters f.
+// The answer is a toast (nothing to mark), or CONFIRM_* then the rows then
+// an end.
+bool comm_request_preview(const CommReceiver *from, uint8_t list_kind, int32_t index, Filters f);
+
+// Marks what the newest preview listed. Its answer is a toast, carrying
+// CONFIRM_TOTAL (how many were marked) when the server marked.
+bool comm_request_confirm(const CommReceiver *from);
+
 // Drops from's pending request and makes its in-flight one stale.
 void comm_cancel(const CommReceiver *from);
 

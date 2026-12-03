@@ -7,7 +7,7 @@
 #define CHECK " \xE2\x9C\x93"  // " ✓"
 #define MORE " \xE2\x96\xB8"   // " ▸"
 #define LABEL_MAX 48
-#define ROOT_ITEMS 6
+#define ROOT_ITEMS 7
 
 // The ActionMenu keeps label pointers, not copies, so the labels of the one
 // open menu live here until it closes.
@@ -19,6 +19,9 @@ static char s_group_labels[HOME_TYPES_MAX][LABEL_MAX];
 
 static const ListMenuCallbacks *s_cb;
 static void *s_context;
+// Mark all read was chosen: it opens a window, so it runs once the menu has
+// closed rather than under the closing menu.
+static bool s_mark_all;
 
 // What an item does, as its action_data: a FB_* bit, a type index, or one of
 // these.
@@ -29,6 +32,7 @@ enum {
   ITEM_CLEAR_TYPES,
   ITEM_TOP,
   ITEM_REFRESH,
+  ITEM_MARK_ALL,
   ITEM_TYPE_BASE = 0x100,  // + the type filter item's index
 };
 
@@ -48,6 +52,9 @@ static void act(ActionMenu *menu, const ActionMenuItem *item, void *context) {
       return;
     case ITEM_REFRESH:
       s_cb->on_refresh(s_context);
+      return;
+    case ITEM_MARK_ALL:
+      s_mark_all = true;
       return;
     case ITEM_UNREAD:
       f.bits ^= FB_UNREAD_ONLY;
@@ -72,6 +79,10 @@ static void add(ActionMenuLevel *level, const char *label, uintptr_t what) {
 
 static void closed(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
+  if (s_mark_all) {
+    s_mark_all = false;
+    s_cb->on_mark_all(s_context);
+  }
 }
 
 // Type ▸: one level per source group (consecutive items with the same group,
@@ -111,13 +122,15 @@ static ActionMenuLevel *type_level(Filters f) {
   return level;
 }
 
-void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filters) {
+void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filters,
+                    const char *mark_label) {
   ActionMenuLevel *root = action_menu_level_create(ROOT_ITEMS);
   if (!root) {
     return;
   }
   s_cb = cb;
   s_context = context;
+  s_mark_all = false;
   if (toast_undo_pending()) {
     toast_undo_title(s_undo_label, sizeof(s_undo_label), false);
     add(root, s_undo_label, ITEM_UNDO);
@@ -135,6 +148,9 @@ void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filter
   }
   add(root, "Jump to top", ITEM_TOP);
   add(root, "Refresh", ITEM_REFRESH);
+  if (mark_label) {
+    add(root, mark_label, ITEM_MARK_ALL);
+  }
   ActionMenuConfig config = {
       .root_level = root,
       .colors = {.background = GColorCobaltBlue, .foreground = GColorWhite},

@@ -623,3 +623,196 @@ test('REQ_UNDO is not answered again after a settings save', async () => {
   assert.deepEqual(s.api.calls, []);
   assert.deepEqual(s.sent, []);
 });
+
+// ---------- mark all read ----------
+
+const PREVIEW = '/api/smartwatch/mark-all/preview';
+const MARK_ALL = '/api/smartwatch/mark-all';
+
+function preview(over) {
+  return Object.assign({ api_version: 1, token: 'tok1', total: 3, summary: '2 GitHub · 1 Jira',
+    rows: rows(3), more: 0, kept: 0, slack_kept: 0 }, over || {});
+}
+
+// pages as listSetup's; posts answers each POST path from a queue (or a function of the body).
+function markAllSetup(pages, posts) {
+  return detailSetup(pages, (path, body) => {
+    const a = posts[path];
+    const v = typeof a === 'function' ? a(body) : (a && a.length ? a.shift() : {});
+    return v && v.reject ? Promise.reject(v.reject) : Promise.resolve(v);
+  });
+}
+
+function posted(s, path) {
+  return s.api.calls.filter((c) => c[0] === 'post' && c[1] === path).map((c) => c[2]);
+}
+
+test('REQ_PREVIEW from a filtered activity list sends its filters, unread only implied', async () => {
+  const s = markAllSetup({ '/api/smartwatch/home': [HOME] }, { [PREVIEW]: [preview()] });
+  await s.app.handle({ REQ: 1, REQ_ID: 1 });
+  await s.app.handle({ REQ: 5, REQ_ID: 2, LIST: 1, INDEX: -1, FILTERS: 3, TYPES: 2 });
+  assert.deepEqual(posted(s, PREVIEW), [{ kind: 'activity', humans_only: true, types: ['pr.ci'] }]);
+});
+
+test('REQ_PREVIEW from a resource\'s activity scopes to that resource, with the filters', async () => {
+  const res = [{ id: 'pr:o/r#1', title: 'PR', sub: '', ts: 1, unread: true, kind: 'P' }];
+  const s = markAllSetup({
+    '/api/smartwatch/resources': [{ rows: res, next: '' }],
+    '/api/smartwatch/activity': [{ rows: rows(1), next: '' }],
+  }, { [PREVIEW]: [preview()] });
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 3, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  await s.app.handle({ REQ: 2, REQ_ID: 2, LIST: 4, FILTERS: 2, TYPES: 0, PAGE: 0, INDEX: 0 });
+  await s.app.handle({ REQ: 5, REQ_ID: 3, LIST: 4, INDEX: -1, FILTERS: 3, TYPES: 0 });
+  assert.deepEqual(posted(s, PREVIEW), [{ kind: 'resource', type: 'pr', id: 'o/r#1', humans_only: true }]);
+});
+
+test('REQ_PREVIEW from home is everything, whatever the filters; tasks list is the listed tasks', async () => {
+  const s = markAllSetup({}, { [PREVIEW]: [preview(), preview()] });
+  await s.app.handle({ REQ: 5, REQ_ID: 1, LIST: 0, INDEX: -1, FILTERS: 3, TYPES: 1 });
+  await s.app.handle({ REQ: 5, REQ_ID: 2, LIST: 2, INDEX: -1, FILTERS: 3, TYPES: 1 });
+  assert.deepEqual(posted(s, PREVIEW), [{ kind: 'all' }, { kind: 'tasks' }]);
+  assert.ok(s.api.calls.every((c) => c[1] !== '/api/smartwatch/home'));
+});
+
+test('REQ_PREVIEW from an event\'s detail is its resource, unfiltered; from a task\'s, the task', async () => {
+  const s = markAllSetup({
+    '/api/smartwatch/activity': [{ rows: markRows(), next: '' }],
+    '/api/smartwatch/event': [{ id: 'e3', title: 'x', kind: 'P', resource: { type: 'jira', id: 'PROJ-1', title: 'P' } }],
+    '/api/smartwatch/task': [{ kind: 'T', title: 'T7' }],
+  }, { [PREVIEW]: [preview(), preview()] });
+  await openActivity(s);
+  await s.app.handle({ REQ: 3, REQ_ID: 2, LIST: 1, INDEX: 3 });
+  await s.app.handle({ REQ: 5, REQ_ID: 3, LIST: 1, INDEX: 3, FILTERS: 2, TYPES: 0 });
+  await s.app.handle({ REQ: 5, REQ_ID: 4, LIST: 1, INDEX: 2, FILTERS: 2, TYPES: 0 });
+  assert.deepEqual(posted(s, PREVIEW), [{ kind: 'resource', type: 'jira', id: 'PROJ-1' }, { kind: 'task', task_id: 7 }]);
+});
+
+test('REQ_PREVIEW from an event whose detail was never fetched reads the event for its resource', async () => {
+  const s = markAllSetup({
+    '/api/smartwatch/activity': [{ rows: markRows(), next: '' }],
+    '/api/smartwatch/event': [{ id: 'e0', kind: 'P', resource: { type: 'pr', id: 'o/r#2' } }],
+  }, { [PREVIEW]: [preview()] });
+  await openActivity(s);
+  await s.app.handle({ REQ: 5, REQ_ID: 3, LIST: 1, INDEX: 0, FILTERS: 0, TYPES: 0 });
+  assert.deepEqual(posted(s, PREVIEW), [{ kind: 'resource', type: 'pr', id: 'o/r#2' }]);
+});
+
+test('REQ_PREVIEW of a task row on the Tasks list is that task; of a Resources row, its resource', async () => {
+  const s = markAllSetup({
+    '/api/smartwatch/tasks': [{ rows: [{ id: '12', title: 'T12', sub: '', ts: 1, unread: true, kind: 'T' }], next: '' }],
+    '/api/smartwatch/resources': [{ rows: [{ id: 'slack:C1:123.4', title: 'Th', sub: '', ts: 1, unread: true, kind: 'S' }], next: '' }],
+  }, { [PREVIEW]: [preview(), preview()] });
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  await s.app.handle({ REQ: 2, REQ_ID: 2, LIST: 3, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  await s.app.handle({ REQ: 5, REQ_ID: 3, LIST: 2, INDEX: 0, FILTERS: 0, TYPES: 0 });
+  await s.app.handle({ REQ: 5, REQ_ID: 4, LIST: 3, INDEX: 0, FILTERS: 0, TYPES: 0 });
+  assert.deepEqual(posted(s, PREVIEW), [{ kind: 'task', task_id: 12 }, { kind: 'resource', type: 'slack', id: 'C1:123.4' }]);
+});
+
+test('REQ_PREVIEW for a row that is not remembered answers an error and posts nothing', async () => {
+  const s = markAllSetup({}, {});
+  await s.app.handle({ REQ: 5, REQ_ID: 3, LIST: 1, INDEX: 4, FILTERS: 0, TYPES: 0 });
+  await s.app.handle({ REQ: 5, REQ_ID: 4, LIST: 4, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  assert.deepEqual(s.api.calls, []);
+  assert.deepEqual(s.sent.map((d) => d.ERR_CODE), [3, 3]);
+});
+
+test('REQ_PREVIEW with nothing to mark toasts "Nothing unread here" and sends no confirmation', async () => {
+  const s = markAllSetup({}, { [PREVIEW]: [preview({ token: '', total: 0, rows: [], summary: '' })] });
+  await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  assert.deepEqual(s.sent, [{ REQ_ID: 7, TOAST_TEXT: 'Nothing unread here', TOAST_UNDO: 0 }]);
+});
+
+test('REQ_PREVIEW sends the confirmation, then its rows under LIST_CONFIRM, then the end', async () => {
+  const s = markAllSetup({}, { [PREVIEW]: [preview({ total: 30, more: 27, kept: 5, slack_kept: 2 })] });
+  await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  assert.deepEqual(s.sent[0], { REQ_ID: 7, CONFIRM_TOTAL: 30, CONFIRM_SUMMARY: '2 GitHub · 1 Jira',
+    CONFIRM_MORE: 27, CONFIRM_KEPT: 5, CONFIRM_SLACK: 2 });
+  assert.deepEqual(s.sent.slice(1, 4).map((d) => [d.REQ_ID, d.ROW_INDEX, d.ROW_TITLE]),
+    [[7, 0, 'T0'], [7, 1, 'T1'], [7, 2, 'T2']]);
+  assert.deepEqual(s.sent[4], { REQ_ID: 7, END_COUNT: 3, END_MORE: 1 });
+  assert.equal(s.sent.length, 5);
+  assert.deepEqual(s.app.listRows(5).map((r) => r.id), ['e0', 'e1', 'e2']);
+});
+
+test('REQ_CONFIRM posts the kept token and toasts "Marked N read" with undo, replacing the undo', async () => {
+  const s = markAllSetup({}, {
+    [PREVIEW]: [preview({ token: 'tokA', total: 7 })],
+    [MARK_ALL]: [{ marked: 7, summary: 'x', undo: { id: 'u9', expires_in: 10 } }],
+    '/api/smartwatch/undo': [{ undone: true }],
+  });
+  await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 6, REQ_ID: 8 });
+  assert.deepEqual(posted(s, MARK_ALL), [{ token: 'tokA' }]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 8, TOAST_TEXT: 'Marked 7 read', TOAST_UNDO: 1, CONFIRM_TOTAL: 7 }]);
+  await s.app.handle({ REQ: 7, REQ_ID: 9 });
+  assert.deepEqual(posted(s, '/api/smartwatch/undo'), [{ id: 'u9' }]);
+});
+
+test('REQ_CONFIRM uses the token once: a second confirm has nothing to confirm', async () => {
+  const s = markAllSetup({}, { [PREVIEW]: [preview()], [MARK_ALL]: [{ marked: 3, undo: { id: 'u1' } }] });
+  await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  await s.app.handle({ REQ: 6, REQ_ID: 8 });
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 6, REQ_ID: 9 });
+  assert.equal(posted(s, MARK_ALL).length, 1);
+  assert.deepEqual(s.sent, [{ REQ_ID: 9, TOAST_TEXT: 'That preview expired', TOAST_UNDO: 0 }]);
+});
+
+test('REQ_CONFIRM answered with an error says how many were marked and that some failed', async () => {
+  const s = markAllSetup({}, {
+    [PREVIEW]: [preview()], [MARK_ALL]: [{ marked: 2, error: 'db locked', undo: { id: 'u1' } }],
+  });
+  await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 6, REQ_ID: 8 });
+  assert.deepEqual(s.sent, [{ REQ_ID: 8, TOAST_TEXT: '2 marked; some failed', TOAST_UNDO: 1, CONFIRM_TOTAL: 2 }]);
+});
+
+test('REQ_CONFIRM answered 410 toasts "That preview expired"', async () => {
+  const gone = Object.assign(new Error('preview expired'), { status: 410, code: 'http' });
+  const s = markAllSetup({}, { [PREVIEW]: [preview()], [MARK_ALL]: [{ reject: gone }] });
+  await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 6, REQ_ID: 8 });
+  assert.deepEqual(s.sent, [{ REQ_ID: 8, TOAST_TEXT: 'That preview expired', TOAST_UNDO: 0 }]);
+});
+
+test('REQ_CONFIRM that cannot reach the server answers an error and keeps the token', async () => {
+  const down = Object.assign(new Error('timeout'), { status: 0, code: 'unreachable' });
+  const s = markAllSetup({}, { [PREVIEW]: [preview({ token: 'tokB' })], [MARK_ALL]: [{ reject: down }, { marked: 3 }] });
+  await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 6, REQ_ID: 8 });
+  assert.equal(s.sent[0].ERR_CODE, 1);
+  await s.app.handle({ REQ: 6, REQ_ID: 9 });
+  assert.deepEqual(posted(s, MARK_ALL), [{ token: 'tokB' }, { token: 'tokB' }]);
+  assert.equal(s.sent[1].TOAST_TEXT, 'Marked 3 read');
+});
+
+test('REQ_CONFIRM is not answered again after a settings save', async () => {
+  const s = markAllSetup({}, { [PREVIEW]: [preview()],
+    [MARK_ALL]: [{ reject: Object.assign(new Error('logged out'), { status: 401, code: 'logged_out' }) }] });
+  await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  await s.app.handle({ REQ: 6, REQ_ID: 8 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+  await s.app.saveSettings({ host: 'mac.local', port: '8476', password: 'pw' }, 'Pebble');
+  assert.deepEqual(s.api.calls.filter((c) => c[0] !== 'login'), []);
+  assert.deepEqual(s.sent, []);
+});
+
+test('an older preview answering after a newer one sends nothing and keeps the newer token', async () => {
+  let release;
+  const late = new Promise((r) => { release = r; });
+  const answers = [() => late, () => Promise.resolve(preview({ token: 'new' }))];
+  const s = markAllSetup({}, { [PREVIEW]: () => answers.shift()(), [MARK_ALL]: [{ marked: 3 }] });
+  const first = s.app.handle({ REQ: 5, REQ_ID: 1, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  await s.app.handle({ REQ: 5, REQ_ID: 2, LIST: 2, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  release(preview({ token: 'old' }));
+  await first;
+  assert.ok(s.sent.every((d) => d.REQ_ID === 2));
+  await s.app.handle({ REQ: 6, REQ_ID: 3 });
+  assert.deepEqual(posted(s, MARK_ALL), [{ token: 'new' }]);
+});

@@ -4,6 +4,7 @@
 #include "glance.h"
 #include "home_cache.h"
 #include "list_window.h"
+#include "markall_window.h"
 #include "proto.h"
 #include "status_layer.h"
 #include "toast.h"
@@ -24,6 +25,8 @@ static bool s_cmux;
 static char s_header[32];
 static char s_undo_label[48];  // the open action menu keeps this pointer
 static uint32_t s_undo_seen;   // toast_undo_count() when the counts were requested
+static bool s_loading;         // a home request is out
+static bool s_mark_all;        // the action menu chose Mark everything read…
 
 static uint8_t s_type_count;
 static char s_type_group[HOME_TYPES_MAX][TYPE_TEXT];
@@ -100,6 +103,7 @@ static const CommReceiver RECEIVER;
 
 static void request_home(void) {
   s_undo_seen = toast_undo_count();
+  s_loading = true;
   show_status(STATUS_LOADING);
   comm_request_home(&RECEIVER);
 }
@@ -117,6 +121,7 @@ static void on_counts(DictionaryIterator *iter) {
   c.fetched_at = (int32_t)time(NULL);
   s_cmux = comm_find_int(iter, MESSAGE_KEY_HOME_CMUX, &v) && v;
   s_counts = c;
+  s_loading = false;
   s_have_counts = true;
   s_fresh = true;
   s_type_count = 0;  // this home's type filters follow
@@ -147,6 +152,7 @@ static void on_message(DictionaryIterator *iter) {
 }
 
 static void on_error(int32_t code, const char *text) {
+  s_loading = false;
   s_fresh = false;
   refresh_view();
   show_status(status_error_text(code, text));
@@ -160,24 +166,35 @@ static void action_refresh(ActionMenu *menu, const ActionMenuItem *item, void *c
   request_home();
 }
 
+// Mark everything read opens a window, so it waits for the menu to close.
 static void action_menu_closed(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
+  if (s_mark_all) {
+    s_mark_all = false;
+    markall_window_push(0, -1);
+  }
 }
 
 static void action_undo(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   toast_undo_now();
 }
 
+static void action_mark_all(ActionMenu *menu, const ActionMenuItem *item, void *context) {
+  s_mark_all = true;
+}
+
 static void open_action_menu(void) {
-  ActionMenuLevel *root = action_menu_level_create(2);
+  ActionMenuLevel *root = action_menu_level_create(3);
   if (!root) {
     return;
   }
+  s_mark_all = false;
   if (toast_undo_pending()) {
     toast_undo_title(s_undo_label, sizeof(s_undo_label), false);
     action_menu_level_add_action(root, s_undo_label, action_undo, NULL);
   }
   action_menu_level_add_action(root, "Refresh", action_refresh, NULL);
+  action_menu_level_add_action(root, "Mark everything read\xE2\x80\xA6", action_mark_all, NULL);
   ActionMenuConfig config = {
       .root_level = root,
       .colors = {.background = GColorCobaltBlue, .foreground = GColorWhite},
@@ -246,9 +263,9 @@ static void double_up_click(ClickRecognizerRef rec, void *context) {
   toast_double_click_up();
 }
 
-// Mark everything read arrives with its confirmation later.
+// Mark everything read, after its confirmation.
 static void double_down_click(ClickRecognizerRef rec, void *context) {
-  vibes_short_pulse();
+  markall_window_push(0, -1);
 }
 
 static void select_click(ClickRecognizerRef rec, void *context) {
@@ -304,11 +321,13 @@ static void window_load(Window *window) {
   request_home();
 }
 
-// Back on screen after an undo answered over another window: the counts it
-// changed are stale (the first appear is load's own request).
+// Back on screen after an undo or a mark all read over another window: the
+// counts it changed are stale (the first appear is load's own request). So
+// are counts still loading for a request another window's displaced.
 static void window_appear(Window *window) {
   toast_attach(window, toast_refresh, NULL);
-  if (s_undo_seen != toast_undo_count()) {
+  bool displaced = s_loading && comm_current_receiver() != &RECEIVER;
+  if (s_undo_seen != toast_undo_count() || displaced) {
     request_home();
   }
 }

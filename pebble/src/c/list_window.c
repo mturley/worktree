@@ -7,16 +7,13 @@
 #include "list_menu.h"
 #include "proto.h"
 #include "reqid.h"
+#include "markall_window.h"
+#include "row_draw.h"
 #include "rowstore.h"
 #include "status_layer.h"
 #include "toast.h"
-#include "watch_time.h"
 
 #define HEADER_H MENU_CELL_BASIC_HEADER_HEIGHT
-#define ROW_H 44
-#define PAD 4
-#define DOT_R 3
-#define TEXT_X 14  // past the unread dot
 #define HEADER_MAX 96
 #define ROW_TITLE_MAX 256  // a row title's byte cap (255) and its NUL
 #define NOTE_MAX 256  // a status text's cap (255) and its NUL
@@ -262,11 +259,26 @@ static void menu_top(void *context) {
   }
 }
 
+static void mark_all(ListWin *w);
+
+static void menu_mark_all(void *context) {
+  mark_all(context);
+}
+
 static const ListMenuCallbacks MENU_CALLBACKS = {
     .on_filters = menu_filters,
     .on_top = menu_top,
     .on_refresh = menu_filters,
+    .on_mark_all = menu_mark_all,
 };
+
+// The action menu's mark all read item: a resource's own list, and the
+// selected resource on Resources, mark "its activity".
+static const char *mark_label(const ListWin *w) {
+  return w->kind == LIST_RESOURCE_ACTIVITY || w->kind == LIST_RESOURCES
+             ? "Mark its activity read\xE2\x80\xA6"
+             : "Mark all read\xE2\x80\xA6";
+}
 
 // ---------- menu layer ----------
 
@@ -283,7 +295,7 @@ static int16_t header_height(MenuLayer *menu, uint16_t section, void *context) {
 }
 
 static int16_t cell_height(MenuLayer *menu, MenuIndex *index, void *context) {
-  return ROW_H;
+  return ROW_DRAW_H;
 }
 
 static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void *context) {
@@ -294,40 +306,13 @@ static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void
 
 static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *context) {
   ListWin *w = context;
-  GRect b = layer_get_bounds(cell);
-  GColor fg = menu_cell_layer_is_highlighted(cell) ? GColorWhite : GColorBlack;
-  graphics_context_set_text_color(ctx, fg);
-  graphics_context_set_fill_color(ctx, fg);
-  GRect text = GRect(TEXT_X, 0, b.size.w - TEXT_X - PAD, b.size.h);
-
   const Row *row = rowstore_get(index->row);
-  if (!row) {
-    // The extra last row (or a gap a lost message left).
-    const char *s = index->row >= rowstore_count() ? extra_row_text(w) : "";
-    graphics_draw_text(ctx, s, fonts_get_system_font(FONT_KEY_GOTHIC_18), text,
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-    return;
-  }
-  bool unread = row->flags & RF_UNREAD;
-  if (unread) {
-    graphics_fill_circle(ctx, GPoint(TEXT_X / 2, 12), DOT_R);
-  }
-  GRect title = GRect(text.origin.x, -2, text.size.w, 22);
-  graphics_draw_text(ctx, row->title,
-                     fonts_get_system_font(unread ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18),
-                     title, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-
-  char age[16];
-  char sub[200];
-  watch_reltime(row->ts, age, sizeof(age));
-  if (row->sub[0] && age[0]) {
-    snprintf(sub, sizeof(sub), "%s \xC2\xB7 %s", row->sub, age);
+  if (row) {
+    row_draw(ctx, cell, row);
   } else {
-    snprintf(sub, sizeof(sub), "%s", row->sub[0] ? row->sub : age);
+    // The extra last row (or a gap a lost message left).
+    row_draw_text(ctx, cell, index->row >= rowstore_count() ? extra_row_text(w) : "");
   }
-  GRect sub_box = GRect(text.origin.x, 20, text.size.w, 20);
-  graphics_draw_text(ctx, sub, fonts_get_system_font(FONT_KEY_GOTHIC_14), sub_box,
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 }
 
 static void selection_changed(MenuLayer *menu, MenuIndex new_index, MenuIndex old_index,
@@ -355,10 +340,23 @@ static void double_up_click(ClickRecognizerRef rec, void *context) {
   toast_double_click_up();
 }
 
-// Mark this list read arrives with its confirmation later; for now it only
-// answers with a vibe.
+// Mark all read for this list as filtered; on Resources, for the selected
+// resource. It always confirms first.
+static void mark_all(ListWin *w) {
+  if (w->kind != LIST_RESOURCES) {
+    markall_window_push(w->kind, -1);
+    return;
+  }
+  uint16_t i = w->menu ? menu_layer_get_selected_index(w->menu).row : 0;
+  if (s_rows_owner != w || !rowstore_get(i)) {
+    vibes_double_pulse();
+    return;
+  }
+  markall_window_push(w->kind, i);
+}
+
 static void double_down_click(ClickRecognizerRef rec, void *context) {
-  vibes_short_pulse();
+  mark_all(context);
 }
 
 static void select_click(ClickRecognizerRef rec, void *context) {
@@ -387,7 +385,7 @@ static void select_click(ClickRecognizerRef rec, void *context) {
 
 static void select_long_click(ClickRecognizerRef rec, void *context) {
   ListWin *w = context;
-  list_menu_open(&MENU_CALLBACKS, w, filtered(w));
+  list_menu_open(&MENU_CALLBACKS, w, filtered(w), mark_label(w));
 }
 
 static void click_config(void *context) {
@@ -446,9 +444,11 @@ static void window_appear(Window *window) {
     w->appeared = true;
     return;
   }
-  // Back over rows an undo (answered while another window was on top) made
-  // stale, or that another list replaced.
-  if (s_rows_owner != w || w->undo_seen != toast_undo_count()) {
+  // Back over rows an undo or a mark all read (while another window was on
+  // top) made stale, that another list replaced, or still loading for a
+  // request another window's request displaced.
+  bool displaced = w->loading && comm_current_receiver() != w->rx;
+  if (s_rows_owner != w || w->undo_seen != toast_undo_count() || displaced) {
     w->keep_row = w->menu ? menu_layer_get_selected_index(w->menu).row : -1;
     load_first_page(w);
   }

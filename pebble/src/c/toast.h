@@ -40,6 +40,11 @@ void toast_undo_now(void);
 // nothing pending -> a double vibe.
 void toast_double_click_up(void);
 
-// How many undo answers have arrived; a window compares it with the value it
+// How many undos (sent or answered) and other server-side changes
+// (toast_note_change) there have been; a window compares it with the value it
 // saw to learn that what it shows (beneath another window) is stale.
 uint32_t toast_undo_count(void);
+
+// Something changed what the windows show (a mark all read landed): each
+// window reloads when it next appears, as after an undo.
+void toast_note_change(void);

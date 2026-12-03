@@ -23,7 +23,10 @@ src/c/main.c             start-up; the AppMessage inbox drops stale REQ_IDs and 
 src/c/comm.c             requests to the phone: REQ_IDs, the window that asked, a busy-outbox slot
 src/c/home_window.c      Home: three MenuLayer rows, cached counts, the hold-Select action menu
 src/c/list_window.c      Activity, Tasks, Resources, resource activity: one window type, paged rows
-src/c/list_menu.c        a list's hold-Select action menu: filters, Type ▸, Jump to top, Refresh
+src/c/list_menu.c        a list's hold-Select action menu: filters, Type ▸, Jump to top, Refresh, Mark all read…
+src/c/markall_window.c   mark all read's confirmation (its preview): its own rows, ✓ on an action bar
+src/c/row_draw.c         one list row's drawing, shared by the lists and the confirmation
+resources/images/        the action bar's check icon (a bitmap: the fonts may lack a ✓ glyph)
 src/c/filters_store.c    the list filters, persisted (first launch: unread only)
 src/c/status_layer.c     the centered state line ("Loading…", errors), never a blank screen
 src/c/glance.c           the launcher's app glance
@@ -107,6 +110,14 @@ phone-to-watch message carries `REQ_ID`; the watch drops any that is not the one
   list request that a newer one for the same list overtook, refuses a later page of a list it
   doesn't remember (the watch then reloads page 0), and fetches the home first when a `TYPES`
   mask arrives before it knows the type keys.
+- `REQ_PREVIEW` (`LIST`, `INDEX`, `FILTERS`, `TYPES`) posts `/mark-all/preview` for the screen's
+  scope: `LIST` 0 is Home (`all`, filters ignored); `INDEX` < 0 is the list itself (Activity:
+  `activity` with its filters; resource activity: its `resource` with the filters; Tasks:
+  `tasks`); `INDEX` >= 0 is a row: a task (`task`), an event (its `resource`, unfiltered, from its
+  detail or read with `/event`), or on Resources the selected resource. Nothing to mark is the
+  toast "Nothing unread here"; otherwise `CONFIRM_*`, the rows (remembered as `LIST_CONFIRM`) and
+  an end. PKJS keeps the newest preview's token; `REQ_CONFIRM` posts it to `/mark-all` once and
+  answers a toast carrying `CONFIRM_TOTAL` = marked (410: "That preview expired").
 
 ## Tests
 

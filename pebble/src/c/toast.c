@@ -253,6 +253,10 @@ uint32_t toast_undo_count(void) {
   return s_undo_count;
 }
 
+void toast_note_change(void) {
+  s_undo_count++;
+}
+
 void toast_double_click_up(void) {
   if (!toast_undo_pending()) {
     vibes_double_pulse();

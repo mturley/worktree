@@ -72,7 +72,13 @@
       "NOW"
     ],
     "resources": {
-      "media": []
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_CHECK",
+          "file": "images/check.png"
+        }
+      ]
     }
   }
 }

@@ -1,6 +1,7 @@
 #include "detail_window.h"
 
 #include "comm.h"
+#include "markall_window.h"
 #include "proto.h"
 #include "rowstore.h"
 #include "status_layer.h"
@@ -9,6 +10,9 @@
 
 #define PAD 6
 #define REPEAT_MS 100
+#define LONG_MS 500
+#define MENU_ITEMS 4  // Undo, Mark …, and room for Task 8's two
+#define LABEL_MAX 48
 #define TITLE_MAX 256
 #define SUB_MAX 160
 #define BODY_MAX 2401
@@ -28,8 +32,11 @@ static struct {
   uint16_t index;
   int32_t ts;
   uint32_t flags;      // DETAIL_FLAGS: what Select may do
+  bool is_task;        // a task's detail (else an event's)
   bool loaded;         // the detail arrived
+  bool loading;        // a detail request is out
   bool acting;         // a mark is out
+  uint32_t undo_seen;  // toast_undo_count() when the detail was requested
   char title[TITLE_MAX];
   char sub[SUB_MAX + 16];  // sub, " · ", age
   char body[BODY_MAX];
@@ -99,6 +106,7 @@ static void show_detail(DictionaryIterator *iter) {
     scroll_layer_set_content_offset(s_d.scroll, offset, false);
   }
   s_d.loaded = true;
+  s_d.loading = false;
   rowstore_set_flags(s_d.index, (uint32_t)flags);
   show_full(NULL);
 }
@@ -134,6 +142,7 @@ static void on_error(int32_t code, const char *text) {
     return;
   }
   s_d.acting = false;
+  s_d.loading = false;
   const char *msg = status_error_text(code, text);
   if (s_d.loaded && code != ERR_LOGGED_OUT && code != ERR_NOT_CONFIGURED) {
     toast_show(msg, false);
@@ -144,10 +153,94 @@ static void on_error(int32_t code, const char *text) {
 
 static const CommReceiver RECEIVER = {on_message, on_error};
 
+static void request_detail(void) {
+  s_d.undo_seen = toast_undo_count();
+  s_d.loading = true;
+  comm_request_detail(&RECEIVER, s_d.list_kind, s_d.index);
+}
+
 // After an undo, whatever it undid may be this event's own flags.
 static void toast_refresh(void *context) {
   if (s_d.window && s_d.loaded) {
-    comm_request_detail(&RECEIVER, s_d.list_kind, s_d.index);
+    request_detail();
+  }
+}
+
+// ---------- mark all read and the action menu ----------
+
+// Slack messages are never marked from the watch, and a detail not yet
+// loaded can't say what it is.
+static bool can_mark_all(void) {
+  return s_d.loaded && (s_d.is_task || row_kind(s_d.flags) != 'S');
+}
+
+// An event: its resource's unread; a task: its unread activity. It always
+// confirms first.
+static void mark_all(void) {
+  if (!can_mark_all()) {
+    vibes_double_pulse();
+    return;
+  }
+  markall_window_push(s_d.list_kind, s_d.index);
+}
+
+// What a menu item does, as its action_data. Items that open a window wait
+// for the menu to close (s_after_menu).
+enum { ITEM_UNDO = 1, ITEM_MARK_ALL };
+
+static char s_undo_label[LABEL_MAX];  // the open menu keeps this pointer
+static uintptr_t s_after_menu;
+
+static void menu_act(ActionMenu *menu, const ActionMenuItem *item, void *context) {
+  uintptr_t what = (uintptr_t)action_menu_item_get_action_data(item);
+  if (what == ITEM_UNDO) {
+    toast_undo_now();
+  } else {
+    s_after_menu = what;
+  }
+}
+
+static void menu_closed(ActionMenu *menu, const ActionMenuItem *item, void *context) {
+  action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
+  uintptr_t what = s_after_menu;
+  s_after_menu = 0;
+  if (what == ITEM_MARK_ALL && s_d.window) {
+    mark_all();
+  }
+}
+
+static void open_action_menu(void) {
+  ActionMenuLevel *root = action_menu_level_create(MENU_ITEMS);
+  if (!root) {
+    return;
+  }
+  s_after_menu = 0;
+  uint16_t n = 0;
+  if (toast_undo_pending()) {
+    toast_undo_title(s_undo_label, sizeof(s_undo_label), false);
+    action_menu_level_add_action(root, s_undo_label, menu_act, (void *)ITEM_UNDO);
+    n++;
+  }
+  if (can_mark_all()) {
+    n++;
+    action_menu_level_add_action(root,
+                                 s_d.is_task ? "Mark its activity read\xE2\x80\xA6"
+                                             : "Mark resource read\xE2\x80\xA6",
+                                 menu_act, (void *)ITEM_MARK_ALL);
+  }
+  if (n == 0) {
+    action_menu_hierarchy_destroy(root, NULL, NULL);
+    vibes_double_pulse();
+    return;
+  }
+  ActionMenuConfig config = {
+      .root_level = root,
+      .colors = {.background = GColorCobaltBlue, .foreground = GColorWhite},
+      .align = ActionMenuAlignCenter,
+      .did_close = menu_closed,
+  };
+  if (!action_menu_open(&config)) {
+    action_menu_hierarchy_destroy(root, NULL, NULL);
   }
 }
 
@@ -179,13 +272,23 @@ static void double_up_click(ClickRecognizerRef rec, void *context) {
   toast_double_click_up();
 }
 
-// The window's own provider, not the scroll layer's, so later tasks can add
-// double clicks beside the scrolling.
+static void double_down_click(ClickRecognizerRef rec, void *context) {
+  mark_all();
+}
+
+static void select_long_click(ClickRecognizerRef rec, void *context) {
+  open_action_menu();
+}
+
+// The window's own provider, not the scroll layer's, to have double clicks
+// beside the scrolling.
 static void click_config(void *context) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, REPEAT_MS, up_click);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, REPEAT_MS, down_click);
   window_multi_click_subscribe(BUTTON_ID_UP, 2, 2, 0, true, double_up_click);
+  window_multi_click_subscribe(BUTTON_ID_DOWN, 2, 2, 0, true, double_down_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
+  window_long_click_subscribe(BUTTON_ID_SELECT, LONG_MS, select_long_click, NULL);
 }
 
 // ---------- window ----------
@@ -223,11 +326,18 @@ static void window_load(Window *window) {
     show_full(STATUS_FAILED);
     return;
   }
-  comm_request_detail(&RECEIVER, s_d.list_kind, s_d.index);
+  request_detail();
 }
 
+// Back on screen after a mark all read or an undo over another window, or
+// with its request displaced by another window's: ask again. (The first
+// appear follows load's own request.)
 static void window_appear(Window *window) {
   toast_attach(window, toast_refresh, NULL);
+  bool displaced = s_d.loading && comm_current_receiver() != &RECEIVER;
+  if ((s_d.loaded && s_d.undo_seen != toast_undo_count()) || displaced) {
+    request_detail();
+  }
 }
 
 static void window_unload(Window *window) {
@@ -258,7 +368,10 @@ void detail_window_push(uint8_t list_kind, uint16_t index, int32_t ts) {
   s_d.index = index;
   s_d.ts = ts;
   s_d.flags = 0;
+  const Row *row = rowstore_get(index);
+  s_d.is_task = list_kind == LIST_TASKS || (row && (row->flags & RF_TASK));
   s_d.loaded = false;
+  s_d.loading = false;
   s_d.acting = false;
   s_d.window = window_create();
   if (!s_d.window) {
