@@ -2,14 +2,16 @@
 
 #include "filters_store.h"
 #include "home_window.h"
+#include "toast.h"
 
 #define CHECK " \xE2\x9C\x93"  // " ✓"
 #define MORE " \xE2\x96\xB8"   // " ▸"
 #define LABEL_MAX 48
-#define ROOT_ITEMS 5
+#define ROOT_ITEMS 6
 
 // The ActionMenu keeps label pointers, not copies, so the labels of the one
 // open menu live here until it closes.
+static char s_undo_label[LABEL_MAX];
 static char s_unread_label[LABEL_MAX];
 static char s_humans_label[LABEL_MAX];
 static char s_type_labels[HOME_TYPES_MAX][LABEL_MAX];
@@ -21,7 +23,8 @@ static void *s_context;
 // What an item does, as its action_data: a FB_* bit, a type index, or one of
 // these.
 enum {
-  ITEM_UNREAD = 1,
+  ITEM_UNDO = 1,
+  ITEM_UNREAD,
   ITEM_HUMANS,
   ITEM_CLEAR_TYPES,
   ITEM_TOP,
@@ -37,6 +40,9 @@ static void act(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   uintptr_t what = (uintptr_t)action_menu_item_get_action_data(item);
   Filters f = filters_store_get();
   switch (what) {
+    case ITEM_UNDO:
+      toast_undo_now();
+      return;
     case ITEM_TOP:
       s_cb->on_top(s_context);
       return;
@@ -112,6 +118,10 @@ void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filter
   }
   s_cb = cb;
   s_context = context;
+  if (toast_undo_pending()) {
+    toast_undo_title(s_undo_label, sizeof(s_undo_label), false);
+    add(root, s_undo_label, ITEM_UNDO);
+  }
   if (with_filters) {
     Filters f = filters_store_get();
     set_label(s_unread_label, "Unread only", f.bits & FB_UNREAD_ONLY);

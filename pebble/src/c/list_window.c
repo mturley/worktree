@@ -9,6 +9,7 @@
 #include "reqid.h"
 #include "rowstore.h"
 #include "status_layer.h"
+#include "toast.h"
 #include "watch_time.h"
 
 #define HEADER_H MENU_CELL_BASIC_HEADER_HEIGHT
@@ -42,6 +43,7 @@ typedef struct {
   int32_t keep_row;        // the row to select again once reloaded; -1 none
   char note[NOTE_MAX];     // a failed next page: the last row says why
   bool restarted;          // reloaded for a later page's ERR_HTTP, no later page since
+  uint32_t undo_seen;      // toast_undo_count() when the rows were last requested
 } ListWin;
 
 static ListWin s_lists[LIST_RESOURCE_ACTIVITY + 1];  // by LIST_*
@@ -118,6 +120,7 @@ static void request_page(ListWin *w) {
 // Starts again from page 0: the rows go now, so the old list's late rows
 // can't mix with the new one's (comm makes them stale too).
 static void load_first_page(ListWin *w) {
+  w->undo_seen = toast_undo_count();
   rowstore_reset();
   s_rows_owner = w;
   if (w->menu && w->keep_row < 0) {
@@ -235,6 +238,17 @@ static const CommReceiver RECEIVERS[ARRAY_LENGTH(s_lists)] = {
                                 on_error_LIST_RESOURCE_ACTIVITY},
 };
 
+// An undo's answer arrived while this list is on top: reload page 0, keeping
+// the selected row.
+static void toast_refresh(void *context) {
+  ListWin *w = context;
+  if (s_rows_owner != w || !w->window) {
+    return;
+  }
+  w->keep_row = w->menu ? menu_layer_get_selected_index(w->menu).row : -1;
+  load_first_page(w);
+}
+
 // ---------- action menu ----------
 
 static void menu_filters(void *context) {
@@ -337,9 +351,13 @@ static void down_click(ClickRecognizerRef rec, void *context) {
   move(context, false);
 }
 
-// Double clicks: undo (Up) and mark this list read (Down) arrive with their
-// confirmations later; for now they only answer with a vibe.
-static void double_click(ClickRecognizerRef rec, void *context) {
+static void double_up_click(ClickRecognizerRef rec, void *context) {
+  toast_double_click_up();
+}
+
+// Mark this list read arrives with its confirmation later; for now it only
+// answers with a vibe.
+static void double_down_click(ClickRecognizerRef rec, void *context) {
   vibes_short_pulse();
 }
 
@@ -375,8 +393,8 @@ static void select_long_click(ClickRecognizerRef rec, void *context) {
 static void click_config(void *context) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, REPEAT_MS, up_click);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, REPEAT_MS, down_click);
-  window_multi_click_subscribe(BUTTON_ID_UP, 2, 2, 0, true, double_click);
-  window_multi_click_subscribe(BUTTON_ID_DOWN, 2, 2, 0, true, double_click);
+  window_multi_click_subscribe(BUTTON_ID_UP, 2, 2, 0, true, double_up_click);
+  window_multi_click_subscribe(BUTTON_ID_DOWN, 2, 2, 0, true, double_down_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
   window_long_click_subscribe(BUTTON_ID_SELECT, LONG_MS, select_long_click, NULL);
 }
@@ -423,11 +441,14 @@ static void window_load(Window *window) {
 // closing changes nothing, so it reloads nothing.
 static void window_appear(Window *window) {
   ListWin *w = list_of(window);
+  toast_attach(window, toast_refresh, w);
   if (!w->appeared) {
     w->appeared = true;
     return;
   }
-  if (s_rows_owner != w) {
+  // Back over rows an undo (answered while another window was on top) made
+  // stale, or that another list replaced.
+  if (s_rows_owner != w || w->undo_seen != toast_undo_count()) {
     w->keep_row = w->menu ? menu_layer_get_selected_index(w->menu).row : -1;
     load_first_page(w);
   }
@@ -436,6 +457,7 @@ static void window_appear(Window *window) {
 static void window_unload(Window *window) {
   ListWin *w = list_of(window);
   comm_cancel(w->rx);
+  toast_detach(window);
   if (s_rows_owner == w) {
     rowstore_reset();
     s_rows_owner = NULL;

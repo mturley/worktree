@@ -197,3 +197,8 @@ bool comm_request_action(const CommReceiver *from, uint8_t list_kind, uint16_t i
   };
   return comm_request(&r);
 }
+
+bool comm_request_undo(const CommReceiver *from) {
+  CommRequest r = {.from = from, .req = REQ_UNDO};
+  return comm_request(&r);
+}

@@ -42,7 +42,10 @@ function createApp(deps) {
     // Per LIST kind, the newest list request's number: an older one's
     // answer is dropped (it would put rows under indexes the watch no longer
     // has).
-    listSeq: {}
+    listSeq: {},
+    // The newest mark's undo ({id, ...}) or null. One level deep: a new mark
+    // replaces it, and an undo that reached the server uses it up.
+    undo: null
   };
 
   function typeKeysOf(res) {
@@ -242,6 +245,7 @@ function createApp(deps) {
     return api.post(read ? '/api/smartwatch/event-read' : '/api/smartwatch/event-unread',
       { id: row.id, ts: row.mark_ts }).then(function(res) {
       row.unread = res && typeof res.unread === 'boolean' ? res.unread : !read;
+      state.undo = res && res.undo && res.undo.id ? res.undo : null;
       var toast = protocol.toastDict(reqId, read ? 'Marked read' : 'Marked unread', res && res.undo);
       toast.DETAIL_FLAGS = protocol.flagsOf(row);
       return [toast];
@@ -253,12 +257,40 @@ function createApp(deps) {
     });
   }
 
+  // Undoes the remembered mark. Anything the server answers (done, changed
+  // since, too late) uses the undo up and is a toast; a server that could not
+  // be reached keeps it for another try. The watch reloads what it shows.
+  function undo(payload, reqId) {
+    var u = state.undo;
+    if (!u) {
+      return Promise.resolve([protocol.toastDict(reqId, 'Nothing to undo', false)]);
+    }
+    return api.post('/api/smartwatch/undo', { id: u.id }).then(function() {
+      if (state.undo === u) state.undo = null;
+      return [protocol.toastDict(reqId, 'Undone', false)];
+    }, function(err) {
+      if (!err || err.code !== 'http') {
+        throw err;
+      }
+      if (state.undo === u) state.undo = null;
+      var text = err.message;
+      if (err.status === 410) {
+        text = 'Too late to undo';
+      } else if (err.status === 409 && !/^\d+ of \d+/.test(text)) {
+        // A single entry changed; a multi-entry undo's message names the count.
+        text = "Couldn't undo: it changed since";
+      }
+      return [protocol.toastDict(reqId, text, false)];
+    });
+  }
+
   var handlers = {};
   handlers[C.REQ_HOME] = { run: home, replay: true };
   handlers[C.REQ_LIST] = { run: list, replay: true };
   handlers[C.REQ_DETAIL] = { run: detail, replay: true };
   // A mark is never answered again after a settings save: it may have landed.
   handlers[C.REQ_ACTION] = { run: action, replay: false };
+  handlers[C.REQ_UNDO] = { run: undo, replay: false };
 
   function sendAll(dicts) {
     return dicts.reduce(function(chain, dict) {

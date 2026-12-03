@@ -502,3 +502,124 @@ test('a mark is not answered again after a settings save', async () => {
   assert.deepEqual(s.api.calls.filter((c) => c[0] !== 'login'), []);
   assert.deepEqual(s.sent, []);
 });
+
+// ---------- undo ----------
+
+async function markOnce(s, index, id) {
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: index, ACTION: 1 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+}
+
+function undoSetup(post) {
+  return detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] }, post);
+}
+
+function markPost(ids) {
+  return (path) => path === '/api/smartwatch/undo'
+    ? Promise.resolve({ undone: true })
+    : Promise.resolve({ unread: false, undo: { id: ids.shift(), summary: 'Marked read', expires_in: 10 } });
+}
+
+test('REQ_UNDO posts the remembered undo id and toasts "Undone"', async () => {
+  const s = undoSetup(markPost(['u1']));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  assert.deepEqual(s.api.calls, [['post', '/api/smartwatch/undo', { id: 'u1' }]]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 4, TOAST_TEXT: 'Undone', TOAST_UNDO: 0 }]);
+});
+
+test('REQ_UNDO uses the undo once: a second one has nothing to undo', async () => {
+  const s = undoSetup(markPost(['u1']));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+  await s.app.handle({ REQ: 7, REQ_ID: 5 });
+  assert.deepEqual(s.api.calls, []);
+  assert.deepEqual(s.sent, [{ REQ_ID: 5, TOAST_TEXT: 'Nothing to undo', TOAST_UNDO: 0 }]);
+});
+
+test('a new mark replaces the remembered undo', async () => {
+  const s = undoSetup(markPost(['u1', 'u2']));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await markOnce(s, 3);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  assert.deepEqual(s.api.calls, [['post', '/api/smartwatch/undo', { id: 'u2' }]]);
+});
+
+test('REQ_UNDO with nothing remembered toasts "Nothing to undo" and posts nothing', async () => {
+  const s = undoSetup();
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  assert.deepEqual(s.api.calls, []);
+  assert.deepEqual(s.sent, [{ REQ_ID: 4, TOAST_TEXT: 'Nothing to undo', TOAST_UNDO: 0 }]);
+});
+
+test('REQ_UNDO answered 409 toasts "Couldn\'t undo: it changed since"', async () => {
+  const conflict = Object.assign(new Error('it changed since, so it was left alone'), { status: 409, code: 'http' });
+  const s = undoSetup((path) => path === '/api/smartwatch/undo' ? Promise.reject(conflict) : markPost(['u1'])(path));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  assert.deepEqual(s.sent, [{ REQ_ID: 4, TOAST_TEXT: "Couldn't undo: it changed since", TOAST_UNDO: 0 }]);
+});
+
+test('REQ_UNDO of a multi-entry undo answered 409 toasts the server\'s message with the count', async () => {
+  const msg = '2 of 5 could not be undone: they changed since, so they were left alone; the rest were undone';
+  const conflict = Object.assign(new Error(msg), { status: 409, code: 'http' });
+  const s = undoSetup((path) => path === '/api/smartwatch/undo' ? Promise.reject(conflict) : markPost(['u1'])(path));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  assert.equal(s.sent[0].TOAST_TEXT, msg);
+});
+
+test('REQ_UNDO answered 410 toasts "Too late to undo"', async () => {
+  const gone = Object.assign(new Error('this can no longer be undone'), { status: 410, code: 'http' });
+  const s = undoSetup((path) => path === '/api/smartwatch/undo' ? Promise.reject(gone) : markPost(['u1'])(path));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  assert.deepEqual(s.sent, [{ REQ_ID: 4, TOAST_TEXT: 'Too late to undo', TOAST_UNDO: 0 }]);
+});
+
+test('REQ_UNDO that cannot reach the server answers an error and keeps the undo', async () => {
+  const down = Object.assign(new Error('timeout'), { status: 0, code: 'unreachable' });
+  let fail = true;
+  const s = undoSetup((path) => path === '/api/smartwatch/undo'
+    ? (fail ? Promise.reject(down) : Promise.resolve({ undone: true })) : markPost(['u1'])(path));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  assert.equal(s.sent[0].ERR_CODE, 1);
+  fail = false;
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 7, REQ_ID: 5 });
+  assert.equal(s.sent[0].TOAST_TEXT, 'Undone');
+});
+
+test('a mark answered without an undo forgets the remembered one', async () => {
+  const s = undoSetup((path, body) => body.id === 'e0'
+    ? Promise.resolve({ unread: false, undo: { id: 'u1', summary: 'x', expires_in: 10 } })
+    : Promise.resolve({ unread: false }));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await markOnce(s, 3);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  assert.equal(s.sent[0].TOAST_TEXT, 'Nothing to undo');
+});
+
+test('REQ_UNDO is not answered again after a settings save', async () => {
+  const s = undoSetup(markPost(['u1']));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+  await s.app.saveSettings({ host: 'mac.local', port: '8476', password: '' }, 'Pebble');
+  assert.deepEqual(s.api.calls, []);
+  assert.deepEqual(s.sent, []);
+});

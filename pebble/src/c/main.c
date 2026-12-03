@@ -9,6 +9,7 @@
 #include "home_window.h"
 #include "proto.h"
 #include "reqid.h"
+#include "toast.h"
 
 static void inbox_received(DictionaryIterator *iter, void *context) {
   int32_t id;
@@ -56,6 +57,7 @@ static void init(void) {
 }
 
 static void deinit(void) {
+  toast_deinit();
   home_window_destroy();
 }
 

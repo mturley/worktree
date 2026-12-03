@@ -6,6 +6,7 @@
 #include "list_window.h"
 #include "proto.h"
 #include "status_layer.h"
+#include "toast.h"
 #include "watch_time.h"
 
 #define HEADER_H MENU_CELL_BASIC_HEADER_HEIGHT
@@ -21,6 +22,8 @@ static bool s_have_counts;  // from the cache or the server
 static bool s_fresh;        // from the server, this run, and no error since
 static bool s_cmux;
 static char s_header[32];
+static char s_undo_label[48];  // the open action menu keeps this pointer
+static uint32_t s_undo_seen;   // toast_undo_count() when the counts were requested
 
 static uint8_t s_type_count;
 static char s_type_group[HOME_TYPES_MAX][TYPE_TEXT];
@@ -96,6 +99,7 @@ static void refresh_view(void) {
 static const CommReceiver RECEIVER;
 
 static void request_home(void) {
+  s_undo_seen = toast_undo_count();
   show_status(STATUS_LOADING);
   comm_request_home(&RECEIVER);
 }
@@ -160,10 +164,18 @@ static void action_menu_closed(ActionMenu *menu, const ActionMenuItem *item, voi
   action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
 }
 
+static void action_undo(ActionMenu *menu, const ActionMenuItem *item, void *context) {
+  toast_undo_now();
+}
+
 static void open_action_menu(void) {
-  ActionMenuLevel *root = action_menu_level_create(1);
+  ActionMenuLevel *root = action_menu_level_create(2);
   if (!root) {
     return;
+  }
+  if (toast_undo_pending()) {
+    toast_undo_title(s_undo_label, sizeof(s_undo_label), false);
+    action_menu_level_add_action(root, s_undo_label, action_undo, NULL);
   }
   action_menu_level_add_action(root, "Refresh", action_refresh, NULL);
   ActionMenuConfig config = {
@@ -203,18 +215,67 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
   menu_cell_basic_draw(ctx, cell, ROW_TITLES[index->row], s_have_counts ? sub : NULL, NULL);
 }
 
-static void select_click(MenuLayer *menu, MenuIndex *index, void *context) {
+static void open_selected(void) {
   static const uint8_t LISTS[HOME_ROW_COUNT] = {LIST_ACTIVITY, LIST_TASKS, LIST_RESOURCES};
-  if (index->row < HOME_ROW_COUNT) {
-    list_window_push(LISTS[index->row], 0, NULL);
+  if (!s_menu) {
+    return;
+  }
+  uint16_t row = menu_layer_get_selected_index(s_menu).row;
+  if (row < HOME_ROW_COUNT) {
+    list_window_push(LISTS[row], 0, NULL);
   }
 }
 
-static void select_long_click(MenuLayer *menu, MenuIndex *index, void *context) {
+// ---------- buttons ----------
+
+static void move(bool up) {
+  if (s_menu) {
+    menu_layer_set_selected_next(s_menu, up, MenuRowAlignCenter, true);
+  }
+}
+
+static void up_click(ClickRecognizerRef rec, void *context) {
+  move(true);
+}
+
+static void down_click(ClickRecognizerRef rec, void *context) {
+  move(false);
+}
+
+static void double_up_click(ClickRecognizerRef rec, void *context) {
+  toast_double_click_up();
+}
+
+// Mark everything read arrives with its confirmation later.
+static void double_down_click(ClickRecognizerRef rec, void *context) {
+  vibes_short_pulse();
+}
+
+static void select_click(ClickRecognizerRef rec, void *context) {
+  open_selected();
+}
+
+static void select_long_click(ClickRecognizerRef rec, void *context) {
   open_action_menu();
 }
 
+// The window's own click config, not the menu's, to have double clicks beside
+// the single ones (as the lists do).
+static void click_config(void *context) {
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, 100, up_click);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 100, down_click);
+  window_multi_click_subscribe(BUTTON_ID_UP, 2, 2, 0, true, double_up_click);
+  window_multi_click_subscribe(BUTTON_ID_DOWN, 2, 2, 0, true, double_down_click);
+  window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 500, select_long_click, NULL);
+}
+
 // ---------- window ----------
+
+// An undo's answer arrived while Home is on top.
+static void toast_refresh(void *context) {
+  request_home();
+}
 
 static void window_load(Window *window) {
   Layer *root = window_get_root_layer(window);
@@ -228,11 +289,9 @@ static void window_load(Window *window) {
                                                .get_cell_height = cell_height,
                                                .draw_header = draw_header,
                                                .draw_row = draw_row,
-                                               .select_click = select_click,
-                                               .select_long_click = select_long_click,
                                            });
     menu_layer_set_highlight_colors(s_menu, GColorCobaltBlue, GColorWhite);
-    menu_layer_set_click_config_onto_window(s_menu, window);
+    window_set_click_config_provider(window, click_config);
     layer_add_child(root, menu_layer_get_layer(s_menu));
   }
   s_status = status_layer_create(bounds);
@@ -245,8 +304,18 @@ static void window_load(Window *window) {
   request_home();
 }
 
+// Back on screen after an undo answered over another window: the counts it
+// changed are stale (the first appear is load's own request).
+static void window_appear(Window *window) {
+  toast_attach(window, toast_refresh, NULL);
+  if (s_undo_seen != toast_undo_count()) {
+    request_home();
+  }
+}
+
 static void window_unload(Window *window) {
   comm_cancel(&RECEIVER);
+  toast_detach(window);
   status_layer_destroy(s_status);
   s_status = NULL;
   if (s_menu) {
@@ -263,6 +332,7 @@ void home_window_push(void) {
     }
     window_set_window_handlers(s_window, (WindowHandlers){
                                              .load = window_load,
+                                             .appear = window_appear,
                                              .unload = window_unload,
                                          });
   }

@@ -4,11 +4,10 @@
 #include "proto.h"
 #include "rowstore.h"
 #include "status_layer.h"
+#include "toast.h"
 #include "watch_time.h"
 
 #define PAD 6
-#define TOAST_H 44
-#define TOAST_MS 2000
 #define REPEAT_MS 100
 #define TITLE_MAX 256
 #define SUB_MAX 160
@@ -25,7 +24,6 @@ static struct {
   TextLayer *sub_layer;
   TextLayer *body_layer;
   StatusLayer *status;
-  AppTimer *toast_timer;
   uint8_t list_kind;
   uint16_t index;
   int32_t ts;
@@ -41,7 +39,7 @@ static char row_kind(uint32_t flags) {
   return (char)((flags & KIND_MASK) >> RF_KIND_SHIFT);
 }
 
-// ---------- status line and toast ----------
+// ---------- status line ----------
 
 static GRect full_frame(void) {
   return layer_get_bounds(window_get_root_layer(s_d.window));
@@ -54,27 +52,6 @@ static void show_full(const char *text) {
   }
   status_layer_set_frame(s_d.status, full_frame());
   status_layer_set_text(s_d.status, text);
-}
-
-static void toast_done(void *context) {
-  s_d.toast_timer = NULL;
-  if (s_d.status) {
-    status_layer_set_text(s_d.status, NULL);
-  }
-}
-
-// A strip at the bottom for 2 s. (Task 6 replaces this with the toast layer.)
-static void show_toast(const char *text) {
-  if (!s_d.status) {
-    return;
-  }
-  GRect b = full_frame();
-  status_layer_set_frame(s_d.status, GRect(0, b.size.h - TOAST_H, b.size.w, TOAST_H));
-  status_layer_set_text(s_d.status, text);
-  if (s_d.toast_timer) {
-    app_timer_cancel(s_d.toast_timer);
-  }
-  s_d.toast_timer = app_timer_register(TOAST_MS, toast_done, NULL);
 }
 
 // ---------- content ----------
@@ -115,8 +92,14 @@ static void show_detail(DictionaryIterator *iter) {
   text_layer_set_text(s_d.title_layer, s_d.title);
   text_layer_set_text(s_d.sub_layer, s_d.sub);
   text_layer_set_text(s_d.body_layer, s_d.body);
+  // A refresh (after an undo) keeps the reader's place.
+  GPoint offset = s_d.loaded ? scroll_layer_get_content_offset(s_d.scroll) : GPointZero;
   layout();
+  if (s_d.loaded) {
+    scroll_layer_set_content_offset(s_d.scroll, offset, false);
+  }
   s_d.loaded = true;
+  rowstore_set_flags(s_d.index, (uint32_t)flags);
   show_full(NULL);
 }
 
@@ -141,7 +124,9 @@ static void on_message(DictionaryIterator *iter) {
     s_d.flags = (uint32_t)flags;
     rowstore_set_flags(s_d.index, (uint32_t)flags);
   }
-  show_toast(toast);
+  int32_t undo = 0;
+  comm_find_int(iter, MESSAGE_KEY_TOAST_UNDO, &undo);
+  toast_show(toast, undo != 0);
 }
 
 static void on_error(int32_t code, const char *text) {
@@ -151,13 +136,20 @@ static void on_error(int32_t code, const char *text) {
   s_d.acting = false;
   const char *msg = status_error_text(code, text);
   if (s_d.loaded && code != ERR_LOGGED_OUT && code != ERR_NOT_CONFIGURED) {
-    show_toast(msg);
+    toast_show(msg, false);
   } else {
     show_full(msg);
   }
 }
 
 static const CommReceiver RECEIVER = {on_message, on_error};
+
+// After an undo, whatever it undid may be this event's own flags.
+static void toast_refresh(void *context) {
+  if (s_d.window && s_d.loaded) {
+    comm_request_detail(&RECEIVER, s_d.list_kind, s_d.index);
+  }
+}
 
 // ---------- buttons ----------
 
@@ -183,11 +175,16 @@ static void select_click(ClickRecognizerRef rec, void *context) {
   }
 }
 
+static void double_up_click(ClickRecognizerRef rec, void *context) {
+  toast_double_click_up();
+}
+
 // The window's own provider, not the scroll layer's, so later tasks can add
 // double clicks beside the scrolling.
 static void click_config(void *context) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, REPEAT_MS, up_click);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, REPEAT_MS, down_click);
+  window_multi_click_subscribe(BUTTON_ID_UP, 2, 2, 0, true, double_up_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
 }
 
@@ -229,12 +226,13 @@ static void window_load(Window *window) {
   comm_request_detail(&RECEIVER, s_d.list_kind, s_d.index);
 }
 
+static void window_appear(Window *window) {
+  toast_attach(window, toast_refresh, NULL);
+}
+
 static void window_unload(Window *window) {
   comm_cancel(&RECEIVER);
-  if (s_d.toast_timer) {
-    app_timer_cancel(s_d.toast_timer);
-    s_d.toast_timer = NULL;
-  }
+  toast_detach(window);
   status_layer_destroy(s_d.status);
   s_d.status = NULL;
   TextLayer **layers[3] = {&s_d.title_layer, &s_d.sub_layer, &s_d.body_layer};
@@ -268,6 +266,7 @@ void detail_window_push(uint8_t list_kind, uint16_t index, int32_t ts) {
   }
   window_set_window_handlers(s_d.window, (WindowHandlers){
                                              .load = window_load,
+                                             .appear = window_appear,
                                              .unload = window_unload,
                                          });
   window_stack_push(s_d.window, true);

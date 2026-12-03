@@ -47,6 +47,9 @@ bool comm_request_detail(const CommReceiver *from, uint8_t list_kind, uint16_t i
 bool comm_request_action(const CommReceiver *from, uint8_t list_kind, uint16_t index,
                          uint8_t action);
 
+// Asks the phone to undo the newest mark. Its answer is a toast (TOAST_TEXT).
+bool comm_request_undo(const CommReceiver *from);
+
 // Drops from's pending request and makes its in-flight one stale.
 void comm_cancel(const CommReceiver *from);
 
