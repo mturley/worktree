@@ -168,9 +168,97 @@ function createApp(deps) {
     });
   }
 
+  // The remembered row a detail or action request names (LIST + INDEX), or
+  // null: the list was reloaded or PKJS restarted since the watch showed it.
+  function rowFor(payload) {
+    var entry = state.lists[payload.LIST];
+    var row = entry && entry.rows[payload.INDEX];
+    return row || null;
+  }
+
+  function gone() {
+    return { code: 'http', message: 'That item is gone: go back and reopen it' };
+  }
+
+  // A task's detail text: its description, then the subtask and blocker
+  // counts when there are any, then its links one per line.
+  function taskBody(t) {
+    var counts = [];
+    if (t.subtasks_total > 0) {
+      counts.push('Subtasks ' + (t.subtasks_done || 0) + '/' + t.subtasks_total);
+    }
+    if (t.open_blockers > 0) {
+      counts.push(t.open_blockers + ' blocked');
+    }
+    var parts = [];
+    if (t.description) parts.push(t.description);
+    if (counts.length) parts.push(counts.join(' \u00b7 '));
+    if (t.links && t.links.length) parts.push(t.links.join('\n'));
+    return parts.join('\n\n');
+  }
+
+  function detail(payload, reqId) {
+    var row = rowFor(payload);
+    if (!row || payload.LIST === C.LIST_RESOURCES) {
+      return Promise.reject(gone());
+    }
+    var taskId = payload.LIST === C.LIST_TASKS ? row.id : row.task_id;
+    if (taskId) {
+      return api.get('/api/smartwatch/task', { id: String(taskId) }).then(function(t) {
+        t = t || {};
+        return [protocol.detailDict(reqId, {
+          title: t.title, sub: t.sub, body: taskBody(t), kind: t.kind, unread: t.unread,
+          can_mark: t.can_mark, cmux_switchable: t.cmux_switchable, task_id: t.task_id
+        })];
+      });
+    }
+    return api.get('/api/smartwatch/event', { id: String(row.id) }).then(function(e) {
+      e = e || {};
+      // The list's row may predate a rewrite of the event; a mark needs the
+      // current timestamp.
+      if (typeof e.mark_ts === 'string') {
+        row.mark_ts = e.mark_ts;
+      }
+      return [protocol.detailDict(reqId, {
+        title: e.title, sub: e.sub, body: e.body, kind: e.kind, unread: e.unread,
+        can_mark: e.can_mark, cmux_switchable: e.cmux_switchable
+      })];
+    });
+  }
+
+  // Marks the event row read or unread. The remembered row's unread follows
+  // the server's answer, and the watch gets the row's new flags to update its
+  // own copy of the list row and the detail's. A refusal by the server (not an
+  // unreachable or logged-out one) is a toast, not an error screen.
+  function action(payload, reqId) {
+    var row = rowFor(payload);
+    var read = payload.ACTION === C.ACT_READ;
+    if (!row || (!read && payload.ACTION !== C.ACT_UNREAD)) {
+      return Promise.reject(gone());
+    }
+    if (row.kind === 'S' || !row.can_mark || row.task_id || !row.mark_ts) {
+      return Promise.reject({ code: 'http', message: 'This can\'t be marked' });
+    }
+    return api.post(read ? '/api/smartwatch/event-read' : '/api/smartwatch/event-unread',
+      { id: row.id, ts: row.mark_ts }).then(function(res) {
+      row.unread = res && typeof res.unread === 'boolean' ? res.unread : !read;
+      var toast = protocol.toastDict(reqId, read ? 'Marked read' : 'Marked unread', res && res.undo);
+      toast.DETAIL_FLAGS = protocol.flagsOf(row);
+      return [toast];
+    }, function(err) {
+      if (err && err.code === 'http') {
+        return [protocol.toastDict(reqId, err.message, false)];
+      }
+      throw err;
+    });
+  }
+
   var handlers = {};
   handlers[C.REQ_HOME] = { run: home, replay: true };
   handlers[C.REQ_LIST] = { run: list, replay: true };
+  handlers[C.REQ_DETAIL] = { run: detail, replay: true };
+  // A mark is never answered again after a settings save: it may have landed.
+  handlers[C.REQ_ACTION] = { run: action, replay: false };
 
   function sendAll(dicts) {
     return dicts.reduce(function(chain, dict) {

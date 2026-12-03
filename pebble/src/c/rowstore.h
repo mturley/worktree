@@ -28,3 +28,7 @@ const Row *rowstore_get(uint16_t index);
 
 // True once the store holds ROWSTORE_MAX rows.
 bool rowstore_full(void);
+
+// Replaces the flags of the row at index (an unread mark's new state). False
+// when there is no such row.
+bool rowstore_set_flags(uint16_t index, uint32_t flags);

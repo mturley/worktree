@@ -39,6 +39,14 @@ bool comm_request_home(const CommReceiver *from);
 bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, uint16_t page,
                        uint16_t resource_index);
 
+// Asks for the detail of row `index` of list `list_kind` (the phone remembers
+// the rows it sent; the watch never holds an id).
+bool comm_request_detail(const CommReceiver *from, uint8_t list_kind, uint16_t index);
+
+// Asks the phone to do ACT_* to row `index` of list `list_kind`.
+bool comm_request_action(const CommReceiver *from, uint8_t list_kind, uint16_t index,
+                         uint8_t action);
+
 // Drops from's pending request and makes its in-flight one stale.
 void comm_cancel(const CommReceiver *from);
 

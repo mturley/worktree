@@ -1,6 +1,7 @@
 #include "list_window.h"
 
 #include "comm.h"
+#include "detail_window.h"
 #include "filters_store.h"
 #include "home_window.h"
 #include "list_menu.h"
@@ -356,10 +357,14 @@ static void select_click(ClickRecognizerRef rec, void *context) {
     return;
   }
   const Row *row = rowstore_get(i);
-  if (row && w->kind == LIST_RESOURCES) {
-    list_window_push(LIST_RESOURCE_ACTIVITY, i, row->title);
+  if (!row) {
+    return;
   }
-  // Event and task details open here in a later task.
+  if (w->kind == LIST_RESOURCES) {
+    list_window_push(LIST_RESOURCE_ACTIVITY, i, row->title);
+  } else {
+    detail_window_push(w->kind, i, row->ts);
+  }
 }
 
 static void select_long_click(ClickRecognizerRef rec, void *context) {

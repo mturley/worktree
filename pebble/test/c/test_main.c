@@ -41,6 +41,9 @@ static void test_rowstore(void) {
   CHECK(strcmp(rowstore_get(1)->title, "replaced") == 0);
   CHECK(rowstore_count() == 3);
 
+  CHECK(rowstore_set_flags(1, 7) && rowstore_get(1)->flags == 7);
+  CHECK(strcmp(rowstore_get(1)->title, "replaced") == 0 && rowstore_get(1)->ts == 99);
+  CHECK(!rowstore_set_flags(3, 1) && !rowstore_set_flags(500, 1));
   CHECK(rowstore_set(99, "last", "", 0, 0));
   CHECK(rowstore_count() == 100);
   CHECK(rowstore_full());

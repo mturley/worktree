@@ -66,3 +66,11 @@ const Row *rowstore_get(uint16_t index) {
 bool rowstore_full(void) {
   return s_count >= ROWSTORE_MAX;
 }
+
+bool rowstore_set_flags(uint16_t index, uint32_t flags) {
+  if (index >= s_count || !s_rows[index].title) {
+    return false;
+  }
+  s_rows[index].flags = flags;
+  return true;
+}

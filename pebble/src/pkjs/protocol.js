@@ -124,6 +124,7 @@ function filterQuery(filters, typeKeys) {
 
 module.exports = {
   consts: C,
+  flagsOf: flagsOf,
   rowDict: rowDict,
   endDict: endDict,
   errorDict: errorDict,

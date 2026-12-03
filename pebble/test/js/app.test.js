@@ -367,3 +367,138 @@ test('a type filter before any home fetches the home first for the type keys, se
   assert.ok(sent.every((d) => d.HOME_ACT_UNREAD === undefined && d.TF_INDEX === undefined));
   assert.deepEqual(sent[sent.length - 1], { REQ_ID: 8, END_COUNT: 1, END_MORE: 0 });
 });
+
+// ---------- REQ_DETAIL and REQ_ACTION ----------
+
+function detailSetup(pages, post) {
+  const s = listSetup(pages);
+  s.api.post = function(path, body) {
+    s.api.calls.push(['post', path, body]);
+    return post ? post(path, body) : Promise.resolve({ unread: false });
+  };
+  return s;
+}
+
+function markRows() {
+  return [
+    { id: 'e0', title: 'T0', sub: 'S0', ts: 1000, unread: true, kind: 'P', can_mark: true, mark_ts: '2026-01-01T00:00:00Z' },
+    { id: 'e1', title: 'T1', sub: 'S1', ts: 1001, unread: false, kind: 'S', can_mark: false },
+    { id: 'task:5', title: 'T2', sub: 'S2', ts: 1002, unread: true, kind: 'J', task_id: 7 },
+    { id: 'e3', title: 'T3', sub: 'S3', ts: 1003, unread: true, kind: 'P', can_mark: true, mark_ts: '2026-03-03T00:00:00Z' },
+  ];
+}
+
+async function openActivity(s) {
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 1, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+}
+
+test('REQ_DETAIL of an activity row asks GET /event and sends its title, sub, body and flags', async () => {
+  const s = detailSetup({
+    '/api/smartwatch/activity': [{ rows: markRows(), next: '' }],
+    '/api/smartwatch/event': [{ id: 'e3', title: 'Full title', sub: 'octo · PR', ts: 5, unread: true,
+      can_mark: true, mark_ts: '2026-04-04T00:00:00Z', kind: 'P', body: 'Hello body' }],
+  });
+  await openActivity(s);
+  await s.app.handle({ REQ: 3, REQ_ID: 2, LIST: 1, INDEX: 3 });
+  assert.deepEqual(s.api.calls, [['get', '/api/smartwatch/event', { id: 'e3' }]]);
+  assert.deepEqual(s.sent, [{
+    REQ_ID: 2, DETAIL_TITLE: 'Full title', DETAIL_SUB: 'octo · PR', DETAIL_BODY: 'Hello body',
+    DETAIL_FLAGS: 1 | 2 | (80 << 8),
+  }]);
+});
+
+test('REQ_DETAIL of an activity row with a task_id asks GET /task for that task', async () => {
+  const s = detailSetup({
+    '/api/smartwatch/activity': [{ rows: markRows(), next: '' }],
+    '/api/smartwatch/task': [{ id: '7', kind: 'T', title: 'T7 Do it', sub: 'in progress', ts: 9, unread: false,
+      description: 'Desc', subtasks_done: 1, subtasks_total: 3, open_blockers: 2, links: ['PR one', 'br'] }],
+  });
+  await openActivity(s);
+  await s.app.handle({ REQ: 3, REQ_ID: 2, LIST: 1, INDEX: 2 });
+  assert.deepEqual(s.api.calls, [['get', '/api/smartwatch/task', { id: '7' }]]);
+  assert.equal(s.sent[0].DETAIL_TITLE, 'T7 Do it');
+  assert.equal(s.sent[0].DETAIL_BODY, 'Desc\n\nSubtasks 1/3 · 2 blocked\n\nPR one\nbr');
+  assert.equal(s.sent[0].DETAIL_FLAGS, 84 << 8);
+});
+
+test('REQ_DETAIL of a task row asks GET /task by the row id; no subtasks or blockers adds no line', async () => {
+  const s = detailSetup({
+    '/api/smartwatch/tasks': [{ rows: [{ id: '12', title: 'T12 x', sub: '', ts: 1, unread: false, kind: 'T' }], next: '' }],
+    '/api/smartwatch/task': [{ kind: 'T', title: 'T12 x', sub: 'open', description: '', subtasks_total: 0, open_blockers: 0, links: [] }],
+  });
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, FILTERS: 0, TYPES: 0, PAGE: 0 });
+  s.api.calls.length = 0;
+  await s.app.handle({ REQ: 3, REQ_ID: 2, LIST: 2, INDEX: 0 });
+  assert.deepEqual(s.api.calls, [['get', '/api/smartwatch/task', { id: '12' }]]);
+  assert.equal(s.sent[s.sent.length - 1].DETAIL_BODY, '');
+});
+
+test('REQ_DETAIL for a row that is not remembered answers an error', async () => {
+  const s = detailSetup({});
+  await s.app.handle({ REQ: 3, REQ_ID: 2, LIST: 1, INDEX: 3 });
+  assert.deepEqual(s.api.calls, []);
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0].ERR_CODE, 3);
+});
+
+test('REQ_ACTION ACT_READ posts the row id and mark_ts, then toasts with undo and the new flags', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    () => Promise.resolve({ unread: false, undo: { id: 'u1', summary: 'Marked read', expires_in: 10 } }));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 1 });
+  assert.deepEqual(s.api.calls, [['post', '/api/smartwatch/event-read', { id: 'e0', ts: '2026-01-01T00:00:00Z' }]]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 3, TOAST_TEXT: 'Marked read', TOAST_UNDO: 1, DETAIL_FLAGS: 2 | (80 << 8) }]);
+  assert.equal(s.app.listRows(1)[0].unread, false);
+});
+
+test('REQ_ACTION ACT_UNREAD posts /event-unread and keeps the remembered row in step', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    () => Promise.resolve({ unread: true }));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 1 + 2, ACTION: 2 });
+  assert.deepEqual(s.api.calls, [['post', '/api/smartwatch/event-unread', { id: 'e3', ts: '2026-03-03T00:00:00Z' }]]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 3, TOAST_TEXT: 'Marked unread', TOAST_UNDO: 0, DETAIL_FLAGS: 1 | 2 | (80 << 8) }]);
+  assert.equal(s.app.listRows(1)[3].unread, true);
+});
+
+test('REQ_ACTION refused by the server (409) sends its message as a toast without undo', async () => {
+  const err = Object.assign(new Error('That event changed: reopen it'), { status: 409, code: 'http' });
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] }, () => Promise.reject(err));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 1 });
+  assert.deepEqual(s.sent, [{ REQ_ID: 3, TOAST_TEXT: 'That event changed: reopen it', TOAST_UNDO: 0 }]);
+  assert.equal(s.app.listRows(1)[0].unread, true);
+});
+
+test('REQ_ACTION that cannot reach the server answers an error, not a toast', async () => {
+  const err = Object.assign(new Error('timeout'), { status: 0, code: 'unreachable' });
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] }, () => Promise.reject(err));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 1 });
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0].ERR_CODE, 1);
+});
+
+test('REQ_ACTION on a Slack row, a row that cannot be marked or an unknown row posts nothing', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] });
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 1, ACTION: 1 });
+  await s.app.handle({ REQ: 4, REQ_ID: 4, LIST: 1, INDEX: 2, ACTION: 1 });
+  await s.app.handle({ REQ: 4, REQ_ID: 5, LIST: 1, INDEX: 9, ACTION: 1 });
+  assert.deepEqual(s.api.calls, []);
+  assert.deepEqual(s.sent.map((d) => d.ERR_CODE), [3, 3, 3]);
+});
+
+test('a mark is not answered again after a settings save', async () => {
+  const s = detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] },
+    () => Promise.reject(Object.assign(new Error('logged out'), { status: 401, code: 'logged_out' })));
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 1 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+  await s.app.saveSettings({ host: 'mac.local', port: '8476', password: 'pw' }, 'Pebble');
+  assert.deepEqual(s.api.calls.filter((c) => c[0] !== 'login'), []);
+  assert.deepEqual(s.sent, []);
+});

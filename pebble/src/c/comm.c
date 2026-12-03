@@ -174,3 +174,26 @@ bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, u
   };
   return comm_request(&r);
 }
+
+bool comm_request_detail(const CommReceiver *from, uint8_t list_kind, uint16_t index) {
+  CommRequest r = {
+      .from = from,
+      .req = REQ_DETAIL,
+      .n_params = 2,
+      .params = {{MESSAGE_KEY_LIST, list_kind}, {MESSAGE_KEY_INDEX, index}},
+  };
+  return comm_request(&r);
+}
+
+bool comm_request_action(const CommReceiver *from, uint8_t list_kind, uint16_t index,
+                         uint8_t action) {
+  CommRequest r = {
+      .from = from,
+      .req = REQ_ACTION,
+      .n_params = 3,
+      .params = {{MESSAGE_KEY_LIST, list_kind},
+                 {MESSAGE_KEY_INDEX, index},
+                 {MESSAGE_KEY_ACTION, action}},
+  };
+  return comm_request(&r);
+}
