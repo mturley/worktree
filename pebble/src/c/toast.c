@@ -11,6 +11,7 @@
 #define TICK_MS 250
 #define TEXT_MAX 256
 #define BAR_W 70
+#define BAR_MIN_W 20
 #define BAR_H 8
 #define DOT_R 4
 
@@ -62,12 +63,26 @@ static void draw_offer(GContext *ctx, GRect b) {
   x += hold.w + 6;
   graphics_fill_circle(ctx, GPoint(x + DOT_R, 22 + 10), DOT_R);
   x += 2 * DOT_R + 5;
-  graphics_draw_text(ctx, "for Undo", small, GRect(x, 22, b.size.w - PAD - BAR_W - 4 - x, 18),
+  // The hint is measured and drawn whole; the countdown bar takes what is
+  // left (at most BAR_W, at least BAR_MIN_W), since the toast is narrower than
+  // the screen by the icon strip.
+  GSize tail = graphics_text_layout_get_content_size("for Undo", small, GRect(0, 0, 100, 18),
+                                                     GTextOverflowModeTrailingEllipsis,
+                                                     GTextAlignmentLeft);
+  graphics_draw_text(ctx, "for Undo", small, GRect(x, 22, tail.w + 2, 18),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  int16_t bar_x = x + tail.w + 2 + 4;
+  int16_t bar_w = b.size.w - PAD - bar_x;
+  if (bar_w > BAR_W) {
+    bar_w = BAR_W;
+  }
+  if (bar_w < BAR_MIN_W) {
+    bar_w = BAR_MIN_W;
+  }
   int32_t left = undo_left();
-  GRect bar = GRect(b.size.w - PAD - BAR_W, 27, BAR_W, BAR_H);
+  GRect bar = GRect(b.size.w - PAD - bar_w, 27, bar_w, BAR_H);
   graphics_draw_rect(ctx, bar);
-  bar.size.w = (int16_t)((BAR_W * left) / UNDO_MS);
+  bar.size.w = (int16_t)((bar_w * left) / UNDO_MS);
   graphics_fill_rect(ctx, bar, 0, GCornerNone);
 }
 
