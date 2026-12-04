@@ -405,6 +405,7 @@ func (s *Server) smartwatchMarkAll(handle, token string) (swMarkResult, error) {
 		return out, err
 	}
 	var restores []func() error
+	changed := map[string]bool{} // events whose mark the undo would take back
 	var firstErr error
 	fail := func(err error) {
 		if firstErr == nil {
@@ -430,6 +431,10 @@ func (s *Server) smartwatchMarkAll(handle, token string) (swMarkResult, error) {
 			}
 			out.Marked += len(op.Events)
 			if ch.Previous == nil || *ch.Previous != ch.Current || len(ch.ClearedUnread) > 0 {
+				// The move covers every listed event of the resource.
+				for _, ev := range op.Events {
+					changed[ev.ID] = true
+				}
 				t, id := op.ResType, op.ResID
 				restores = append(restores, func() error {
 					return unread.Restore(s.DB, t, id, ch.Current, ch.Previous, ch.ClearedUnread...)
@@ -445,6 +450,7 @@ func (s *Server) smartwatchMarkAll(handle, token string) (swMarkResult, error) {
 			}
 			out.Marked++
 			if ch.Changed {
+				changed[ev.ID] = true
 				restores = append(restores, func() error {
 					_, err := s.RestoreEventRead(ch.ID, ch.TS, ch.Previous)
 					return err
@@ -454,12 +460,23 @@ func (s *Server) smartwatchMarkAll(handle, token string) (swMarkResult, error) {
 	}
 	out.Summary = fmt.Sprintf("Marked %d read", out.Marked)
 	if len(restores) > 0 {
+		// The undo's preview describes what the undo changes: the events
+		// whose mark landed and changed something, in listed order.
+		var undoRows []swRow
+		for _, r := range rows {
+			if changed[r.ID] {
+				undoRows = append(undoRows, r)
+			}
+		}
 		info := swUndoInfo{
 			Summary:  out.Summary,
-			Action:   fmt.Sprintf("Mark %d unread again", out.Marked),
-			Question: fmt.Sprintf("Mark these %d unread again?", out.Marked),
-			Total:    out.Marked,
-			Rows:     rows,
+			Action:   fmt.Sprintf("Mark %d unread again", len(changed)),
+			Question: fmt.Sprintf("Mark these %d unread again?", len(changed)),
+			Total:    len(changed),
+			Rows:     undoRows,
+		}
+		if len(changed) == 1 {
+			info.Question = "Mark this unread again?"
 		}
 		u := s.swUndos().put(handle, info, func() error {
 			// Each entry is restored if it can be, as the web UI's undoAll

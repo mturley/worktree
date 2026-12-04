@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -259,4 +260,45 @@ func TestSwUndoPreviewRefusals(t *testing.T) {
 	id = put()
 	now = now.Add(swUndoKeep + time.Second)
 	gone(a.Token, "?id="+id) // expired
+}
+
+func swMarkAllUndoFor(t *testing.T, h http.Handler, token string) swUndo {
+	t.Helper()
+	rec := swWatchCall(h, token, "POST", "/api/smartwatch/mark-all/preview", `{"kind":"activity"}`)
+	var p swPreview
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	rec = swWatchCall(h, token, "POST", "/api/smartwatch/mark-all", `{"token":"`+p.Token+`"}`)
+	var res swMarkResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || res.Undo == nil {
+		t.Fatalf("mark-all %d %s", rec.Code, rec.Body)
+	}
+	return *res.Undo
+}
+
+func TestSwUndoPreviewMarkAllOneEvent(t *testing.T) {
+	t.Parallel()
+	_, conn, h := swWatchFixture(t)
+	insertEvent(t, conn, "e1", swFuture(1), "github", "pr_comment", "c", "pr", "o/r#1", "u1")
+	w := smartwatchLogin(t, h, "Pebble")
+	u := swMarkAllUndoFor(t, h, w.Token)
+	got := swUndoPreviewGet(t, h, w.Token, u.ID)
+	if u.Action != "Mark 1 unread again" || got.Question != "Mark this unread again?" || got.Total != 1 || len(got.Rows) != 1 {
+		t.Fatalf("undo %+v preview %+v", u, got)
+	}
+}
+
+func TestSwUndoPreviewMarkAllMore(t *testing.T) {
+	t.Parallel()
+	_, conn, h := swWatchFixture(t)
+	for i := 1; i <= 23; i++ {
+		insertEvent(t, conn, fmt.Sprintf("e%d", i), swFuture(i), "github", "pr_comment", "c", "pr", "o/r#1", "u1")
+	}
+	w := smartwatchLogin(t, h, "Pebble")
+	u := swMarkAllUndoFor(t, h, w.Token)
+	got := swUndoPreviewGet(t, h, w.Token, u.ID)
+	if got.Total != 23 || len(got.Rows) != 20 || got.More != 3 || got.Question != "Mark these 23 unread again?" {
+		t.Fatalf("preview total %d rows %d more %d %q", got.Total, len(got.Rows), got.More, got.Question)
+	}
 }
