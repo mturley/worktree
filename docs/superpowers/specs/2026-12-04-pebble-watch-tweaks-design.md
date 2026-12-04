@@ -74,8 +74,10 @@ first on-wrist use of v1.1.0. Builds on
   `GET /api/smartwatch/undo/preview?token=<undo token>` → count, the
   question, up to 20 rows (same row shape and caps as the mark-all preview).
   The watch reuses `markall_window` for it rather than a second list screen.
-- **Undo of a single mark** asks "Mark '<title>' unread again?" (or read) in
-  `confirm_dialog`, from the same preview (one row).
+- **Undo of a single mark** uses the same confirmation with one entry:
+  "Mark this unread again?" (or read) above the event's row. (Plan-time
+  simplification of "confirm_dialog with the title in the question": one
+  screen for every undo, and a long title is not cut to fit a sentence.)
 - The menu's undo item text says the effect too: "Undo: mark 12 unread
   again", not the past-tense toast text.
 - **Single toggle in an event detail** (Select) stays one press with no
