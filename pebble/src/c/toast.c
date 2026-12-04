@@ -229,6 +229,10 @@ void toast_undo_hold(bool held) {
   }
 }
 
+void toast_undo_forget(void) {
+  s_pending = false;
+}
+
 bool toast_undo_pending(void) {
   return pending_open();
 }

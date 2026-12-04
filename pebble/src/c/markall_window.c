@@ -234,6 +234,11 @@ static void on_toast(DictionaryIterator *iter, const char *text) {
   if (comm_find_int(iter, MESSAGE_KEY_CONFIRM_TOTAL, &marked) && marked > 0) {
     vibes_short_pulse();
   }
+  if (s_m.undo) {
+    // "Nothing to undo" / "Too late": the phone has no undo left, so the
+    // offer must not come back when this window releases its hold.
+    toast_undo_forget();
+  }
   toast_show_answer(iter, text);
   close_window();
 }

@@ -40,6 +40,9 @@ void toast_show_answer(DictionaryIterator *iter, const char *text);
 // does nothing.
 void toast_undo_hold(bool held);
 
+// Drops the pending undo (not the toast): the phone said it has none.
+void toast_undo_forget(void);
+
 // "Undo: <action>" (the server's UNDO_ACTION, else the toast text); cut on a
 // UTF-8 boundary to fit n.
 void toast_undo_title(char *out, size_t n);
