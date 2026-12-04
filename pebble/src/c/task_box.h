@@ -9,7 +9,7 @@
 typedef enum { TB_NONE, TB_NOT_STARTED, TB_IN_PROGRESS, TB_DONE } TaskBoxState;
 
 // GColor.argb bytes, tinted like the web UI's priority colours.
-#define TB_COLOR_HIGH 0xF9    // SunsetOrange, near Mantine red-4
+#define TB_COLOR_HIGH 0xF5    // SunsetOrange (255,85,85), near Mantine red-4
 #define TB_COLOR_MEDIUM 0xF8  // ChromeYellow, near amber-4
 #define TB_COLOR_LOW 0xC6     // CobaltBlue, near blue-8
 #define TB_COLOR_NONE 0xC0    // black
