@@ -26,6 +26,7 @@ static char s_header[32];
 static char s_undo_label[48];  // the open action menu keeps this pointer
 static uint32_t s_undo_seen;   // toast_undo_count() when the counts were requested
 static bool s_loading;         // a home request is out
+static bool s_undo;            // the action menu chose Undo (confirmed first)
 static bool s_mark_all;        // the action menu chose Mark everything read…
 static bool s_logout;          // the action menu chose Log out
 
@@ -183,9 +184,13 @@ static void log_out(void) {
   comm_request_logout(&RECEIVER);
 }
 
-// Mark everything read opens a window, so it waits for the menu to close.
+// Undo and Mark everything read open a window, so it waits for the menu to close.
 static void action_menu_closed(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
+  if (s_undo) {
+    s_undo = false;
+    markall_window_push_undo();
+  }
   if (s_mark_all) {
     s_mark_all = false;
     markall_window_push(0, -1);
@@ -197,7 +202,7 @@ static void action_menu_closed(ActionMenu *menu, const ActionMenuItem *item, voi
 }
 
 static void action_undo(ActionMenu *menu, const ActionMenuItem *item, void *context) {
-  toast_undo_now();
+  s_undo = true;
 }
 
 static void action_log_out(ActionMenu *menu, const ActionMenuItem *item, void *context) {
@@ -214,9 +219,10 @@ static void open_action_menu(void) {
     return;
   }
   s_mark_all = false;
+  s_undo = false;
   s_logout = false;
   if (toast_undo_pending()) {
-    toast_undo_title(s_undo_label, sizeof(s_undo_label), false);
+    toast_undo_title(s_undo_label, sizeof(s_undo_label));
     action_menu_level_add_action(root, s_undo_label, action_undo, NULL);
   }
   action_menu_level_add_action(root, "Refresh", action_refresh, NULL);
@@ -286,15 +292,6 @@ static void down_click(ClickRecognizerRef rec, void *context) {
   move(false);
 }
 
-static void double_up_click(ClickRecognizerRef rec, void *context) {
-  toast_double_click_up();
-}
-
-// Mark everything read, after its confirmation.
-static void double_down_click(ClickRecognizerRef rec, void *context) {
-  markall_window_push(0, -1);
-}
-
 static void select_click(ClickRecognizerRef rec, void *context) {
   open_selected();
 }
@@ -303,13 +300,10 @@ static void select_long_click(ClickRecognizerRef rec, void *context) {
   open_action_menu();
 }
 
-// The window's own click config, not the menu's, to have double clicks beside
-// the single ones (as the lists do).
+// The window's own click config, not the menu's (as the lists have).
 static void click_config(void *context) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 100, up_click);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 100, down_click);
-  window_multi_click_subscribe(BUTTON_ID_UP, 2, 2, 0, true, double_up_click);
-  window_multi_click_subscribe(BUTTON_ID_DOWN, 2, 2, 0, true, double_down_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
   window_long_click_subscribe(BUTTON_ID_SELECT, 500, select_long_click, NULL);
 }

@@ -429,10 +429,6 @@ static void down_click(ClickRecognizerRef rec, void *context) {
   move(context, false);
 }
 
-static void double_up_click(ClickRecognizerRef rec, void *context) {
-  toast_double_click_up();
-}
-
 // Mark all read for this list as filtered; on Resources, for the selected
 // resource. It always confirms first.
 static void mark_all(ListWin *w) {
@@ -450,10 +446,6 @@ static void mark_all(ListWin *w) {
     return;
   }
   markall_window_push(w->kind, i);
-}
-
-static void double_down_click(ClickRecognizerRef rec, void *context) {
-  mark_all(context);
 }
 
 static void select_click(ClickRecognizerRef rec, void *context) {
@@ -495,8 +487,6 @@ static void select_long_click(ClickRecognizerRef rec, void *context) {
 static void click_config(void *context) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, REPEAT_MS, up_click);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, REPEAT_MS, down_click);
-  window_multi_click_subscribe(BUTTON_ID_UP, 2, 2, 0, true, double_up_click);
-  window_multi_click_subscribe(BUTTON_ID_DOWN, 2, 2, 0, true, double_down_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
   window_long_click_subscribe(BUTTON_ID_SELECT, LONG_MS, select_long_click, NULL);
 }
@@ -525,8 +515,8 @@ static void window_load(Window *window) {
     menu_layer_set_highlight_colors(w->menu, GColorCobaltBlue, GColorWhite);
     layer_add_child(root, menu_layer_get_layer(w->menu));
   }
-  // The window's own click config, not the menu's: Up/Down repeat and
-  // double-click (see docs/reverse-engineering/pebble-platform.md).
+  // The window's own click config, not the menu's: Up/Down repeat
+  // (see docs/reverse-engineering/pebble-platform.md).
   window_set_click_config_provider_with_context(window, click_config, w);
   w->status = status_layer_create(bounds);
   if (w->status) {

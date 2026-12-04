@@ -90,7 +90,9 @@ kitchen-sink's "List holds" demo (pebble-apps), Dec 2026:
   repeats, so a list whose Up/Down take long presses loses hold-to-fast-scroll. (Setups 2 and 3.)
 - **Repeating clicks and double clicks coexist**: `window_single_repeating_click_subscribe` plus
   `window_multi_click_subscribe(button, 2, 2, 0, true, …)` keeps fast scrolling and responsive
-  single clicks, with the double click as a separate event. (Setup 4; the watch app uses it.)
+  single clicks, with the double click as a separate event. (Setup 4. The watch app no longer uses
+  double clicks: two quick taps read as one and undid a mark all, so every action is a single click,
+  a hold, or an action-menu item.)
 - With a long- or multi-click handler on a button, its single click fires on release, not on
   press (it has to wait to tell them apart). In practice it still feels responsive.
 - **Back** can't take a long or repeating handler: holding Back always exits the app.

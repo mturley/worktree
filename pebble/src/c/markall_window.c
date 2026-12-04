@@ -13,6 +13,7 @@
 #define ROWS_MAX 20  // the server previews the first 20
 #define REPEAT_MS 100
 #define HEADER_TITLE_H 30
+#define TITLE_MAX_H 60  // two lines of Gothic 24 bold
 #define SUMMARY_MAX_H 44  // two lines of Gothic 18
 #define NOTE_PAD 8
 #define TEXT_PAD 6
@@ -25,11 +26,12 @@ static struct {
   ActionBarLayer *bar;
   GBitmap *check;
   StatusLayer *status;
+  bool undo;        // undoing the newest mark, not marking all read
   uint8_t list_kind;
   int32_t index;
   bool ready;       // the whole preview arrived: Select confirms
   bool confirming;  // the confirm is out
-  char title[32];   // "Mark N read?"
+  char title[64];   // "Mark N read?", or the undo's question
   char summary[TEXT_MAX];
   char notes[NOTES_MAX][48];  // "and N more", "Filters keep N unread.", Slack's line
   uint8_t n_notes;
@@ -125,11 +127,17 @@ static uint16_t num_rows(MenuLayer *menu, uint16_t section, void *context) {
   return s_m.ready ? s_m.n_rows + s_m.n_notes : 0;
 }
 
+// An undo's question can take two lines; "Mark N read?" keeps one.
+static int16_t title_height(void) {
+  int16_t h = text_height(s_m.title, FONT_KEY_GOTHIC_24_BOLD, TITLE_MAX_H);
+  return h > HEADER_TITLE_H ? h : HEADER_TITLE_H;
+}
+
 static int16_t header_height(MenuLayer *menu, uint16_t section, void *context) {
   if (!s_m.ready) {
     return 0;
   }
-  return HEADER_TITLE_H + text_height(s_m.summary, FONT_KEY_GOTHIC_18, SUMMARY_MAX_H) + 6;
+  return title_height() + text_height(s_m.summary, FONT_KEY_GOTHIC_18, SUMMARY_MAX_H) + 6;
 }
 
 static int16_t cell_height(MenuLayer *menu, MenuIndex *index, void *context) {
@@ -145,10 +153,10 @@ static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void
   int16_t w = b.size.w - 2 * TEXT_PAD;
   graphics_context_set_text_color(ctx, GColorBlack);
   graphics_draw_text(ctx, s_m.title, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                     GRect(TEXT_PAD, -2, w, HEADER_TITLE_H), GTextOverflowModeTrailingEllipsis,
+                     GRect(TEXT_PAD, -2, w, title_height()), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentLeft, NULL);
   graphics_draw_text(ctx, s_m.summary, fonts_get_system_font(FONT_KEY_GOTHIC_18),
-                     GRect(TEXT_PAD, HEADER_TITLE_H - 4, w, SUMMARY_MAX_H),
+                     GRect(TEXT_PAD, title_height() - 4, w, SUMMARY_MAX_H),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   graphics_context_set_stroke_color(ctx, GColorBlack);
   graphics_draw_line(ctx, GPoint(0, b.size.h - 1), GPoint(b.size.w, b.size.h - 1));
@@ -185,7 +193,14 @@ static void on_confirmation(DictionaryIterator *iter) {
   comm_find_int(iter, MESSAGE_KEY_CONFIRM_KEPT, &kept);
   comm_find_int(iter, MESSAGE_KEY_CONFIRM_SLACK, &slack);
   const char *summary = comm_find_str(iter, MESSAGE_KEY_CONFIRM_SUMMARY);
-  snprintf(s_m.title, sizeof(s_m.title), "Mark %ld read?", (long)total);
+  const char *title = comm_find_str(iter, MESSAGE_KEY_CONFIRM_TITLE);
+  if (title && title[0]) {
+    snprintf(s_m.title, sizeof(s_m.title), "%s", title);
+  } else if (s_m.undo) {
+    snprintf(s_m.title, sizeof(s_m.title), "Undo?");
+  } else {
+    snprintf(s_m.title, sizeof(s_m.title), "Mark %ld read?", (long)total);
+  }
   snprintf(s_m.summary, sizeof(s_m.summary), "%s", summary ? summary : "");
   s_m.n_notes = 0;
   if (more > 0) {
@@ -215,12 +230,11 @@ static void on_end(void) {
 // confirm (CONFIRM_TOTAL is how many it marked). Either way the confirmation
 // is done.
 static void on_toast(DictionaryIterator *iter, const char *text) {
-  int32_t undo = 0, marked;
-  comm_find_int(iter, MESSAGE_KEY_TOAST_UNDO, &undo);
+  int32_t marked;
   if (comm_find_int(iter, MESSAGE_KEY_CONFIRM_TOTAL, &marked) && marked > 0) {
     vibes_short_pulse();
   }
-  toast_show(text, undo != 0);
+  toast_show_answer(iter, text);
   close_window();
 }
 
@@ -280,6 +294,12 @@ static void select_click(ClickRecognizerRef rec, void *context) {
     return;
   }
   s_m.confirming = true;
+  if (s_m.undo) {
+    // The undo's own request answers with its toast; this window is done.
+    toast_undo_now();
+    close_window();
+    return;
+  }
   set_check(false);  // shows the confirm is out
   // The windows beneath reload as they appear, even if Back leaves before
   // the answer (the mark may land all the same).
@@ -328,7 +348,11 @@ static void window_load(Window *window) {
     show_status(STATUS_FAILED);
     return;
   }
-  comm_request_preview(&RECEIVER, s_m.list_kind, s_m.index, filters_store_get());
+  if (s_m.undo) {
+    comm_request_undo_preview(&RECEIVER);
+  } else {
+    comm_request_preview(&RECEIVER, s_m.list_kind, s_m.index, filters_store_get());
+  }
 }
 
 static void window_appear(Window *window) {
@@ -337,6 +361,9 @@ static void window_appear(Window *window) {
 
 static void window_unload(Window *window) {
   comm_cancel(&RECEIVER);
+  if (s_m.undo) {
+    toast_undo_hold(false);  // Back: the offer starts over; the check: it is answered
+  }
   toast_detach(window);
   if (s_m.bar) {
     action_bar_layer_destroy(s_m.bar);
@@ -357,10 +384,11 @@ static void window_unload(Window *window) {
   s_m.window = NULL;
 }
 
-void markall_window_push(uint8_t list_kind, int32_t index) {
+static void push(bool undo, uint8_t list_kind, int32_t index) {
   if (s_m.window) {
     return;
   }
+  s_m.undo = undo;
   s_m.list_kind = list_kind;
   s_m.index = index;
   s_m.ready = false;
@@ -370,10 +398,21 @@ void markall_window_push(uint8_t list_kind, int32_t index) {
   if (!s_m.window) {
     return;
   }
+  if (undo) {
+    toast_undo_hold(true);  // the 10 s offer must not lapse while this is read
+  }
   window_set_window_handlers(s_m.window, (WindowHandlers){
                                              .load = window_load,
                                              .appear = window_appear,
                                              .unload = window_unload,
                                          });
   window_stack_push(s_m.window, true);
+}
+
+void markall_window_push(uint8_t list_kind, int32_t index) {
+  push(false, list_kind, index);
+}
+
+void markall_window_push_undo(void) {
+  push(true, 0, -1);
 }

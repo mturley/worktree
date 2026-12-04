@@ -15,3 +15,10 @@
 // selected resource), index < 0 the list itself as filtered. Nothing to mark
 // closes it again with the toast "Nothing unread here". One at a time.
 void markall_window_push(uint8_t list_kind, int32_t index);
+
+// The same confirmation for undoing the newest mark: asks the phone what the
+// undo would change (REQ_UNDO_PREVIEW), titles it with the server's question
+// and lists the entries; the check undoes (toast_undo_now) and closes, Back
+// cancels. The watch's undo offer is held while it is open (toast_undo_hold).
+// Every undo goes through here: the phone refuses one without a preview.
+void markall_window_push_undo(void);

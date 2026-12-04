@@ -5,8 +5,9 @@
 // bar follows pushes and pops. There is exactly one toast and one pending
 // undo app-wide.
 //
-// An undoable toast offers "double-click Up to undo" for 10 s (the server's
-// undo.expires_in) with a bar that empties over that time; others last 2 s.
+// An undoable toast offers "Hold ● for Undo" (hold Select: its menu has the
+// Undo item) for 10 s (the server's undo.expires_in) with a bar that empties
+// over that time; others last 2 s. Undo always goes through its confirmation.
 #pragma once
 
 #include <pebble.h>
@@ -29,11 +30,22 @@ void toast_show(const char *text, bool undoable);
 // True while the 10 s undo window is open.
 bool toast_undo_pending(void);
 
-// "Undo: <toast text>", plus "?" when question; cut on a UTF-8 boundary to fit n.
-void toast_undo_title(char *out, size_t n, bool question);
+// Like toast_show for a phone answer: undoable when TOAST_UNDO is set, and the
+// answer's UNDO_ACTION is kept for the menus' label.
+void toast_show_answer(DictionaryIterator *iter, const char *text);
 
-// Asks the phone to undo now (no confirmation): the action menus' Undo item
-// and the confirmation's check.
+// While held, the pending undo does not run out on the watch (its bar stops
+// emptying): the undo's confirmation holds it while open. Releasing while
+// still pending starts a full 10 s offer again. A hold with nothing pending
+// does nothing.
+void toast_undo_hold(bool held);
+
+// "Undo: <action>" (the server's UNDO_ACTION, else the toast text); cut on a
+// UTF-8 boundary to fit n.
+void toast_undo_title(char *out, size_t n);
+
+// Asks the phone to undo now. Only the undo confirmation's check calls it
+// (markall_window_push_undo): the phone refuses an undo no preview came before.
 void toast_undo_now(void);
 
 // True while the undo's request is out (sent or pending). A window that
@@ -44,10 +56,6 @@ bool toast_undo_waiting(void);
 
 // Forgets the pending undo and any toast (the login they belong to is gone).
 void toast_clear(void);
-
-// Double-click Up: pending -> confirm_dialog "Undo: <text>?" -> toast_undo_now;
-// nothing pending -> a double vibe.
-void toast_double_click_up(void);
 
 // How many undos (counted once each, when sent) and other server-side changes
 // (toast_note_change) there have been; a window compares it with the value it

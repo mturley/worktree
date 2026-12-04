@@ -2,6 +2,7 @@
 
 #include "filters_store.h"
 #include "home_window.h"
+#include "markall_window.h"
 #include "toast.h"
 
 #define CHECK " \xE2\x9C\x93"  // " ✓"
@@ -19,8 +20,9 @@ static char s_group_labels[HOME_TYPES_MAX][LABEL_MAX];
 
 static const ListMenuCallbacks *s_cb;
 static void *s_context;
-// Mark all read was chosen: it opens a window, so it runs once the menu has
-// closed rather than under the closing menu.
+// Undo or Mark all read was chosen: each opens a window, so it runs once the
+// menu has closed rather than under the closing menu.
+static bool s_undo;
 static bool s_mark_all;
 
 // What an item does, as its action_data: a FB_* bit, a type index, or one of
@@ -47,7 +49,7 @@ static void act(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   Filters f = filters_store_get();
   switch (what) {
     case ITEM_UNDO:
-      toast_undo_now();
+      s_undo = true;
       return;
     case ITEM_TOP:
       s_cb->on_top(s_context);
@@ -87,6 +89,10 @@ static void add(ActionMenuLevel *level, const char *label, uintptr_t what) {
 
 static void closed(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
+  if (s_undo) {
+    s_undo = false;
+    markall_window_push_undo();
+  }
   if (s_mark_all) {
     s_mark_all = false;
     s_cb->on_mark_all(s_context);
@@ -139,8 +145,9 @@ void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filter
   s_cb = cb;
   s_context = context;
   s_mark_all = false;
+  s_undo = false;
   if (toast_undo_pending()) {
-    toast_undo_title(s_undo_label, sizeof(s_undo_label), false);
+    toast_undo_title(s_undo_label, sizeof(s_undo_label));
     add(root, s_undo_label, ITEM_UNDO);
   }
   if (with_filters) {

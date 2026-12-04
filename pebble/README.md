@@ -73,17 +73,20 @@ revoked.
 
 ## Buttons
 
-| Where | Up / Down | Select | Hold Select | Double-click Up | Double-click Down | Back |
-| --- | --- | --- | --- | --- | --- | --- |
-| Home | move | open the list | action menu: Undo, Refresh, Mark everything read…, Log out | undo (asks first) | mark everything read (asks first) | exit |
-| A list | move (hold to repeat); swipe scrolls | open the row | action menu: Undo, filters (Activity), Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux | undo (asks first) | mark all read in this list as filtered (asks first) | back |
-| Resources | move | the resource's activity | as a list; the items act on the highlighted resource | undo | mark that resource's activity read (asks first); a Slack resource: double vibe | back |
-| An event or task | scroll | event: toggle read / unread; task: nothing | action menu: Undo, Mark resource / its activity read…, Open on desktop, Switch cmux | undo | mark its resource's (task's) activity read (asks first) | back |
-| The confirmation | scroll | the check: mark | | | | cancel |
+| Where | Up / Down | Select | Hold Select | Back |
+| --- | --- | --- | --- | --- |
+| Home | tap: move, hold: fast scroll | open the list | menu: Undo, Refresh, Mark everything read…, Log out | exit |
+| A list | tap: move, hold: fast scroll; swipe scrolls | open the row | menu: Undo, filters (Activity), Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux | back |
+| Resources | tap: move, hold: fast scroll | the resource's activity | as a list; the items act on the highlighted resource (a Slack resource: no mark all) | back |
+| An event or task | scroll | event: toggle read / unread; task: nothing | menu: Undo, Mark resource / its activity read…, Open on desktop, Switch cmux | back |
+| A confirmation | scroll | the check: do it | | cancel |
 
-A toast shows for 2 s; one that offers an undo shows for 10 s with a bar that empties. Opening or
-switching never offers an undo and never replaces one that is pending. Double clicks always ask
-first; action-menu choices act at once (Mark all read's confirmation is its preview). Slack
+There are no double clicks (two quick taps read as one and undid a mark all). A toast shows for
+2 s; one that offers an undo shows for 10 s with a bar that empties, and reads "Hold ● for Undo".
+Opening or switching never offers an undo and never replaces one that is pending. Undo and Mark
+all read always ask first, in a confirmation that lists what they will change (Undo's is the
+server's preview of the undo: "Mark these 12 unread again?"); while it is open the offer's 10 s
+is held, and Back starts a full 10 s again. Other menu choices act at once. Slack
 rows are never marked from the watch. Switch cmux is offered only when the server said cmux is
 available (Home's `cmux`) and the item has a workspace (`RF_CMUX`).
 
@@ -97,17 +100,17 @@ hand after each release. One line each, with what should happen.
 3. First install over the connectivity spike (1.0.1 to 1.1.0): upgrades in place, and then either goes straight to Home (the spike's token is reused) or shows "Logged out: open Settings in the Pebble app" (the server refuses a spike token issued before session scopes); both are right.
 4. Activity shows unread rows only (Unread only is on at first launch).
 5. Hold Select, Humans only: CI and bot rows go away. Type ▸ CI: only CI rows.
-6. The ✓ and ▸ glyphs show in the action menu's labels (the toast's arrows are drawn, not glyphs).
-7. Event detail: Select marks read and a toast offers the undo with its bar.
+6. The ✓ and ▸ glyphs show in the action menu's labels (the toast's dot is drawn, not a glyph).
+7. Event detail: Select marks read and a toast offers the undo with its bar and "Hold ● for Undo" (the dot is drawn, not a glyph).
 8. A long event body (1.6 KB or more, such as a long PR description) opens and scrolls to its end.
-9. Double-click Up: "Undo: …?" asks, the check undoes, and the list reloads.
+9. Hold Select → "Undo: Mark unread again": the confirmation "Mark this unread again?" lists the event, the check undoes, and the list reloads. Two quick Up taps only move.
 10. A plain toast (such as "Opened on desktop") shows for 2 s and the undo offer comes back.
 11. The toast follows window pushes and pops (open a detail, go back, undo from the list).
-12. Double-click Down on Activity: the confirmation shows the right count and rows, its check icon and action bar look right, and the check marks them.
+12. Hold Select on Activity → Mark all read…: the confirmation shows the right count and rows, its check icon and action bar look right, and the check marks them.
 13. Mark all read chosen from an action menu opens the confirmation after the menu closes.
 14. Tasks and Resources open; a task opens its detail.
 15. A resource opens its activity, and going back keeps the highlighted resource.
-16. A Slack resource offers no "Mark its activity read…", and double-click Down on it gives a double vibe (also in its own activity list).
+16. A Slack resource offers no "Mark its activity read…", and its menu has no mark all (also in its own activity list).
 17. Open on desktop (event, task, resource row, and "Open resource on desktop" in a resource's activity): the Mac's browser opens the page, toast "Opened on desktop".
 18. Switch cmux, if the server runs in cmux: cmux comes to the workspace and the toast says "Switched to …"; without cmux the item is absent.
 19. Back from a loading list never shows its rows on another screen.
@@ -118,6 +121,8 @@ hand after each release. One line each, with what should happen.
 24. Mark an event read in its detail, go Back to Home: the Activity count dropped.
 25. Turn Bluetooth off on the phone mid-load: an error appears within about 16 s, not an endless "Loading…".
 26. Log out right after a mark: the undo offer is gone, and Home's header no longer says "as of …".
+27. Mark an event read, hold Select → Undo, and wait 15 s on the confirmation: the offer's bar does not move, and the check still undoes. Back instead: the toast comes back with a full bar.
+28. Mark one event, mark another, hold Select → Undo: the confirmation names the newest mark (never "That undo was replaced").
 
 ## Debugging
 

@@ -149,9 +149,7 @@ static void on_message(DictionaryIterator *iter) {
     toast_note_change();
     s_d.undo_seen = toast_undo_count();
   }
-  int32_t undo = 0;
-  comm_find_int(iter, MESSAGE_KEY_TOAST_UNDO, &undo);
-  toast_show(toast, undo != 0);
+  toast_show_answer(iter, toast);
 }
 
 static void on_error(int32_t code, const char *text) {
@@ -220,9 +218,7 @@ static void send_action(uint8_t action) {
 
 static void menu_act(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   uintptr_t what = (uintptr_t)action_menu_item_get_action_data(item);
-  if (what == ITEM_UNDO) {
-    toast_undo_now();
-  } else if (what == ITEM_OPEN) {
+  if (what == ITEM_OPEN) {
     send_action(ACT_OPEN_DESKTOP);
   } else if (what == ITEM_CMUX) {
     send_action(ACT_CMUX);
@@ -235,7 +231,9 @@ static void menu_closed(ActionMenu *menu, const ActionMenuItem *item, void *cont
   action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
   uintptr_t what = s_after_menu;
   s_after_menu = 0;
-  if (what == ITEM_MARK_ALL && s_d.window) {
+  if (what == ITEM_UNDO) {
+    markall_window_push_undo();
+  } else if (what == ITEM_MARK_ALL && s_d.window) {
     mark_all();
   }
 }
@@ -248,7 +246,7 @@ static void open_action_menu(void) {
   s_after_menu = 0;
   uint16_t n = 0;
   if (toast_undo_pending()) {
-    toast_undo_title(s_undo_label, sizeof(s_undo_label), false);
+    toast_undo_title(s_undo_label, sizeof(s_undo_label));
     action_menu_level_add_action(root, s_undo_label, menu_act, (void *)ITEM_UNDO);
     n++;
   }
@@ -309,25 +307,14 @@ static void select_click(ClickRecognizerRef rec, void *context) {
   }
 }
 
-static void double_up_click(ClickRecognizerRef rec, void *context) {
-  toast_double_click_up();
-}
-
-static void double_down_click(ClickRecognizerRef rec, void *context) {
-  mark_all();
-}
-
 static void select_long_click(ClickRecognizerRef rec, void *context) {
   open_action_menu();
 }
 
-// The window's own provider, not the scroll layer's, to have double clicks
-// beside the scrolling.
+// The window's own provider, not the scroll layer's.
 static void click_config(void *context) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, REPEAT_MS, up_click);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, REPEAT_MS, down_click);
-  window_multi_click_subscribe(BUTTON_ID_UP, 2, 2, 0, true, double_up_click);
-  window_multi_click_subscribe(BUTTON_ID_DOWN, 2, 2, 0, true, double_down_click);
   window_single_click_subscribe(BUTTON_ID_SELECT, select_click);
   window_long_click_subscribe(BUTTON_ID_SELECT, LONG_MS, select_long_click, NULL);
 }

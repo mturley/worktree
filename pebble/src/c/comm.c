@@ -280,6 +280,11 @@ bool comm_request_undo(const CommReceiver *from) {
   return comm_request(&r);
 }
 
+bool comm_request_undo_preview(const CommReceiver *from) {
+  CommRequest r = {.from = from, .req = REQ_UNDO_PREVIEW};
+  return comm_request(&r);
+}
+
 bool comm_request_preview(const CommReceiver *from, uint8_t list_kind, int32_t index, Filters f) {
   CommRequest r = {
       .from = from,

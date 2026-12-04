@@ -63,6 +63,11 @@ bool comm_request_logout(const CommReceiver *from);
 // Asks the phone to undo the newest mark. Its answer is a toast (TOAST_TEXT).
 bool comm_request_undo(const CommReceiver *from);
 
+// Asks what undoing the newest mark would change. The answer is as a
+// preview's (CONFIRM_* with CONFIRM_TITLE, rows, an end), or a toast when
+// there is nothing (left) to undo. The phone refuses REQ_UNDO without it.
+bool comm_request_undo_preview(const CommReceiver *from);
+
 // Asks what a mark all read would mark for a screen: list_kind 0 is Home,
 // index >= 0 a row of list_kind (an event or task detail, or the Resources
 // list's selected resource) and index < 0 the list itself with filters f.
