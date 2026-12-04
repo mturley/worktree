@@ -10,6 +10,7 @@
 #include "proto.h"
 #include "reqid.h"
 #include "reqwait.h"
+#include "strip.h"
 #include "toast.h"
 
 // What the message means for the request timeout (reqwait.h).
@@ -85,6 +86,7 @@ static void init(void) {
 static void deinit(void) {
   toast_deinit();
   home_window_destroy();
+  strip_deinit();
 }
 
 int main(void) {

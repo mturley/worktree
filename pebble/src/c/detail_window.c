@@ -6,6 +6,7 @@
 #include "proto.h"
 #include "rowstore.h"
 #include "status_layer.h"
+#include "strip.h"
 #include "toast.h"
 #include "watch_time.h"
 
@@ -29,6 +30,7 @@ static struct {
   TextLayer *sub_layer;
   TextLayer *body_layer;
   StatusLayer *status;
+  ActionBarLayer *bar;
   uint8_t list_kind;
   uint16_t index;
   int32_t ts;
@@ -49,8 +51,27 @@ static char row_kind(uint32_t flags) {
 
 // ---------- status line ----------
 
+// The content area: the window less the icon strip.
 static GRect full_frame(void) {
-  return layer_get_bounds(window_get_root_layer(s_d.window));
+  GRect b = layer_get_bounds(window_get_root_layer(s_d.window));
+  b.size.w -= ACTION_BAR_WIDTH;
+  return b;
+}
+
+// Select's icon says what it will do: a task's detail has only the hold menu;
+// an event's marks it read or unread, or cannot be marked (Slack, no mark).
+static void update_strip(void) {
+  StripIcon select = STRIP_NONE;
+  if (s_d.is_task) {
+    select = STRIP_MENU;
+  } else if (s_d.loaded) {
+    if (!(s_d.flags & RF_CAN_MARK) || row_kind(s_d.flags) == 'S') {
+      select = STRIP_MARK_NONE;
+    } else {
+      select = (s_d.flags & RF_UNREAD) ? STRIP_MARK_READ : STRIP_MARK_UNREAD;
+    }
+  }
+  strip_set(s_d.bar, BUTTON_ID_SELECT, select);
 }
 
 // Covers the whole window: loading and errors.
@@ -122,6 +143,7 @@ static void show_detail(DictionaryIterator *iter) {
   // A mark this detail sent was displaced by this request (an undo's refresh).
   s_d.acting = false;
   write_back_flags(s_d.flags);
+  update_strip();
   show_full(NULL);
 }
 
@@ -146,6 +168,7 @@ static void on_message(DictionaryIterator *iter) {
   if (comm_find_int(iter, MESSAGE_KEY_DETAIL_FLAGS, &flags)) {
     s_d.flags = (uint32_t)flags;
     write_back_flags(s_d.flags);
+    update_strip();
     toast_note_change();
     s_d.undo_seen = toast_undo_count();
   }
@@ -336,6 +359,7 @@ static TextLayer *add_text(GRect frame, const char *font_key) {
 static void window_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   GRect bounds = layer_get_bounds(root);
+  bounds.size.w -= ACTION_BAR_WIDTH;  // the icon strip's
   s_d.scroll = scroll_layer_create(bounds);
   if (!s_d.scroll) {
     return;
@@ -344,11 +368,12 @@ static void window_load(Window *window) {
   s_d.sub_layer = add_text(GRect(PAD, 40, bounds.size.w - 2 * PAD, 18), FONT_KEY_GOTHIC_14);
   s_d.body_layer = add_text(GRect(PAD, 60, bounds.size.w - 2 * PAD, 18), FONT_KEY_GOTHIC_18);
   layer_add_child(root, scroll_layer_get_layer(s_d.scroll));
-  window_set_click_config_provider(window, click_config);
   s_d.status = status_layer_create(bounds);
   if (s_d.status) {
     layer_add_child(root, status_layer_get_layer(s_d.status));
   }
+  s_d.bar = strip_add(window, click_config, NULL, STRIP_UP, STRIP_NONE, STRIP_DOWN);
+  update_strip();
   show_full(STATUS_LOADING);
   if (!s_d.title_layer || !s_d.sub_layer || !s_d.body_layer) {
     show_full(STATUS_FAILED);
@@ -374,6 +399,8 @@ static void window_appear(Window *window) {
 static void window_unload(Window *window) {
   comm_cancel(&RECEIVER);
   toast_detach(window);
+  strip_remove(s_d.bar);
+  s_d.bar = NULL;
   status_layer_destroy(s_d.status);
   s_d.status = NULL;
   TextLayer **layers[3] = {&s_d.title_layer, &s_d.sub_layer, &s_d.body_layer};

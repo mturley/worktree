@@ -79,6 +79,41 @@
           "type": "bitmap",
           "name": "IMAGE_CHECK",
           "file": "images/check.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_UP",
+          "file": "images/up.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_DOWN",
+          "file": "images/down.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_OPEN",
+          "file": "images/open.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU",
+          "file": "images/menu.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MARK_READ",
+          "file": "images/mark_read.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MARK_UNREAD",
+          "file": "images/mark_unread.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MARK_NONE",
+          "file": "images/mark_none.png"
         }
       ]
     }

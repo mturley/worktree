@@ -145,10 +145,12 @@ void toast_attach(Window *window, ToastRefresh refresh, void *context) {
     return;
   }
   // Re-added every time so it is the root's last child, drawn over the rest.
+  // Every window that has a toast has the icon strip (strip.h): the bar spans
+  // the content width, not the strip.
   layer_remove_from_parent(s_layer);
   Layer *root = window_get_root_layer(window);
   GRect b = layer_get_bounds(root);
-  layer_set_frame(s_layer, GRect(0, b.size.h - TOAST_H, b.size.w, TOAST_H));
+  layer_set_frame(s_layer, GRect(0, b.size.h - TOAST_H, b.size.w - ACTION_BAR_WIDTH, TOAST_H));
   layer_add_child(root, s_layer);
 }
 

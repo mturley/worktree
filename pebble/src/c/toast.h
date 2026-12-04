@@ -1,4 +1,5 @@
-// The toast: a two-line bar over the bottom of whichever window is on top.
+// The toast: a two-line bar over the bottom of whichever window is on top
+// (its content width: the icon strip stays clear).
 // It is not a window. Each window that can be on top calls toast_attach from
 // its appear handler (the bar is then a child of that window's root layer,
 // last, so it draws over everything) and toast_detach from its unload, so the

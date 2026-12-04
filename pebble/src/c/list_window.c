@@ -11,6 +11,7 @@
 #include "row_draw.h"
 #include "rowstore.h"
 #include "status_layer.h"
+#include "strip.h"
 #include "toast.h"
 
 #define HEADER_H MENU_CELL_BASIC_HEADER_HEIGHT
@@ -29,6 +30,7 @@ typedef struct {
   Window *window;
   MenuLayer *menu;
   StatusLayer *status;
+  ActionBarLayer *bar;
   uint8_t kind;
   uint16_t resource_index;
   uint32_t resource_flags;  // a resource activity list's resource: its Resources row's flags
@@ -100,7 +102,8 @@ static void show_status(ListWin *w, const char *text) {
     return;
   }
   GRect b = layer_get_bounds(window_get_root_layer(w->window));
-  status_layer_set_frame(w->status, GRect(0, HEADER_H, b.size.w, b.size.h - HEADER_H));
+  status_layer_set_frame(w->status, GRect(0, HEADER_H, b.size.w - ACTION_BAR_WIDTH,
+                                          b.size.h - HEADER_H));
   status_layer_set_text(w->status, text);
 }
 
@@ -501,6 +504,7 @@ static void window_load(Window *window) {
   ListWin *w = list_of(window);
   Layer *root = window_get_root_layer(window);
   GRect bounds = layer_get_bounds(root);
+  bounds.size.w -= ACTION_BAR_WIDTH;  // the icon strip's
 
   w->menu = menu_layer_create(bounds);
   if (w->menu) {
@@ -515,13 +519,13 @@ static void window_load(Window *window) {
     menu_layer_set_highlight_colors(w->menu, GColorCobaltBlue, GColorWhite);
     layer_add_child(root, menu_layer_get_layer(w->menu));
   }
-  // The window's own click config, not the menu's: Up/Down repeat
-  // (see docs/reverse-engineering/pebble-platform.md).
-  window_set_click_config_provider_with_context(window, click_config, w);
   w->status = status_layer_create(bounds);
   if (w->status) {
     layer_add_child(root, status_layer_get_layer(w->status));
   }
+  // The window's own click config (on the strip), not the menu's: Up/Down
+  // repeat (see docs/reverse-engineering/pebble-platform.md).
+  w->bar = strip_add(window, click_config, w, STRIP_UP, STRIP_OPEN, STRIP_DOWN);
   w->appeared = false;
   w->restarted = false;
   w->keep_row = -1;
@@ -561,6 +565,8 @@ static void window_unload(Window *window) {
   ListWin *w = list_of(window);
   comm_cancel(w->rx);
   toast_detach(window);
+  strip_remove(w->bar);
+  w->bar = NULL;
   if (s_rows_owner == w) {
     rowstore_reset();
     s_rows_owner = NULL;

@@ -7,6 +7,7 @@
 #include "markall_window.h"
 #include "proto.h"
 #include "status_layer.h"
+#include "strip.h"
 #include "toast.h"
 #include "watch_time.h"
 
@@ -17,6 +18,7 @@
 static Window *s_window;
 static MenuLayer *s_menu;
 static StatusLayer *s_status;
+static ActionBarLayer *s_bar;
 
 static HomeCounts s_counts;
 static bool s_have_counts;  // from the cache or the server
@@ -79,6 +81,7 @@ static void show_status(const char *text) {
     return;
   }
   GRect b = layer_get_bounds(window_get_root_layer(s_window));
+  b.size.w -= ACTION_BAR_WIDTH;
   int16_t top = HEADER_H + HOME_ROW_COUNT * ROW_H;
   status_layer_set_frame(s_status, s_have_counts
                                        ? GRect(0, top, b.size.w, b.size.h - top)
@@ -318,6 +321,7 @@ static void toast_refresh(void *context) {
 static void window_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   GRect bounds = layer_get_bounds(root);
+  bounds.size.w -= ACTION_BAR_WIDTH;  // the icon strip's
 
   s_menu = menu_layer_create(bounds);
   if (s_menu) {
@@ -329,13 +333,13 @@ static void window_load(Window *window) {
                                                .draw_row = draw_row,
                                            });
     menu_layer_set_highlight_colors(s_menu, GColorCobaltBlue, GColorWhite);
-    window_set_click_config_provider(window, click_config);
     layer_add_child(root, menu_layer_get_layer(s_menu));
   }
   s_status = status_layer_create(bounds);
   if (s_status) {
     layer_add_child(root, status_layer_get_layer(s_status));
   }
+  s_bar = strip_add(window, click_config, NULL, STRIP_UP, STRIP_OPEN, STRIP_DOWN);
 
   load_cache();
   refresh_view();
@@ -359,6 +363,8 @@ static void window_appear(Window *window) {
 static void window_unload(Window *window) {
   comm_cancel(&RECEIVER);
   toast_detach(window);
+  strip_remove(s_bar);
+  s_bar = NULL;
   status_layer_destroy(s_status);
   s_status = NULL;
   if (s_menu) {

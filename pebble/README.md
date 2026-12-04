@@ -81,6 +81,11 @@ revoked.
 | An event or task | scroll | event: toggle read / unread; task: nothing | menu: Undo, Mark resource / its activity read…, Open on desktop, Switch cmux | back |
 | A confirmation | scroll | the check: do it | | cancel |
 
+Every screen with buttons has a black icon strip down the right edge (`src/c/strip.c`, an
+`ActionBarLayer`) showing what Up, Select and Down do: ▲ / open (with three dots: hold for the
+menu) / ▼ on Home and lists; ▲ / mark read, mark unread or "cannot mark" / ▼ on an event; ▲ / menu
+dots / ▼ on a task; ▲ / ✓ / ▼ on a confirmation (✓ appears once the preview is in).
+
 There are no double clicks (two quick taps read as one and undid a mark all). A toast shows for
 2 s; one that offers an undo shows for 10 s with a bar that empties, and reads "Hold ● for Undo".
 Opening or switching never offers an undo and never replaces one that is pending. Undo and Mark
@@ -123,6 +128,14 @@ hand after each release. One line each, with what should happen.
 26. Log out right after a mark: the undo offer is gone, and Home's header no longer says "as of …".
 27. Mark an event read, hold Select → Undo, and wait 15 s on the confirmation: the offer's bar does not move, and the check still undoes. Back instead: the toast comes back with a full bar.
 28. Mark one event, mark another, hold Select → Undo: the confirmation names the newest mark (never "That undo was replaced").
+
+29. The icon strip (not yet seen on the watch, no emulator was available when it was built): on
+    every screen the icons are legible and the right ones show; list and Home row titles still fit
+    two lines in the narrower rows; the toast is not covered by the strip and does not draw across
+    it; an event's Select icon flips between mark read and mark unread after a toggle and after an
+    undo, and shows the greyed "cannot mark" one for a Slack message; Up/Down still repeat when
+    held, and hold Select still opens the menu, with the strip's highlight flashing as buttons are
+    pressed.
 
 ## Debugging
 

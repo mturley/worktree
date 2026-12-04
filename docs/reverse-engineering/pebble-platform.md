@@ -203,3 +203,27 @@ reloads after each fresh home, which the headers allow at any time.
 An app clears its glance by reloading with a callback that adds no slice (`glance_clear`, used
 by Log out so the launcher stops showing a signed-out login's counts); also not yet checked on the
 watch.
+
+## Action bar beside a MenuLayer (icon strip)
+
+From the SDK 4.44 headers, not yet seen on the watch (the emulator was not available when the
+strip was built):
+
+- `ACTION_BAR_WIDTH` is 34 px on emery (30 on most, 40 on chalk/gabbro), leaving 166 of 200 px
+  for content. Icons should be at most 28 wide and 18 tall; worktree's are 20x20 white-on-clear
+  PNGs like `check.png`. The bar's background is set to black.
+- `action_bar_layer_add_to_window` takes the window's click config over, so a window with a bar
+  must not call `window_set_click_config_provider*` again: the provider and its context go
+  through `action_bar_layer_set_click_config_provider` and `action_bar_layer_set_context`.
+  Setting an icon calls the provider again, which is harmless.
+- The header describes the bar's provider as the same as a window's (`Clicks` reference), and
+  says only that `.raw` handlers cannot be used (the bar needs them for its press highlight). So
+  `window_single_repeating_click_subscribe` and `window_long_click_subscribe` are expected to work
+  through it, and worktree keeps its Up/Down repeats and the 500 ms Select long click unchanged.
+  Not yet confirmed on the watch.
+- A `MenuLayer` made narrower than the window and a sibling bar do not interact: the menu draws
+  its own highlight inside its frame. Content layers (menu, status line, scroll layer) are
+  created `ACTION_BAR_WIDTH` narrower; the toast, which attaches last on the root layer, spans
+  the same width so the bar does not cover or cross it.
+- `action_bar_layer_destroy` removes the bar from its window; the icon bitmaps belong to the app
+  (worktree shares one set, `strip_deinit` at exit).

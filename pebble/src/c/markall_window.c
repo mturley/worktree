@@ -8,6 +8,7 @@
 #include "proto.h"
 #include "row_draw.h"
 #include "status_layer.h"
+#include "strip.h"
 #include "toast.h"
 
 #define ROWS_MAX 20  // the server previews the first 20
@@ -24,7 +25,6 @@ static struct {
   Window *window;
   MenuLayer *menu;
   ActionBarLayer *bar;
-  GBitmap *check;
   StatusLayer *status;
   bool undo;        // undoing the newest mark, not marking all read
   uint8_t list_kind;
@@ -115,11 +115,7 @@ static void set_check(bool shown) {
   if (!s_m.bar) {
     return;
   }
-  if (shown && s_m.check) {
-    action_bar_layer_set_icon_animated(s_m.bar, BUTTON_ID_SELECT, s_m.check, true);
-  } else {
-    action_bar_layer_clear_icon(s_m.bar, BUTTON_ID_SELECT);
-  }
+  strip_set(s_m.bar, BUTTON_ID_SELECT, shown ? STRIP_CHECK : STRIP_NONE);
 }
 
 // The rows, then one row per note.
@@ -341,13 +337,8 @@ static void window_load(Window *window) {
   if (s_m.status) {
     layer_add_child(root, status_layer_get_layer(s_m.status));
   }
-  // A resource bitmap, not a font glyph: the watch fonts may lack a check.
-  s_m.check = gbitmap_create_with_resource(RESOURCE_ID_IMAGE_CHECK);
-  s_m.bar = action_bar_layer_create();
-  if (s_m.bar) {
-    action_bar_layer_set_click_config_provider(s_m.bar, click_config);
-    action_bar_layer_add_to_window(s_m.bar, window);
-  }
+  // The check shows once the preview is in (on_end).
+  s_m.bar = strip_add(window, click_config, NULL, STRIP_UP, STRIP_NONE, STRIP_DOWN);
   show_status(STATUS_LOADING);
   if (!s_m.menu || !s_m.bar) {
     show_status(STATUS_FAILED);
@@ -370,14 +361,8 @@ static void window_unload(Window *window) {
     toast_undo_hold(false);  // Back: the offer starts over; the check: it is answered
   }
   toast_detach(window);
-  if (s_m.bar) {
-    action_bar_layer_destroy(s_m.bar);
-    s_m.bar = NULL;
-  }
-  if (s_m.check) {
-    gbitmap_destroy(s_m.check);
-    s_m.check = NULL;
-  }
+  strip_remove(s_m.bar);
+  s_m.bar = NULL;
   status_layer_destroy(s_m.status);
   s_m.status = NULL;
   if (s_m.menu) {
