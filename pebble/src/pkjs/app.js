@@ -46,6 +46,8 @@ function createApp(deps) {
     // The newest mark's undo ({id, ...}) or null. One level deep: a new mark
     // replaces it, and an undo that reached the server uses it up.
     undo: null,
+    // The id of the undo the watch last previewed, or null.
+    undoPreview: null,
     // The newest mark all read preview's {token}, until a confirm uses it
     // (one use), or null. previewSeq numbers previews so an older one's late
     // answer can't put its token back.
@@ -305,7 +307,7 @@ function createApp(deps) {
       { id: row.id, ts: row.mark_ts }).then(function(res) {
       row.unread = res && typeof res.unread === 'boolean' ? res.unread : !read;
       state.undo = res && res.undo && res.undo.id ? res.undo : null;
-      var toast = protocol.toastDict(reqId, read ? 'Marked read' : 'Marked unread', res && res.undo);
+      var toast = protocol.toastDict(reqId, read ? 'Marked read' : 'Marked unread', state.undo);
       toast.DETAIL_FLAGS = protocol.flagsOf(row);
       return [toast];
     }, function(err) {
@@ -321,8 +323,13 @@ function createApp(deps) {
   // be reached keeps it for another try. The watch reloads what it shows.
   function undo(payload, reqId) {
     var u = state.undo;
+    var previewed = state.undoPreview;
+    state.undoPreview = null;
     if (!u) {
       return Promise.resolve([protocol.toastDict(reqId, 'Nothing to undo', false)]);
+    }
+    if (previewed !== null && previewed !== u.id) {
+      return Promise.resolve([protocol.toastDict(reqId, 'That undo was replaced', false)]);
     }
     return api.post('/api/smartwatch/undo', { id: u.id }).then(function() {
       if (state.undo === u) state.undo = null;
@@ -340,6 +347,36 @@ function createApp(deps) {
         text = "Couldn't undo: it changed since";
       }
       return [protocol.toastDict(reqId, text, false)];
+    });
+  }
+
+  // Asks the server what the remembered undo would change. The answer is
+  // markPreview's shape: the confirmation, its rows (remembered as
+  // LIST_CONFIRM) and an end. REQ_UNDO then undoes what was shown, or says
+  // it was replaced by a newer mark.
+  function undoPreview(payload, reqId) {
+    var u = state.undo;
+    if (!u) {
+      return Promise.resolve([protocol.toastDict(reqId, 'Nothing to undo', false)]);
+    }
+    return api.get('/api/smartwatch/undo/preview', { id: String(u.id) }).then(function(p) {
+      p = p || {};
+      state.undoPreview = u.id;
+      var entry = { rows: [], next: '', resource: null };
+      state.lists[C.LIST_CONFIRM] = entry;
+      var dicts = [protocol.confirmDict(reqId, p)];
+      (p.rows || []).forEach(function(row) {
+        dicts.push(protocol.rowDict(reqId, entry.rows.length, row));
+        entry.rows.push(row);
+      });
+      dicts.push(protocol.endDict(reqId, entry.rows.length, p.more > 0));
+      return dicts;
+    }, function(err) {
+      if (!err || err.code !== 'http' || err.status !== 410) {
+        throw err;
+      }
+      if (state.undo === u) state.undo = null;
+      return [protocol.toastDict(reqId, 'Too late to undo', false)];
     });
   }
 
@@ -463,7 +500,7 @@ function createApp(deps) {
       var marked = res.marked || 0;
       state.undo = res.undo && res.undo.id ? res.undo : null;
       var text = res.error ? marked + ' marked; some failed' : 'Marked ' + marked + ' read';
-      var toast = protocol.toastDict(reqId, text, state.undo !== null);
+      var toast = protocol.toastDict(reqId, text, state.undo);
       toast.CONFIRM_TOTAL = marked;
       return [toast];
     }, function(err) {
@@ -483,6 +520,7 @@ function createApp(deps) {
   // A mark is never answered again after a settings save: it may have landed.
   handlers[C.REQ_ACTION] = { run: action, replay: false };
   handlers[C.REQ_UNDO] = { run: undo, replay: false };
+  handlers[C.REQ_UNDO_PREVIEW] = { run: undoPreview, replay: true };
   // A preview only reads (its token is one more pinned set, unused).
   handlers[C.REQ_PREVIEW] = { run: markPreview, replay: true };
   handlers[C.REQ_CONFIRM] = { run: markConfirm, replay: false };
@@ -499,6 +537,7 @@ function createApp(deps) {
     state.lists = {};
     state.listSeq = {};
     state.undo = null;
+    state.undoPreview = null;
     state.preview = null;
     state.previewSeq++;
     state.last = { REQ: C.REQ_HOME, REQ_ID: reqId };

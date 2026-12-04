@@ -86,6 +86,28 @@ test('detailDict, toastDict, confirmDict', () => {
     { REQ_ID: 5, CONFIRM_TOTAL: 12, CONFIRM_SUMMARY: 'Mark 12 read?', CONFIRM_MORE: 3, CONFIRM_KEPT: 2, CONFIRM_SLACK: 1 });
 });
 
+test('flagsOf packs task state and priority into bits 16-19 and leaves them zero otherwise', () => {
+  const f = p.flagsOf({ kind: 'T', state: 'in_progress', priority: 'high' });
+  assert.equal((f >> 16) & 3, 2);
+  assert.equal((f >> 18) & 3, 3);
+  assert.equal((p.flagsOf({ kind: 'T', state: 'done', priority: 'low' }) >> 16) & 15, 3 | (1 << 2));
+  assert.equal((p.flagsOf({ kind: 'T', state: 'not_started', priority: 'medium' }) >> 16) & 15, 1 | (2 << 2));
+  assert.equal(p.flagsOf({ kind: 'P', unread: true }) >> 16, 0);
+  assert.equal(p.flagsOf({ kind: 'T' }) >> 16, 0);
+  assert.equal(p.flagsOf({ kind: 'T', state: 'weird', priority: 'urgent' }) >> 16, 0);
+});
+
+test('toastDict carries the undo action text, falling back to the toast text', () => {
+  assert.equal(p.toastDict(1, 'Marked 3 read', { id: 'u', action: 'Mark 3 unread again' }).UNDO_ACTION, 'Mark 3 unread again');
+  assert.equal(p.toastDict(1, 'Marked read', { id: 'u' }).UNDO_ACTION, 'Marked read');
+  assert.ok(!('UNDO_ACTION' in p.toastDict(1, 'Undone', null)));
+});
+
+test('confirmDict sets CONFIRM_TITLE only for a question', () => {
+  assert.equal(p.confirmDict(1, { question: 'Mark these 3 unread again?', total: 3 }).CONFIRM_TITLE, 'Mark these 3 unread again?');
+  assert.ok(!('CONFIRM_TITLE' in p.confirmDict(1, { total: 3 })));
+});
+
 test('protocol.js agrees with proto.h and package.json messageKeys', () => {
   const h = fs.readFileSync(path.join(__dirname, '../../src/c/proto.h'), 'utf8');
   const defs = {};

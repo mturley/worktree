@@ -7,10 +7,11 @@ var capBytes = require('./bytes').capBytes;
 
 var C = {
   REQ_HOME: 1, REQ_LIST: 2, REQ_DETAIL: 3, REQ_ACTION: 4,
-  REQ_PREVIEW: 5, REQ_CONFIRM: 6, REQ_UNDO: 7, REQ_LOGOUT: 8,
+  REQ_PREVIEW: 5, REQ_CONFIRM: 6, REQ_UNDO: 7, REQ_LOGOUT: 8, REQ_UNDO_PREVIEW: 9,
   LIST_ACTIVITY: 1, LIST_TASKS: 2, LIST_RESOURCES: 3, LIST_RESOURCE_ACTIVITY: 4, LIST_CONFIRM: 5,
   ACT_READ: 1, ACT_UNREAD: 2, ACT_OPEN_DESKTOP: 3, ACT_CMUX: 4,
   RF_UNREAD: 1, RF_CAN_MARK: 2, RF_CMUX: 4, RF_TASK: 8, RF_KIND_SHIFT: 8,
+  RF_STATE_SHIFT: 16, RF_PRIO_SHIFT: 18,
   FB_UNREAD_ONLY: 1, FB_HUMANS_ONLY: 2,
   ERR_UNREACHABLE: 1, ERR_LOGGED_OUT: 2, ERR_HTTP: 3, ERR_NOT_CONFIGURED: 4
 };
@@ -20,6 +21,9 @@ var SUB_MAX = 160;
 var BODY_MAX = 2400;
 var TEXT_MAX = 255;
 
+var STATES = { not_started: 1, in_progress: 2, done: 3 };
+var PRIORITIES = { low: 1, medium: 2, high: 3 };
+
 function flagsOf(row) {
   var kind = row.kind ? String(row.kind).charCodeAt(0) : 63; // '?'
   var flags = 0;
@@ -27,7 +31,10 @@ function flagsOf(row) {
   if (row.can_mark) flags |= C.RF_CAN_MARK;
   if (row.cmux_switchable) flags |= C.RF_CMUX;
   if (row.task_id) flags |= C.RF_TASK;
-  return flags | ((kind & 0xff) << C.RF_KIND_SHIFT);
+  var state = STATES[row.state] || 0;
+  var prio = PRIORITIES[row.priority] || 0;
+  return flags | ((kind & 0xff) << C.RF_KIND_SHIFT) |
+    (state << C.RF_STATE_SHIFT) | (prio << C.RF_PRIO_SHIFT);
 }
 
 function rowDict(reqId, index, row) {
@@ -93,12 +100,15 @@ function detailDict(reqId, d) {
   };
 }
 
-function toastDict(reqId, text, undoable) {
-  return { REQ_ID: reqId, TOAST_TEXT: capBytes(text, TEXT_MAX), TOAST_UNDO: undoable ? 1 : 0 };
+// undo is the server's undo object ({id, action, ...}) or falsy.
+function toastDict(reqId, text, undo) {
+  var d = { REQ_ID: reqId, TOAST_TEXT: capBytes(text, TEXT_MAX), TOAST_UNDO: undo ? 1 : 0 };
+  if (undo) d.UNDO_ACTION = capBytes(undo.action || text, TEXT_MAX);
+  return d;
 }
 
 function confirmDict(reqId, p) {
-  return {
+  var d = {
     REQ_ID: reqId,
     CONFIRM_TOTAL: p.total || 0,
     CONFIRM_SUMMARY: capBytes(p.summary, TEXT_MAX),
@@ -106,6 +116,8 @@ function confirmDict(reqId, p) {
     CONFIRM_KEPT: p.kept || 0,
     CONFIRM_SLACK: p.slack_kept || 0
   };
+  if (p.question) d.CONFIRM_TITLE = capBytes(p.question, TEXT_MAX);
+  return d;
 }
 
 // filters is {bits, types}; typeKeys lists the type filter item keys in

@@ -449,7 +449,7 @@ test('REQ_ACTION ACT_READ posts the row id and mark_ts, then toasts with undo an
   await openActivity(s);
   await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 1 });
   assert.deepEqual(s.api.calls, [['post', '/api/smartwatch/event-read', { id: 'e0', ts: '2026-01-01T00:00:00Z' }]]);
-  assert.deepEqual(s.sent, [{ REQ_ID: 3, TOAST_TEXT: 'Marked read', TOAST_UNDO: 1, DETAIL_FLAGS: 2 | (80 << 8) }]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 3, TOAST_TEXT: 'Marked read', TOAST_UNDO: 1, UNDO_ACTION: 'Marked read', DETAIL_FLAGS: 2 | (80 << 8) }]);
   assert.equal(s.app.listRows(1)[0].unread, false);
 });
 
@@ -745,7 +745,7 @@ test('REQ_CONFIRM posts the kept token and toasts "Marked N read" with undo, rep
   s.sent.length = 0;
   await s.app.handle({ REQ: 6, REQ_ID: 8 });
   assert.deepEqual(posted(s, MARK_ALL), [{ token: 'tokA' }]);
-  assert.deepEqual(s.sent, [{ REQ_ID: 8, TOAST_TEXT: 'Marked 7 read', TOAST_UNDO: 1, CONFIRM_TOTAL: 7 }]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 8, TOAST_TEXT: 'Marked 7 read', TOAST_UNDO: 1, UNDO_ACTION: 'Marked 7 read', CONFIRM_TOTAL: 7 }]);
   await s.app.handle({ REQ: 7, REQ_ID: 9 });
   assert.deepEqual(posted(s, '/api/smartwatch/undo'), [{ id: 'u9' }]);
 });
@@ -767,7 +767,7 @@ test('REQ_CONFIRM answered with an error says how many were marked and that some
   await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
   s.sent.length = 0;
   await s.app.handle({ REQ: 6, REQ_ID: 8 });
-  assert.deepEqual(s.sent, [{ REQ_ID: 8, TOAST_TEXT: '2 marked; some failed', TOAST_UNDO: 1, CONFIRM_TOTAL: 2 }]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 8, TOAST_TEXT: '2 marked; some failed', TOAST_UNDO: 1, UNDO_ACTION: '2 marked; some failed', CONFIRM_TOTAL: 2 }]);
 });
 
 test('REQ_CONFIRM answered 410 toasts "That preview expired"', async () => {
@@ -815,6 +815,90 @@ test('an older preview answering after a newer one sends nothing and keeps the n
   assert.ok(s.sent.every((d) => d.REQ_ID === 2));
   await s.app.handle({ REQ: 6, REQ_ID: 3 });
   assert.deepEqual(posted(s, MARK_ALL), [{ token: 'new' }]);
+});
+
+// ---------- REQ_UNDO_PREVIEW ----------
+
+const UNDO_PREVIEW = '/api/smartwatch/undo/preview';
+
+// A mark all read (its undo {id:'u9', action}) ready to be previewed; the
+// preview GET answers from `undoPreviewAnswer`.
+async function markedAll(undoPreviewAnswer, extraPosts, pages) {
+  const gets = { [UNDO_PREVIEW]: undoPreviewAnswer };
+  const s = markAllSetup(pages || {}, Object.assign({
+    [PREVIEW]: [preview({ token: 'tokA', total: 3 })],
+    [MARK_ALL]: [{ marked: 3, undo: { id: 'u9', action: 'Mark 3 unread again' } }],
+    '/api/smartwatch/undo': [{ undone: true }],
+  }, extraPosts || {}));
+  const get = s.api.get;
+  s.api.get = (path, query) => (path === UNDO_PREVIEW
+    ? (s.api.calls.push(['get', path, query]), undoPreviewAnswer())
+    : get(path, query));
+  await s.app.handle({ REQ: 5, REQ_ID: 7, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  await s.app.handle({ REQ: 6, REQ_ID: 8 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+  return s;
+}
+
+test('REQ_UNDO_PREVIEW with nothing remembered toasts "Nothing to undo"', async () => {
+  const s = markAllSetup({}, {});
+  await s.app.handle({ REQ: 9, REQ_ID: 3 });
+  assert.deepEqual(s.sent, [{ REQ_ID: 3, TOAST_TEXT: 'Nothing to undo', TOAST_UNDO: 0 }]);
+});
+
+test('REQ_UNDO_PREVIEW gets the preview for the remembered undo and answers confirm, rows, end', async () => {
+  const s = await markedAll(() => Promise.resolve({ api_version: 1, question: 'Mark these 3 unread again?', total: 3, rows: rows(3), more: 0 }));
+  await s.app.handle({ REQ: 9, REQ_ID: 10 });
+  assert.deepEqual(s.api.calls, [['get', UNDO_PREVIEW, { id: 'u9' }]]);
+  assert.deepEqual(s.sent[0], { REQ_ID: 10, CONFIRM_TOTAL: 3, CONFIRM_SUMMARY: '', CONFIRM_MORE: 0,
+    CONFIRM_KEPT: 0, CONFIRM_SLACK: 0, CONFIRM_TITLE: 'Mark these 3 unread again?' });
+  assert.deepEqual(s.sent.slice(1, 4).map((d) => [d.REQ_ID, d.ROW_INDEX, d.ROW_TITLE]),
+    [[10, 0, 'T0'], [10, 1, 'T1'], [10, 2, 'T2']]);
+  assert.deepEqual(s.sent[4], { REQ_ID: 10, END_COUNT: 3, END_MORE: 0 });
+  assert.equal(s.sent.length, 5);
+  assert.deepEqual(s.app.listRows(5).map((r) => r.id), ['e0', 'e1', 'e2']);
+});
+
+test('REQ_UNDO_PREVIEW answered 410 toasts "Too late to undo" and forgets the undo', async () => {
+  const gone = Object.assign(new Error('this can no longer be undone'), { status: 410, code: 'http' });
+  const s = await markedAll(() => Promise.reject(gone));
+  await s.app.handle({ REQ: 9, REQ_ID: 10 });
+  assert.deepEqual(s.sent, [{ REQ_ID: 10, TOAST_TEXT: 'Too late to undo', TOAST_UNDO: 0 }]);
+  await s.app.handle({ REQ: 7, REQ_ID: 11 });
+  assert.equal(s.sent[1].TOAST_TEXT, 'Nothing to undo');
+});
+
+test('REQ_UNDO_PREVIEW that cannot reach the server answers an error and keeps the undo', async () => {
+  const down = Object.assign(new Error('timeout'), { status: 0, code: 'unreachable' });
+  const s = await markedAll(() => Promise.reject(down));
+  await s.app.handle({ REQ: 9, REQ_ID: 10 });
+  assert.equal(s.sent[0].ERR_CODE, 1);
+  await s.app.handle({ REQ: 7, REQ_ID: 11 });
+  assert.deepEqual(posted(s, '/api/smartwatch/undo'), [{ id: 'u9' }]);
+});
+
+test('REQ_UNDO after a preview posts the previewed id', async () => {
+  const s = await markedAll(() => Promise.resolve({ question: 'q', total: 3, rows: rows(3), more: 0 }));
+  await s.app.handle({ REQ: 9, REQ_ID: 10 });
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 7, REQ_ID: 11 });
+  assert.deepEqual(posted(s, '/api/smartwatch/undo'), [{ id: 'u9' }]);
+  assert.deepEqual(s.sent, [{ REQ_ID: 11, TOAST_TEXT: 'Undone', TOAST_UNDO: 0 }]);
+});
+
+test('REQ_UNDO after a newer mark replaced the previewed undo toasts "That undo was replaced"', async () => {
+  const s = await markedAll(() => Promise.resolve({ question: 'q', total: 3, rows: rows(3), more: 0 }),
+    { '/api/smartwatch/event-read': [{ unread: false, undo: { id: 'u10', action: 'Mark unread again' } }] },
+    { '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] });
+  await s.app.handle({ REQ: 9, REQ_ID: 10 });
+  await openActivity(s);
+  await s.app.handle({ REQ: 4, REQ_ID: 12, LIST: 1, INDEX: 0, ACTION: 1 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+  await s.app.handle({ REQ: 7, REQ_ID: 13 });
+  assert.deepEqual(posted(s, '/api/smartwatch/undo'), []);
+  assert.deepEqual(s.sent, [{ REQ_ID: 13, TOAST_TEXT: 'That undo was replaced', TOAST_UNDO: 0 }]);
 });
 
 // ---------- ACT_OPEN_DESKTOP, ACT_CMUX and REQ_LOGOUT ----------

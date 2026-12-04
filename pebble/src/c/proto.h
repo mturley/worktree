@@ -13,6 +13,7 @@
 #define REQ_CONFIRM 6
 #define REQ_UNDO 7
 #define REQ_LOGOUT 8
+#define REQ_UNDO_PREVIEW 9
 
 // LIST: which list a REQ_LIST asks for.
 #define LIST_ACTIVITY 1
@@ -34,6 +35,10 @@
 #define RF_CMUX 4
 #define RF_TASK 8
 #define RF_KIND_SHIFT 8
+// Bits 16-17: task state (0 unknown, 1 not started, 2 in progress, 3 done);
+// bits 18-19: task priority (0 none, 1 low, 2 medium, 3 high).
+#define RF_STATE_SHIFT 16
+#define RF_PRIO_SHIFT 18
 
 // FILTERS bits (TYPES is a bitmask of type filter items, by index).
 #define FB_UNREAD_ONLY 1

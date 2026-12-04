@@ -69,6 +69,8 @@
       "CONFIRM_MORE",
       "CONFIRM_KEPT",
       "CONFIRM_SLACK",
+      "CONFIRM_TITLE",
+      "UNDO_ACTION",
       "NOW"
     ],
     "resources": {
