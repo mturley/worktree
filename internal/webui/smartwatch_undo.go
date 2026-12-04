@@ -27,12 +27,23 @@ var errSwUndoGone = errors.New("nothing to undo")
 // swUndo is what a mark route hands the watch so it can offer an undo.
 type swUndo struct {
 	ID        string `json:"id"`
-	Summary   string `json:"summary"`
+	Summary   string `json:"summary"` // the toast text, "Marked 3 read"
+	Action    string `json:"action"`  // the menu label, "Mark 3 unread again"
 	ExpiresIn int    `json:"expires_in"`
+}
+
+// swUndoInfo is what a mark route says about the change it kept an undo for.
+// Question and Rows are what the undo's preview shows: Rows are at most
+// swPreviewRows of the Total entries the undo changes.
+type swUndoInfo struct {
+	Summary, Action, Question string
+	Total                     int
+	Rows                      []swRow
 }
 
 type swUndoEntry struct {
 	handle  string
+	info    swUndoInfo
 	restore func() error
 	expires time.Time
 }
@@ -51,7 +62,7 @@ func (st *swUndoStore) clock() time.Time {
 }
 
 // put keeps restore for the session `handle` and sweeps expired entries.
-func (st *swUndoStore) put(handle, summary string, restore func() error) swUndo {
+func (st *swUndoStore) put(handle string, u swUndoInfo, restore func() error) swUndo {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		panic(err) // crypto/rand does not fail on supported platforms
@@ -69,8 +80,8 @@ func (st *swUndoStore) put(handle, summary string, restore func() error) swUndo 
 	if st.entries == nil {
 		st.entries = map[string]swUndoEntry{}
 	}
-	st.entries[id] = swUndoEntry{handle: handle, restore: restore, expires: now.Add(swUndoKeep)}
-	return swUndo{ID: id, Summary: summary, ExpiresIn: swUndoOffer}
+	st.entries[id] = swUndoEntry{handle: handle, info: u, restore: restore, expires: now.Add(swUndoKeep)}
+	return swUndo{ID: id, Summary: u.Summary, Action: u.Action, ExpiresIn: swUndoOffer}
 }
 
 // take removes and returns the entry; errSwUndoGone when it is unknown,
@@ -87,6 +98,18 @@ func (st *swUndoStore) take(handle, id string) (func() error, error) {
 		return nil, errSwUndoGone
 	}
 	return e.restore, nil
+}
+
+// peek returns what take would undo without removing it; errSwUndoGone exactly
+// when take would refuse.
+func (st *swUndoStore) peek(handle, id string) (swUndoInfo, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	e, ok := st.entries[id]
+	if !ok || e.handle != handle || !st.clock().Before(e.expires) {
+		return swUndoInfo{}, errSwUndoGone
+	}
+	return e.info, nil
 }
 
 // swUndos is the undo store, built on first use (Server is a bare struct
@@ -135,4 +158,31 @@ func (s *Server) handleSmartwatchUndo(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"api_version": smartwatchAPIVersion, "undone": true})
 	}
+}
+
+// handleSmartwatchUndoPreview is GET /api/smartwatch/undo/preview?id=: what
+// the undo would change, for the watch's confirmation. Read-only.
+func (s *Server) handleSmartwatchUndoPreview(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "id is required")
+		return
+	}
+	sess, _ := currentSession(r) // none without Security: handle ""
+	info, err := s.swUndos().peek(sess.Handle, id)
+	if err != nil {
+		writeError(w, http.StatusGone, "this can no longer be undone")
+		return
+	}
+	rows := info.Rows
+	if rows == nil {
+		rows = []swRow{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"api_version": smartwatchAPIVersion,
+		"question":    info.Question,
+		"total":       info.Total,
+		"rows":        rows,
+		"more":        max(0, info.Total-len(rows)),
+	})
 }

@@ -481,6 +481,7 @@ func (s *Server) routes() []route {
 		{"GET /api/smartwatch/home", s.handleSmartwatchHome},
 		{"GET /api/smartwatch/activity", s.handleSmartwatchActivity},
 		{"POST /api/smartwatch/undo", s.handleSmartwatchUndo},
+		{"GET /api/smartwatch/undo/preview", s.handleSmartwatchUndoPreview},
 		{"POST /api/smartwatch/mark-all/preview", s.handleSmartwatchMarkAllPreview},
 		{"POST /api/smartwatch/mark-all", s.handleSmartwatchMarkAll},
 		{"GET /api/smartwatch/event", s.handleSmartwatchEvent},

@@ -73,6 +73,7 @@ type swMarkOp struct {
 type swPreviewEntry struct {
 	handle  string
 	ops     []swMarkOp
+	rows    []swRow // the rows the preview listed, for the undo's own preview
 	expires time.Time
 }
 
@@ -90,9 +91,9 @@ func (st *swPreviewStore) clock() time.Time {
 	return time.Now()
 }
 
-// put keeps ops for the session `handle`, sweeping expired entries, and
-// returns the token that names them.
-func (st *swPreviewStore) put(handle string, ops []swMarkOp) string {
+// put keeps ops (and the rows the preview listed) for the session `handle`,
+// sweeping expired entries, and returns the token that names them.
+func (st *swPreviewStore) put(handle string, ops []swMarkOp, rows []swRow) string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		panic(err) // crypto/rand does not fail on supported platforms
@@ -110,24 +111,24 @@ func (st *swPreviewStore) put(handle string, ops []swMarkOp) string {
 	if st.entries == nil {
 		st.entries = map[string]swPreviewEntry{}
 	}
-	st.entries[token] = swPreviewEntry{handle: handle, ops: ops, expires: now.Add(swPreviewKeep)}
+	st.entries[token] = swPreviewEntry{handle: handle, ops: ops, rows: rows, expires: now.Add(swPreviewKeep)}
 	return token
 }
 
 // take removes and returns the entry; errSwPreviewGone when it is unknown,
 // another session's, or expired.
-func (st *swPreviewStore) take(handle, token string) ([]swMarkOp, error) {
+func (st *swPreviewStore) take(handle, token string) ([]swMarkOp, []swRow, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	e, ok := st.entries[token]
 	if !ok || e.handle != handle {
-		return nil, errSwPreviewGone
+		return nil, nil, errSwPreviewGone
 	}
 	delete(st.entries, token)
 	if !st.clock().Before(e.expires) {
-		return nil, errSwPreviewGone
+		return nil, nil, errSwPreviewGone
 	}
-	return e.ops, nil
+	return e.ops, e.rows, nil
 }
 
 // swPreviews is the preview store, built on first use.
@@ -342,7 +343,7 @@ func (s *Server) smartwatchPreview(handle string, sc swMarkScope) (swPreview, er
 		out.Rows = append(out.Rows, row)
 	}
 	out.More = len(listed) - len(out.Rows)
-	out.Token = s.swPreviews().put(handle, ops)
+	out.Token = s.swPreviews().put(handle, ops, out.Rows)
 	return out, nil
 }
 
@@ -399,7 +400,7 @@ func (s *Server) swCursorStillCovers(op swMarkOp) (bool, error) {
 // other session's token.
 func (s *Server) smartwatchMarkAll(handle, token string) (swMarkResult, error) {
 	out := swMarkResult{APIVersion: smartwatchAPIVersion}
-	ops, err := s.swPreviews().take(handle, token)
+	ops, rows, err := s.swPreviews().take(handle, token)
 	if err != nil {
 		return out, err
 	}
@@ -453,7 +454,14 @@ func (s *Server) smartwatchMarkAll(handle, token string) (swMarkResult, error) {
 	}
 	out.Summary = fmt.Sprintf("Marked %d read", out.Marked)
 	if len(restores) > 0 {
-		u := s.swUndos().put(handle, out.Summary, func() error {
+		info := swUndoInfo{
+			Summary:  out.Summary,
+			Action:   fmt.Sprintf("Mark %d unread again", out.Marked),
+			Question: fmt.Sprintf("Mark these %d unread again?", out.Marked),
+			Total:    out.Marked,
+			Rows:     rows,
+		}
+		u := s.swUndos().put(handle, info, func() error {
 			// Each entry is restored if it can be, as the web UI's undoAll
 			// does; the rest are reported.
 			var first error

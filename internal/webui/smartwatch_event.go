@@ -85,9 +85,9 @@ func (s *Server) swEventMark(w http.ResponseWriter, r *http.Request, wantUnread 
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	mark, summary := s.MarkEventRead, "Marked read"
+	mark, info := s.MarkEventRead, swUndoInfo{Summary: "Marked read", Action: "Mark unread again", Question: "Mark this unread again?", Total: 1}
 	if wantUnread {
-		mark, summary = s.MarkEventUnread, "Marked unread"
+		mark, info = s.MarkEventUnread, swUndoInfo{Summary: "Marked unread", Action: "Mark read again", Question: "Mark this read again?", Total: 1}
 	}
 	ch, err := mark(req.ID, req.TS)
 	if err != nil {
@@ -101,7 +101,12 @@ func (s *Server) swEventMark(w http.ResponseWriter, r *http.Request, wantUnread 
 	out := map[string]any{"api_version": smartwatchAPIVersion, "unread": wantUnread}
 	if ch.Changed {
 		sess, _ := currentSession(r)
-		out["undo"] = s.swUndos().put(sess.Handle, summary, func() error {
+		// The undo's preview shows the event itself; without it the undo
+		// still works, it just lists nothing.
+		if d, err := s.SmartwatchEvent(req.ID); err == nil {
+			info.Rows = []swRow{d.swRow}
+		}
+		out["undo"] = s.swUndos().put(sess.Handle, info, func() error {
 			_, err := s.RestoreEventRead(ch.ID, ch.TS, ch.Previous)
 			return err
 		})
