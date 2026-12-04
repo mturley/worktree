@@ -24,7 +24,10 @@ type swRow struct {
 	// MarkTS is the event's stored ts string, echoed back on marks.
 	MarkTS string `json:"mark_ts,omitempty"`
 	TaskID int64  `json:"task_id,omitempty"`
-	Cmux   bool   `json:"cmux_switchable,omitempty"`
+	// State and Priority are set on task rows only (Kind "T").
+	State    string `json:"state,omitempty"`
+	Priority string `json:"priority,omitempty"`
+	Cmux     bool   `json:"cmux_switchable,omitempty"`
 }
 
 // Markdown and Slack mrkdwn stripping: an ordered set of regexps, applied

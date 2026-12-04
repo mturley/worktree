@@ -25,21 +25,11 @@ type swTaskDetail struct {
 	UnreadCount   int      `json:"unread_count"`
 }
 
-// swStateWord is the web UI's state label (TASK_STATE_LABEL), lower-cased.
-func swStateWord(state string) string {
-	switch state {
-	case "not_started":
-		return "not started"
-	case "in_progress":
-		return "in progress"
-	}
-	return state
-}
-
-// swTaskRow builds a task's row: "state · priority · due <date>" as the
-// subtitle, empty parts (a "none" priority included) left out.
+// swTaskRow builds a task's row: "priority · due <date>" as the subtitle,
+// empty parts (a "none" priority included) left out. State and priority also
+// travel as their own fields for the watch's checkbox and flags.
 func swTaskRow(d taskDTO, match func([]string) (cmux.Workspace, bool)) swRow {
-	parts := []string{swStateWord(d.State)}
+	var parts []string
 	if d.Priority != "" && d.Priority != "none" {
 		parts = append(parts, d.Priority)
 	}
@@ -54,13 +44,15 @@ func swTaskRow(d taskDTO, match func([]string) (cmux.Workspace, bool)) swRow {
 	}
 	_, sw := match(swTaskPaths(d))
 	return swRow{
-		ID:     strconv.FormatInt(d.ID, 10),
-		Kind:   "T",
-		Title:  swText(d.Ref+" "+d.Title, swTitleMax),
-		Sub:    swText(strings.Join(kept, " · "), swSubMax),
-		TS:     swUnix(d.UpdatedAt),
-		Unread: d.UnreadCount > 0,
-		Cmux:   sw,
+		ID:       strconv.FormatInt(d.ID, 10),
+		Kind:     "T",
+		Title:    swText(d.Ref+" "+d.Title, swTitleMax),
+		Sub:      swText(strings.Join(kept, " · "), swSubMax),
+		State:    d.State,
+		Priority: d.Priority,
+		TS:       swUnix(d.UpdatedAt),
+		Unread:   d.UnreadCount > 0,
+		Cmux:     sw,
 	}
 }
 

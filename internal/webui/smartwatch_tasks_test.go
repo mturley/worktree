@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mturley/worktree/internal/cmux"
 	"github.com/mturley/worktree/internal/tasks"
 )
 
@@ -66,10 +67,13 @@ func TestSwTasksSub(t *testing.T) {
 		t.Fatalf("%v %+v", err, out)
 	}
 	sub := out.Rows[0].Sub
-	for _, want := range []string{"in progress", "high", "due 2026-12-24"} {
+	for _, want := range []string{"high", "due 2026-12-24"} {
 		if !strings.Contains(sub, want) {
 			t.Errorf("sub %q lacks %q", sub, want)
 		}
+	}
+	if strings.Contains(sub, "in progress") {
+		t.Errorf("sub %q still carries the state word", sub)
 	}
 	if n := len([]rune(sub)); n > swSubMax {
 		t.Errorf("sub is %d runes", n)
@@ -117,5 +121,25 @@ func TestSwTaskRoute404(t *testing.T) {
 	}
 	if code := swTaskGet(t, srv, "/api/smartwatch/task?id=x", &d); code != http.StatusBadRequest {
 		t.Errorf("status %d, want 400", code)
+	}
+}
+
+func TestSmartwatchTaskRowStateAndPriority(t *testing.T) {
+	t.Parallel()
+	noMatch := func([]string) (cmux.Workspace, bool) { return cmux.Workspace{}, false }
+	row := swTaskRow(taskDTO{ID: 1, Ref: "T1", Title: "ship", State: "in_progress", Priority: "high", Due: "2026-12-09T00:00:00Z"}, noMatch)
+	if row.State != "in_progress" || row.Priority != "high" || row.Sub != "high · due 2026-12-09" {
+		t.Errorf("row %+v", row)
+	}
+	row = swTaskRow(taskDTO{ID: 2, Ref: "T2", Title: "idle", State: "not_started", Priority: "none"}, noMatch)
+	if row.Sub != "" || row.Priority != "none" || row.State != "not_started" {
+		t.Errorf("row %+v", row)
+	}
+	b, err := json.Marshal(swRow{ID: "x", Kind: "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"state"`) || strings.Contains(string(b), `"priority"`) {
+		t.Errorf("activity row json %s carries task fields", b)
 	}
 }
