@@ -1,11 +1,15 @@
 #include "row_draw.h"
 
 #include "proto.h"
+#include "task_box.h"
 #include "watch_time.h"
 
 #define PAD 4
 #define DOT_R 3
-#define TEXT_X 14  // past the unread dot
+#define TEXT_X 14  // past the unread dot or the task box
+#define BOX 12     // task box side, drawn at x 1 (TEXT_X leaves 1 px each side)
+#define BOX_Y 6
+#define BOX_STROKE 2
 
 static GRect text_box(const Layer *cell, GContext *ctx) {
   GRect b = layer_get_bounds(cell);
@@ -21,10 +25,44 @@ void row_draw_text(GContext *ctx, const Layer *cell, const char *text) {
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 }
 
+// The web UI's StateBox: empty, the top-left half filled (its 135 degree
+// gradient), or filled with a check. On a highlighted row the box is white
+// and the check takes the highlight background so it stays visible.
+static void draw_task_box(GContext *ctx, bool highlighted, TaskBoxState state, uint8_t priority) {
+  GColor ink = (GColor){.argb = task_box_color(priority, highlighted)};
+  GColor bg = highlighted ? GColorCobaltBlue : GColorWhite;
+  const int x = (TEXT_X - BOX) / 2;
+  const int in = BOX - 2 * BOX_STROKE;
+  const int ix = x + BOX_STROKE;
+  const int iy = BOX_Y + BOX_STROKE;
+
+  graphics_context_set_fill_color(ctx, ink);
+  graphics_fill_rect(ctx, GRect(x, BOX_Y, BOX, BOX), 3, GCornersAll);
+  graphics_context_set_fill_color(ctx, state == TB_DONE ? ink : bg);
+  graphics_fill_rect(ctx, GRect(ix, iy, in, in), 1, GCornersAll);
+
+  if (state == TB_IN_PROGRESS) {
+    graphics_context_set_stroke_color(ctx, ink);
+    graphics_context_set_stroke_width(ctx, 1);
+    for (int r = 0; r < in; r++) {
+      graphics_draw_line(ctx, GPoint(ix, iy + r), GPoint(ix + in - 1 - r, iy + r));
+    }
+  } else if (state == TB_DONE) {
+    graphics_context_set_stroke_color(ctx, highlighted ? bg : GColorWhite);
+    graphics_context_set_stroke_width(ctx, 2);
+    graphics_draw_line(ctx, GPoint(x + 3, BOX_Y + 6), GPoint(x + 5, BOX_Y + 8));
+    graphics_draw_line(ctx, GPoint(x + 5, BOX_Y + 8), GPoint(x + 9, BOX_Y + 4));
+    graphics_context_set_stroke_width(ctx, 1);
+  }
+}
+
 void row_draw(GContext *ctx, const Layer *cell, const Row *row) {
   GRect text = text_box(cell, ctx);
   bool unread = row->flags & RF_UNREAD;
-  if (unread) {
+  TaskBoxState box = task_box_state(row->flags);
+  if (box != TB_NONE) {
+    draw_task_box(ctx, menu_cell_layer_is_highlighted(cell), box, task_box_priority(row->flags));
+  } else if (unread) {
     graphics_fill_circle(ctx, GPoint(TEXT_X / 2, 12), DOT_R);
   }
   GRect title = GRect(text.origin.x, -2, text.size.w, 22);

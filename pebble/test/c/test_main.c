@@ -7,7 +7,9 @@
 #include "reltime.h"
 #include "reqid.h"
 #include "reqwait.h"
+#include "proto.h"
 #include "rowstore.h"
+#include "task_box.h"
 
 static int s_failures = 0;
 static int s_checks = 0;
@@ -260,6 +262,30 @@ static void test_home_texts(void) {
   CHECK(strlen(tiny) < sizeof(tiny));
 }
 
+static void test_task_box(void) {
+  CHECK(RF_STATE_SHIFT == 16 && RF_PRIO_SHIFT == 18);
+  for (uint32_t st = 0; st < 4; st++) {
+    for (uint32_t pr = 0; pr < 4; pr++) {
+      uint32_t f = ('T' << RF_KIND_SHIFT) | RF_TASK | (st << 16) | (pr << 18);
+      CHECK(task_box_state(f) == (TaskBoxState)st);
+      CHECK(task_box_priority(f) == pr);
+    }
+  }
+  CHECK(task_box_state((3u << 16) | (3u << 18)) == TB_DONE);
+  CHECK(task_box_state(2u << 16) == TB_IN_PROGRESS);
+  CHECK(task_box_state(1u << 16) == TB_NOT_STARTED);
+  // A non-task row (kind P, unread) has no state bits.
+  CHECK(task_box_state(('P' << RF_KIND_SHIFT) | RF_UNREAD) == TB_NONE);
+  CHECK(task_box_priority(('P' << RF_KIND_SHIFT) | RF_UNREAD) == 0);
+  CHECK(task_box_color(3, false) == TB_COLOR_HIGH);
+  CHECK(task_box_color(2, false) == TB_COLOR_MEDIUM);
+  CHECK(task_box_color(1, false) == TB_COLOR_LOW);
+  CHECK(task_box_color(0, false) == TB_COLOR_NONE);
+  for (uint8_t pr = 0; pr < 4; pr++) {
+    CHECK(task_box_color(pr, true) == 0xFF);
+  }
+}
+
 int main(void) {
   test_rowstore();
   test_reltime();
@@ -268,6 +294,7 @@ int main(void) {
   test_reqwait();
   test_home_cache();
   test_home_texts();
+  test_task_box();
   printf("%d checks, %d failed\n", s_checks, s_failures);
   return s_failures ? 1 : 0;
 }

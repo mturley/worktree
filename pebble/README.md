@@ -128,7 +128,6 @@ hand after each release. One line each, with what should happen.
 26. Log out right after a mark: the undo offer is gone, and Home's header no longer says "as of …".
 27. Mark an event read, hold Select → Undo, and wait 15 s on the confirmation: the offer's bar does not move, and the check still undoes. Back instead: the toast comes back with a full bar.
 28. Mark one event, mark another, hold Select → Undo: the confirmation names the newest mark (never "That undo was replaced").
-
 29. The icon strip (not yet seen on the watch, no emulator was available when it was built): on
     every screen the icons are legible and the right ones show; list and Home row titles still fit
     two lines in the narrower rows; the toast is not covered by the strip and does not draw across
@@ -136,6 +135,7 @@ hand after each release. One line each, with what should happen.
     undo, and shows the greyed "cannot mark" one for a Slack message; Up/Down still repeat when
     held, and hold Select still opens the menu, with the strip's highlight flashing as buttons are
     pressed.
+30. Tasks list: a task in each state (empty, half, done with a check) and each priority tint (high orange, medium yellow, low blue, none black) is legible, and so is the highlighted row (white box, check in the highlight blue). Non-task rows still show the unread dot.
 
 ## Debugging
 
