@@ -1,7 +1,6 @@
 #include "home_window.h"
 
 #include "comm.h"
-#include "glance.h"
 #include "home_cache.h"
 #include "list_window.h"
 #include "markall_window.h"
@@ -131,7 +130,6 @@ static void on_counts(DictionaryIterator *iter) {
   s_fresh = true;
   s_type_count = 0;  // this home's type filters follow
   save_cache();
-  glance_update(&s_counts);
   show_status(NULL);
   refresh_view();
 }
@@ -182,7 +180,6 @@ static void log_out(void) {
   s_cmux = false;
   s_type_count = 0;
   persist_delete(PERSIST_KEY_HOME);
-  glance_clear();
   refresh_view();
   comm_request_logout(&RECEIVER);
 }

@@ -65,13 +65,6 @@ void home_cache_row_text(const HomeCounts *c, int row, char *out, size_t n) {
   }
 }
 
-void home_cache_glance_text(const HomeCounts *c, char *out, size_t n) {
-  if (n == 0) {
-    return;
-  }
-  snprintf(out, n, "%d unread" SEP "%d tasks", (int)c->act_unread, (int)c->tasks_unread);
-}
-
 void home_cache_age_text(const HomeCounts *c, int32_t now, int32_t utc_offset, char *out,
                          size_t n) {
   if (n == 0) {

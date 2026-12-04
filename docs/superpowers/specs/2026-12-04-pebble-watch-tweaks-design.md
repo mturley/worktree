@@ -89,7 +89,7 @@ first on-wrist use of v1.1.0. Builds on
 ### 3. The icon strip
 
 `ActionBarLayer` on list windows, detail windows, the mark-all/undo
-confirmation and `confirm_dialog`. Content layers shrink to the left of it
+confirmation. Content layers shrink to the left of it
 (`ACTION_BAR_WIDTH`). Icons are PNG resources, 1-bit style, drawn for
 `emery`:
 
@@ -99,7 +99,6 @@ confirmation and `confirm_dialog`. Content layers shrink to the left of it
 | Event detail | ▲ | "mark read" or "mark unread" icon, greyed when the event cannot be marked (Slack, no mark) | ▼ |
 | Task / resource detail | ▲ | menu dots (Select has no tap action) | ▼ |
 | Confirmations with a list (mark all, bulk undo) | ▲ | ✓ | ▼ |
-| `confirm_dialog` | — | ✓ | — |
 
 Back cancels every confirmation, as it does now; the strip has no Back slot,
 so the confirmation's header text ends in "?" and Back is the only way out
@@ -121,7 +120,7 @@ follows the screen (list background white, strip black; detail likewise).
   unread dot: empty, diagonally half-filled, or filled with a check. The
   unread state of a task (it has unread activity) moves to bold title only.
 - **Colours,** nearest Pebble palette to the web UI's priority ink: high red
-  (`GColorRed`/`GColorSunsetOrange`), medium amber (`GColorChromeYellow`),
+  (`GColorSunsetOrange`, `0xF5`), medium amber (`GColorChromeYellow`),
   low blue (`GColorBlueMoon`/`GColorCobaltBlue`), none black. On the
   highlighted row the box is drawn white. Exact shades are the builder's
   call; check contrast on the emulator screenshot.
@@ -147,5 +146,4 @@ Bump the app version to 1.2.0.
 ## Left to the builder
 
 Icon artwork, exact colours, the undo preview's internals (it reads the
-existing undo store), and whether `confirm_dialog` and `markall_window`
-share code for the strip.
+existing undo store), and how the strip is shared between windows.

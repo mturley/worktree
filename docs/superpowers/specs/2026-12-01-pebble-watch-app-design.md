@@ -56,7 +56,6 @@ The full set of platform findings is kept, and maintained, in
 - **Undo** for every mark, from a toast bar, as in the web UI.
 - **Open on desktop** and **Switch cmux** for any event, task or resource: take it to the
   computer running `worktree ui`.
-- The app's launcher entry shows the unread count after each run (an app glance).
 - Works with buttons alone; touch scrolls and selects as a bonus.
 - Never marks anything read by viewing it. Only an explicit action does, as in the web UI.
 
@@ -357,11 +356,27 @@ Exactly the web UI's. The server decides `unread` and `can_mark`. Opening an eve
 it read. After a mark, the row updates in place from the server's answer; on failure it shows a
 short error toast and keeps its old state.
 
-### App glance
+### App glance (removed in 1.2.0)
 
-After each successful `/home`, the watch sets its app glance to "12 unread · 2 tasks". It shows in
-the launcher and is the only thing on the watch that stays current while the app is closed (and
-only as of the last run).
+1.1.0 set the launcher's app glance to "12 unread · 2 tasks" after each `/home`. It only updated
+while the app ran, so it went stale; 1.2.0 has no glance, and clears the one 1.1.0 left behind
+with a single `app_glance_reload` at launch.
+
+### As built: 2026-12-04 tweaks (1.2.0)
+
+Design: `docs/superpowers/specs/2026-12-04-pebble-watch-tweaks-design.md`. Where it differs from
+the text above, this wins.
+
+- Task rows carry state and priority; they draw a web-UI-style checkbox (empty, half, done)
+  tinted by priority: high SunsetOrange `0xF5`, medium ChromeYellow `0xF8`, low CobaltBlue
+  `0xC6`, none black; white on a highlighted row.
+- No double clicks anywhere. Undo lives in the hold-Select menu as "Undo: <action>" and always
+  opens a confirmation (`markall_window` in undo mode) listing what it will change, from
+  `GET /api/smartwatch/undo/preview`. The 10 s offer pauses while it is open. A single-mark undo
+  uses the same list screen with one entry; there is no separate `confirm_dialog`.
+- A permanent `ActionBarLayer` icon strip on every screen (`strip.c`) shows what each button
+  does; the toast spans the content width and its hint reads "Hold ● for Undo".
+- The app glance is gone (see above).
 
 ## Settings and pairing
 

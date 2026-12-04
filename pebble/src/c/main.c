@@ -70,7 +70,12 @@ static void inbox_dropped(AppMessageResult reason, void *context) {
   }
 }
 
+// Version 1.1.0 set the launcher's app glance to counts that went stale. A
+// reload whose callback adds no slice removes whatever glance is installed.
+static void clear_glance_cb(AppGlanceReloadSession *session, size_t limit, void *context) {}
+
 static void init(void) {
+  app_glance_reload(clear_glance_cb, NULL);
   // Swipes and taps drive every MenuLayer/ScrollLayer.
   app_touch_navigation_enable(true);
   comm_init();

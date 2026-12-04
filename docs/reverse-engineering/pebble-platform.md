@@ -198,11 +198,13 @@ From the SDK 4.44 headers (`app_glance_reload`, `app_glance_add_slice`), not yet
 watch: an app replaces its launcher glance by calling `app_glance_reload(cb, ctx)`; `cb` adds
 slices with `app_glance_add_slice`. A slice's `subtitle_template_string` is copied, must be at
 most 150 bytes, and is a template (braces are special). `APP_GLANCE_SLICE_NO_EXPIRATION` keeps
-it until the next reload. The SDK example reloads from the main window's unload handler; the app
-reloads after each fresh home, which the headers allow at any time.
-An app clears its glance by reloading with a callback that adds no slice (`glance_clear`, used
-by Log out so the launcher stops showing a signed-out login's counts); also not yet checked on the
-watch.
+it until the next reload. The SDK example reloads from the main window's unload handler.
+An app clears its glance by reloading with a callback that adds no slice.
+
+worktree 1.1.0 reloaded the glance after each fresh home; it went stale, since a glance only
+changes while the app runs. 1.2.0 sets none, and `main.c` calls `app_glance_reload` with an
+empty callback once at launch to remove the one 1.1.0 left. Not yet checked on the watch whether
+an empty reload clears the launcher text on emery (on-wrist checklist item 31).
 
 ## Action bar beside a MenuLayer (icon strip)
 

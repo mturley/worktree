@@ -5,10 +5,9 @@ the home network through the bearer-token `/api/smartwatch/*` API. Design:
 [`docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md`](../docs/superpowers/specs/2026-12-01-pebble-watch-app-design.md).
 
 Home shows Activity, Tasks and Resources with their counts (cached on the watch, so it shows
-something at once, marked with its age), and the launcher's app glance shows "12 unread · 2
-tasks" as of the last run. Each opens a list (paged, filtered for Activity); a row opens its
+something at once, marked with its age). Each opens a list (paged, filtered for Activity); a row opens its
 event, task or resource's activity; you can mark events read, undo, mark everything read after a
-confirmation, open the item in the Mac's browser and switch cmux to its workspace. It keeps the connectivity spike's UUID and a higher version (1.1.0; the spike was 1.0.1), so an
+confirmation, open the item in the Mac's browser and switch cmux to its workspace. It keeps the connectivity spike's UUID and a higher version (1.2.0; the spike was 1.0.1), so an
 installed spike is upgraded in place.
 
 Before changing anything here, read
@@ -30,7 +29,6 @@ src/c/row_draw.c         one list row's drawing, shared by the lists and the con
 resources/images/        the action bar's check icon (a bitmap: the fonts may lack a ✓ glyph)
 src/c/filters_store.c    the list filters, persisted (first launch: unread only)
 src/c/status_layer.c     the centered state line ("Loading…", errors), never a blank screen
-src/c/glance.c           the launcher's app glance
 src/c/watch_time.h       the watch clock and UTC offset for rendering ages
 src/c/home_cache.c       pure: the home counts' persist blob and the texts made from them
 src/c/{rowstore,reltime,filters,reqid,reqwait}.c  pure units (host-tested; reqwait: the 16 s request timeout's state)
@@ -102,7 +100,7 @@ hand after each release. One line each, with what should happen.
 
 1. First launch, nothing configured: "Open worktree's Settings…" fills the screen.
 2. Settings with the `.local` name, port and password, then save: Home fills with counts.
-3. First install over the connectivity spike (1.0.1 to 1.1.0): upgrades in place, and then either goes straight to Home (the spike's token is reused) or shows "Logged out: open Settings in the Pebble app" (the server refuses a spike token issued before session scopes); both are right.
+3. First install over the connectivity spike (1.0.1 to 1.2.0): upgrades in place, and then either goes straight to Home (the spike's token is reused) or shows "Logged out: open Settings in the Pebble app" (the server refuses a spike token issued before session scopes); both are right.
 4. Activity shows unread rows only (Unread only is on at first launch).
 5. Hold Select, Humans only: CI and bot rows go away. Type ▸ CI: only CI rows.
 6. The ✓ and ▸ glyphs show in the action menu's labels (the toast's dot is drawn, not a glyph).
@@ -135,7 +133,9 @@ hand after each release. One line each, with what should happen.
     undo, and shows the greyed "cannot mark" one for a Slack message; Up/Down still repeat when
     held, and hold Select still opens the menu, with the strip's highlight flashing as buttons are
     pressed.
-30. Tasks list: a task in each state (empty, half, done with a check) and each priority tint (high orange, medium yellow, low blue, none black) is legible, and so is the highlighted row (white box, check in the highlight blue). Non-task rows still show the unread dot.
+30. Tasks list: a task in each state (empty, half, done with a check) and each priority tint (high orange-red, medium yellow, low blue, none black) is legible, and so is the highlighted row (white box, check in the highlight blue). Non-task rows still show the unread dot.
+31. No launcher glance: after installing 1.2.0 over 1.1.0 and launching once, the app's entry in the launcher shows no "N unread · M tasks" text (and none ever appears; to be confirmed on emery that a reload with no slices clears it), including after a log out.
+
 
 ## Debugging
 

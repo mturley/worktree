@@ -237,9 +237,6 @@ static void test_home_texts(void) {
   home_cache_row_text(&c, 7, out, sizeof(out));
   CHECK(strcmp(out, "") == 0);
 
-  home_cache_glance_text(&c, out, sizeof(out));
-  CHECK(strcmp(out, "12 unread \xC2\xB7 2 tasks") == 0);
-
   // The cached counts' age, as the home header shows it.
   home_cache_age_text(&c, c.fetched_at + 30, 0, out, sizeof(out));
   CHECK(strcmp(out, "as of now") == 0);

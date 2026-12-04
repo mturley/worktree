@@ -1,5 +1,5 @@
 // The home counts as the watch caches them between launches, and the texts
-// the home screen and the app glance make of them. Pure C: no pebble.h.
+// the home screen makes of them. Pure C: no pebble.h.
 #pragma once
 
 #include <stdbool.h>
@@ -31,9 +31,6 @@ enum { HOME_ROW_ACTIVITY, HOME_ROW_TASKS, HOME_ROW_RESOURCES, HOME_ROW_COUNT };
 // A row's subtitle: "12 unread", "4 open · 2 new", "9 · 3 unread"; "" for an
 // unknown row. All these always NUL-terminate when n > 0, cutting if they must.
 void home_cache_row_text(const HomeCounts *c, int row, char *out, size_t n);
-
-// The app glance: "12 unread · 2 tasks" (tasks with something new).
-void home_cache_glance_text(const HomeCounts *c, char *out, size_t n);
 
 // "as of 5m" for counts fetched at c->fetched_at, seen at now (both UTC);
 // utc_offset (seconds east of UTC) makes a date past a week the local one.
