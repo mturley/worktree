@@ -511,6 +511,21 @@ async function markOnce(s, index, id) {
   s.api.calls.length = 0;
 }
 
+// Previews the remembered undo (REQ_UNDO_PREVIEW), as the watch's undo
+// confirmation does before its check sends REQ_UNDO.
+async function previewUndo(s) {
+  if (!s.api.undoPreviewWrapped) {
+    const get = s.api.get;
+    s.api.get = (path, query) => (path === '/api/smartwatch/undo/preview'
+      ? Promise.resolve({ question: 'q', total: 1, rows: [], more: 0 })
+      : get(path, query));
+    s.api.undoPreviewWrapped = true;
+  }
+  await s.app.handle({ REQ: 9, REQ_ID: 90 });
+  s.sent.length = 0;
+  s.api.calls.length = 0;
+}
+
 function undoSetup(post) {
   return detailSetup({ '/api/smartwatch/activity': [{ rows: markRows(), next: '' }] }, post);
 }
@@ -525,15 +540,29 @@ test('REQ_UNDO posts the remembered undo id and toasts "Undone"', async () => {
   const s = undoSetup(markPost(['u1']));
   await openActivity(s);
   await markOnce(s, 0);
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 4 });
   assert.deepEqual(s.api.calls, [['post', '/api/smartwatch/undo', { id: 'u1' }]]);
   assert.deepEqual(s.sent, [{ REQ_ID: 4, TOAST_TEXT: 'Undone', TOAST_UNDO: 0 }]);
+});
+
+test('REQ_UNDO with no preview on record toasts the way to confirm it and posts nothing', async () => {
+  const s = undoSetup(markPost(['u1']));
+  await openActivity(s);
+  await markOnce(s, 0);
+  await s.app.handle({ REQ: 7, REQ_ID: 4 });
+  assert.deepEqual(s.api.calls, []);
+  assert.deepEqual(s.sent, [{ REQ_ID: 4, TOAST_TEXT: 'Open Undo from the menu to confirm it', TOAST_UNDO: 0 }]);
+  await previewUndo(s);
+  await s.app.handle({ REQ: 7, REQ_ID: 5 });
+  assert.equal(s.sent[0].TOAST_TEXT, 'Undone');
 });
 
 test('REQ_UNDO uses the undo once: a second one has nothing to undo', async () => {
   const s = undoSetup(markPost(['u1']));
   await openActivity(s);
   await markOnce(s, 0);
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 4 });
   s.sent.length = 0;
   s.api.calls.length = 0;
@@ -547,6 +576,7 @@ test('a new mark replaces the remembered undo', async () => {
   await openActivity(s);
   await markOnce(s, 0);
   await markOnce(s, 3);
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 4 });
   assert.deepEqual(s.api.calls, [['post', '/api/smartwatch/undo', { id: 'u2' }]]);
 });
@@ -563,6 +593,7 @@ test('REQ_UNDO answered 409 toasts "Couldn\'t undo: it changed since"', async ()
   const s = undoSetup((path) => path === '/api/smartwatch/undo' ? Promise.reject(conflict) : markPost(['u1'])(path));
   await openActivity(s);
   await markOnce(s, 0);
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 4 });
   assert.deepEqual(s.sent, [{ REQ_ID: 4, TOAST_TEXT: "Couldn't undo: it changed since", TOAST_UNDO: 0 }]);
 });
@@ -573,6 +604,7 @@ test('REQ_UNDO of a multi-entry undo answered 409 toasts the server\'s message w
   const s = undoSetup((path) => path === '/api/smartwatch/undo' ? Promise.reject(conflict) : markPost(['u1'])(path));
   await openActivity(s);
   await markOnce(s, 0);
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 4 });
   assert.equal(s.sent[0].TOAST_TEXT, msg);
 });
@@ -582,6 +614,7 @@ test('REQ_UNDO answered 410 toasts "Too late to undo"', async () => {
   const s = undoSetup((path) => path === '/api/smartwatch/undo' ? Promise.reject(gone) : markPost(['u1'])(path));
   await openActivity(s);
   await markOnce(s, 0);
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 4 });
   assert.deepEqual(s.sent, [{ REQ_ID: 4, TOAST_TEXT: 'Too late to undo', TOAST_UNDO: 0 }]);
 });
@@ -593,10 +626,11 @@ test('REQ_UNDO that cannot reach the server answers an error and keeps the undo'
     ? (fail ? Promise.reject(down) : Promise.resolve({ undone: true })) : markPost(['u1'])(path));
   await openActivity(s);
   await markOnce(s, 0);
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 4 });
   assert.equal(s.sent[0].ERR_CODE, 1);
   fail = false;
-  s.sent.length = 0;
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 5 });
   assert.equal(s.sent[0].TOAST_TEXT, 'Undone');
 });
@@ -616,6 +650,7 @@ test('REQ_UNDO is not answered again after a settings save', async () => {
   const s = undoSetup(markPost(['u1']));
   await openActivity(s);
   await markOnce(s, 0);
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 4 });
   s.sent.length = 0;
   s.api.calls.length = 0;
@@ -746,6 +781,7 @@ test('REQ_CONFIRM posts the kept token and toasts "Marked N read" with undo, rep
   await s.app.handle({ REQ: 6, REQ_ID: 8 });
   assert.deepEqual(posted(s, MARK_ALL), [{ token: 'tokA' }]);
   assert.deepEqual(s.sent, [{ REQ_ID: 8, TOAST_TEXT: 'Marked 7 read', TOAST_UNDO: 1, UNDO_ACTION: 'Marked 7 read', CONFIRM_TOTAL: 7 }]);
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 9 });
   assert.deepEqual(posted(s, '/api/smartwatch/undo'), [{ id: 'u9' }]);
 });
@@ -871,10 +907,14 @@ test('REQ_UNDO_PREVIEW answered 410 toasts "Too late to undo" and forgets the un
 
 test('REQ_UNDO_PREVIEW that cannot reach the server answers an error and keeps the undo', async () => {
   const down = Object.assign(new Error('timeout'), { status: 0, code: 'unreachable' });
-  const s = await markedAll(() => Promise.reject(down));
+  let fail = true;
+  const s = await markedAll(() => (fail ? Promise.reject(down)
+    : Promise.resolve({ question: 'q', total: 3, rows: rows(3), more: 0 })));
   await s.app.handle({ REQ: 9, REQ_ID: 10 });
   assert.equal(s.sent[0].ERR_CODE, 1);
-  await s.app.handle({ REQ: 7, REQ_ID: 11 });
+  fail = false;
+  await s.app.handle({ REQ: 9, REQ_ID: 11 });
+  await s.app.handle({ REQ: 7, REQ_ID: 12 });
   assert.deepEqual(posted(s, '/api/smartwatch/undo'), [{ id: 'u9' }]);
 });
 
@@ -992,7 +1032,7 @@ test('an open or switch is not undoable and leaves the pending undo alone', asyn
   await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 1, INDEX: 0, ACTION: 1 });
   await s.app.handle({ REQ: 4, REQ_ID: 4, LIST: 1, INDEX: 3, ACTION: 3 });
   assert.equal(s.sent[s.sent.length - 1].TOAST_UNDO, 0);
-  s.api.calls.length = 0;
+  await previewUndo(s);
   await s.app.handle({ REQ: 7, REQ_ID: 5 });
   assert.deepEqual(s.api.calls, [['post', '/api/smartwatch/undo', { id: 'u1' }]]);
 });

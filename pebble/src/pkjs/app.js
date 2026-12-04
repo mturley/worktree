@@ -318,7 +318,8 @@ function createApp(deps) {
     });
   }
 
-  // Undoes the remembered mark. Anything the server answers (done, changed
+  // Undoes the remembered mark, only after REQ_UNDO_PREVIEW showed it (none
+  // on record: a toast, no POST). Anything the server answers (done, changed
   // since, too late) uses the undo up and is a toast; a server that could not
   // be reached keeps it for another try. The watch reloads what it shows.
   function undo(payload, reqId) {
@@ -328,7 +329,10 @@ function createApp(deps) {
     if (!u) {
       return Promise.resolve([protocol.toastDict(reqId, 'Nothing to undo', false)]);
     }
-    if (previewed !== null && previewed !== u.id) {
+    if (previewed === null) {
+      return Promise.resolve([protocol.toastDict(reqId, 'Open Undo from the menu to confirm it', false)]);
+    }
+    if (previewed !== u.id) {
       return Promise.resolve([protocol.toastDict(reqId, 'That undo was replaced', false)]);
     }
     return api.post('/api/smartwatch/undo', { id: u.id }).then(function() {

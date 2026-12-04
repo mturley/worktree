@@ -301,6 +301,16 @@ static void on_error(int32_t code, const char *text) {
 static const CommReceiver RECEIVER = {on_message, on_error};
 
 void toast_undo_now(void) {
+  if (s_held) {
+    // The check sent the undo: the confirmation's release on unload must not
+    // bring a full offer back while it is in flight. Resume what was left.
+    uint16_t ms;
+    time_t now = time_ms(NULL, &ms);
+    int32_t start = (int32_t)ms - (UNDO_MS - s_held_left);
+    s_undo_s = now + (start >= 0 ? start / 1000 : -((999 - start) / 1000));
+    s_undo_ms = (uint16_t)(start - (int32_t)(s_undo_s - now) * 1000);
+    s_held = false;
+  }
   // Counted once, when sent: windows beneath reload when they appear, even
   // if the answer is lost.
   s_undo_count++;

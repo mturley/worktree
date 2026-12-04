@@ -48,7 +48,8 @@ void toast_undo_forget(void);
 // UTF-8 boundary to fit n.
 void toast_undo_title(char *out, size_t n);
 
-// Asks the phone to undo now. Only the undo confirmation's check calls it
+// Asks the phone to undo now (a held offer resumes with what was left, so the
+// confirmation's release does not restart a full one while this is in flight). Only the undo confirmation's check calls it
 // (markall_window_push_undo): the phone refuses an undo no preview came before.
 void toast_undo_now(void);
 

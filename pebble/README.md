@@ -26,7 +26,11 @@ src/c/list_window.c      Activity, Tasks, Resources, resource activity: one wind
 src/c/list_menu.c        a list's hold-Select action menu: filters, Type ▸, Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux
 src/c/markall_window.c   mark all read's confirmation (its preview): its own rows, ✓ on an action bar
 src/c/row_draw.c         one list row's drawing, shared by the lists and the confirmation
-resources/images/        the action bar's check icon (a bitmap: the fonts may lack a ✓ glyph)
+src/c/task_box.c         a task's state box and priority tint (pure mapping of ROW_FLAGS bits 16-19, plus its drawing)
+src/c/strip.c            the action-bar icon strip every window uses: click config, icons, shared bitmaps
+src/c/toast.c            the 2 s toast and the 10 s undo offer (held while the undo confirmation is open); sends REQ_UNDO
+src/c/detail_window.c    an event's or task's detail: body, Select mark read/unread, hold-Select menu
+resources/images/        the strip's icons (check, up, down, menu, open, mark_read, mark_unread, mark_none), bitmaps because the fonts may lack glyphs
 src/c/filters_store.c    the list filters, persisted (first launch: unread only)
 src/c/status_layer.c     the centered state line ("Loading…", errors), never a blank screen
 src/c/watch_time.h       the watch clock and UTC offset for rendering ages
@@ -136,7 +140,6 @@ hand after each release. One line each, with what should happen.
 30. Tasks list: a task in each state (empty, half, done with a check) and each priority tint (high orange-red, medium yellow, low blue, none black) is legible, and so is the highlighted row (white box, check in the highlight blue). Non-task rows still show the unread dot.
 31. No launcher glance: after installing 1.2.0 over 1.1.0 and launching once, the app's entry in the launcher shows no "N unread · M tasks" text (and none ever appears; to be confirmed on emery that a reload with no slices clears it), including after a log out.
 
-
 ## Debugging
 
 - `pebble logs --cloudpebble` streams the watch's `APP_LOG` and PebbleKit JS `console.log`.
@@ -155,7 +158,7 @@ One list row per message.
 - Watch to phone: `REQ` (kind) with `REQ_ID`, plus `LIST`, `FILTERS`, `TYPES`, `INDEX`, `PAGE`,
   `ACTION` as the request needs.
   - `REQ` kinds: `REQ_HOME` 1, `REQ_LIST` 2, `REQ_DETAIL` 3, `REQ_ACTION` 4, `REQ_PREVIEW` 5,
-    `REQ_CONFIRM` 6, `REQ_UNDO` 7, `REQ_LOGOUT` 8.
+    `REQ_CONFIRM` 6, `REQ_UNDO` 7, `REQ_LOGOUT` 8, `REQ_UNDO_PREVIEW` 9.
   - `LIST` kinds: `LIST_ACTIVITY` 1, `LIST_TASKS` 2, `LIST_RESOURCES` 3,
     `LIST_RESOURCE_ACTIVITY` 4, `LIST_CONFIRM` 5.
   - `ACTION`: `ACT_READ` 1, `ACT_UNREAD` 2, `ACT_OPEN_DESKTOP` 3, `ACT_CMUX` 4.
@@ -163,9 +166,11 @@ One list row per message.
     filter item _i_ (`TF_INDEX`).
 - Phone to watch: a row is `ROW_INDEX`, `ROW_TITLE`, `ROW_SUB`, `ROW_TS` (Unix seconds),
   `ROW_FLAGS` (`RF_UNREAD` 1, `RF_CAN_MARK` 2, `RF_CMUX` 4, `RF_TASK` 8; bits 8-15 are the ASCII
-  kind letter P, J, S, C, T, L or ?), then `END_COUNT` + `END_MORE` after the last row. Home is
+  kind letter P, J, S, C, T, L or ?; bits 16-17 a task's state: 0 none, 1 not_started, 2
+  in_progress, 3 done; bits 18-19 its priority: 0 none, 1 low, 2 medium, 3 high), then `END_COUNT` + `END_MORE` after the last row. Home is
   `HOME_*` counts and one `TF_INDEX`/`TF_GROUP`/`TF_LABEL` message per type filter item; detail is
-  `DETAIL_*`; `TOAST_TEXT`/`TOAST_UNDO`; confirmation is `CONFIRM_*`; failures are `ERR_CODE`
+  `DETAIL_*`; `TOAST_TEXT`/`TOAST_UNDO` (+ `UNDO_ACTION`, the undo's menu label); confirmation is `CONFIRM_*`
+  (`CONFIRM_TITLE` carries an undo confirmation's question); failures are `ERR_CODE`
   (`ERR_UNREACHABLE` 1, `ERR_LOGGED_OUT` 2, `ERR_HTTP` 3, `ERR_NOT_CONFIGURED` 4) with `ERR_TEXT`.
   `NOW` is reserved for the phone's clock.
 - The watch holds no ids: PKJS keeps the rows it sent and the watch names a row by `INDEX`.
@@ -186,6 +191,12 @@ One list row per message.
   toast "Nothing unread here"; otherwise `CONFIRM_*`, the rows (remembered as `LIST_CONFIRM`) and
   an end. PKJS keeps the newest preview's token; `REQ_CONFIRM` posts it to `/mark-all` once and
   answers a toast carrying `CONFIRM_TOTAL` = marked (410: "That preview expired").
+- Undo is preview then undo. `REQ_UNDO_PREVIEW` gets `/undo/preview` for the remembered undo and
+  answers like a preview (`CONFIRM_*` with `CONFIRM_TITLE`, rows as `LIST_CONFIRM`, an end); 410
+  is the toast "Too late to undo" and forgets the undo. `REQ_UNDO` then posts `/undo` once. The
+  phone refuses it, with a toast and no POST, when no preview is on record ("Open Undo from the
+  menu to confirm it") or when a newer mark replaced the previewed undo ("That undo was
+  replaced").
 
 ## Tests
 
