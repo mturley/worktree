@@ -75,6 +75,12 @@ func BuildWithURL(fsys fs.FS, appPath, serverURL string, run Runner) error {
 	if err := os.WriteFile(filepath.Join(staging, "Contents", "Info.plist"), plist, 0o644); err != nil {
 		return err
 	}
+	// swiftc's own ad-hoc signature takes its identifier from the executable's
+	// filename; re-sign so it is the bundle ID, which macOS keys notification
+	// authorization to. Failing here leaves the old bundle in place.
+	if out, err := run("codesign", "--force", "-s", "-", "-i", BundleID, staging); err != nil {
+		return fmt.Errorf("codesign: %w\n%s", err, strings.TrimSpace(string(out)))
+	}
 	if err := os.Chmod(staging, 0o755); err != nil { // MkdirTemp makes it 0700
 		return err
 	}

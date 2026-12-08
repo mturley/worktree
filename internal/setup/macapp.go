@@ -37,15 +37,19 @@ type macAppState struct {
 	// not merely a swiftc on PATH.
 	HaveSwiftc, NonInteractive bool
 	Installed                  bool
-	InstalledHash, SourceHash  string
+	// OldInstalled means a bundle under an old name (macapp.OldAppNames) is
+	// on disk; it counts as installed so the run migrates it.
+	OldInstalled              bool
+	InstalledHash, SourceHash string
 }
 
 func decideMacApp(s macAppState) MacAppAction {
 	if s.GOOS != "darwin" {
 		return MacAppNone
 	}
-	if s.Installed {
-		if s.HaveSwiftc && s.InstalledHash != s.SourceHash {
+	if s.Installed || s.OldInstalled {
+		// An old bundle has no hash under the new name, so it always differs.
+		if s.HaveSwiftc && (!s.Installed || s.InstalledHash != s.SourceHash) {
 			return MacAppRebuild
 		}
 		return MacAppKeep
@@ -70,7 +74,13 @@ func detectMacApp() MacAppAction {
 	if err != nil {
 		return MacAppNone
 	}
-	s.InstalledHash, s.Installed = macapp.InstalledHash(macapp.DefaultPaths(home).App)
+	paths := macapp.DefaultPaths(home)
+	s.InstalledHash, s.Installed = macapp.InstalledHash(paths.App)
+	for _, old := range paths.OldApps {
+		if pathExists(old) {
+			s.OldInstalled = true
+		}
+	}
 	if s.SourceHash, err = macapp.SourceHash(macapp.Source); err != nil {
 		return MacAppNone
 	}
@@ -157,6 +167,19 @@ func runMacAppStep(a MacAppAction, d macAppDeps) error {
 			}
 		}
 	}
+	// Only now, with the new bundle in place and the login item pointing at
+	// it, is the old bundle safe to remove: a failed build above leaves the
+	// user their old app.
+	for _, old := range d.Paths.OldApps {
+		old = filepath.Clean(old)
+		if !pathExists(old) {
+			continue
+		}
+		if err := os.RemoveAll(old); err != nil {
+			return fmt.Errorf("removing the old app %s: %w", old, err)
+		}
+		fmt.Printf("  %s Removed the old %s\n", ui.Green("✓"), ui.ShortPath(old))
+	}
 	if running {
 		gone := quitMacApp(d)
 		if out, err := d.Run("open", app); err != nil {
@@ -242,12 +265,19 @@ func pathExists(p string) bool {
 	return err == nil
 }
 
+// macAppBundles lists the current bundle path and every old one.
+func macAppBundles(p macapp.Paths) []string {
+	return append([]string{p.App}, p.OldApps...)
+}
+
 // PreviewMacAppUninstall prints what UninstallMacApp would remove and reports
 // whether there is anything.
 func PreviewMacAppUninstall(p macapp.Paths) (any bool) {
-	if pathExists(p.App) {
-		fmt.Printf("  • Remove the mac app: %s\n", ui.ShortPath(p.App))
-		any = true
+	for _, app := range macAppBundles(p) {
+		if pathExists(app) {
+			fmt.Printf("  • Remove the mac app: %s\n", ui.ShortPath(app))
+			any = true
+		}
 	}
 	if pathExists(p.LaunchAgent) {
 		fmt.Printf("  • Remove its login item: %s\n", ui.ShortPath(p.LaunchAgent))
@@ -259,8 +289,12 @@ func PreviewMacAppUninstall(p macapp.Paths) (any bool) {
 // UninstallMacApp quits the app and removes it, its login item and its web
 // view data. Missing pieces are not errors.
 func UninstallMacApp(d macAppDeps) error {
-	app, agent := filepath.Clean(d.Paths.App), filepath.Clean(d.Paths.LaunchAgent)
-	if pathExists(app) || pathExists(agent) {
+	agent := filepath.Clean(d.Paths.LaunchAgent)
+	installed := false
+	for _, b := range macAppBundles(d.Paths) {
+		installed = installed || pathExists(b)
+	}
+	if installed || pathExists(agent) {
 		if macAppRunning(d) {
 			if !quitMacApp(d) {
 				fmt.Printf("  %s The mac app is still running; quit it yourself\n", ui.Yellow("!"))
@@ -269,7 +303,12 @@ func UninstallMacApp(d macAppDeps) error {
 		// The agent is usually not loaded, so a failure here is expected.
 		_, _ = d.Run("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), macapp.BundleID))
 	}
-	for _, p := range []string{agent, app, filepath.Clean(d.Paths.WebKitData)} {
+	targets := []string{agent}
+	for _, b := range macAppBundles(d.Paths) {
+		targets = append(targets, filepath.Clean(b))
+	}
+	targets = append(targets, filepath.Clean(d.Paths.WebKitData))
+	for _, p := range targets {
 		if !pathExists(p) {
 			continue
 		}
@@ -288,7 +327,11 @@ func MacAppUninstallPreview() bool {
 		return false
 	}
 	p := defaultMacAppDeps().Paths
-	if !pathExists(p.App) && !pathExists(p.LaunchAgent) {
+	found := pathExists(p.LaunchAgent)
+	for _, b := range macAppBundles(p) {
+		found = found || pathExists(b)
+	}
+	if !found {
 		return false
 	}
 	fmt.Println(ui.Bold("worktree setup --uninstall-mac-app will:"))

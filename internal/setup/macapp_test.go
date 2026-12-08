@@ -32,6 +32,7 @@ func TestDecideMacApp(t *testing.T) {
 		{"installed, current, no swiftc", with(func(s *macAppState) { s.Installed = true; s.InstalledHash = "new"; s.HaveSwiftc = false }), MacAppKeep},
 		{"installed, stale, no swiftc", with(func(s *macAppState) { s.Installed = true; s.InstalledHash = "old"; s.HaveSwiftc = false }), MacAppKeep},
 		{"installed, stale", with(func(s *macAppState) { s.Installed = true; s.InstalledHash = "old" }), MacAppRebuild},
+		{"old bundle only, no swiftc", with(func(s *macAppState) { s.OldInstalled = true; s.HaveSwiftc = false }), MacAppKeep},
 		{"installed, stale, non-interactive", with(func(s *macAppState) { s.Installed = true; s.InstalledHash = "old"; s.NonInteractive = true }), MacAppRebuild},
 	}
 	for _, c := range cases {
@@ -501,6 +502,111 @@ func TestMacAppPreviewAsksToKeep(t *testing.T) {
 	} {
 		if out := captureStdout(t, func() { Plan{MacApp: a}.Preview() }); !strings.Contains(out, want) {
 			t.Errorf("action %d: preview lacks %q:\n%s", a, want, out)
+		}
+	}
+}
+
+func TestDecideMacAppTreatsOldBundleAsInstalled(t *testing.T) {
+	t.Parallel()
+	for _, ni := range []bool{false, true} {
+		s := macAppState{GOOS: "darwin", HaveSwiftc: true, SourceHash: "new", OldInstalled: true, NonInteractive: ni}
+		if got := decideMacApp(s); got != MacAppRebuild {
+			t.Errorf("non-interactive=%v: got %v, want MacAppRebuild", ni, got)
+		}
+	}
+}
+
+func TestDecideMacAppPrefersNewBundleWhenBothPresent(t *testing.T) {
+	t.Parallel()
+	s := macAppState{GOOS: "darwin", HaveSwiftc: true, SourceHash: "new", Installed: true, OldInstalled: true, InstalledHash: "new"}
+	if got := decideMacApp(s); got != MacAppKeep {
+		t.Errorf("current hash: got %v, want MacAppKeep", got)
+	}
+	s.InstalledHash = "old"
+	if got := decideMacApp(s); got != MacAppRebuild {
+		t.Errorf("stale hash: got %v, want MacAppRebuild", got)
+	}
+}
+
+// Serial: captureStdout swaps os.Stdout.
+func TestRunMacAppRebuildMigratesOldBundle(t *testing.T) {
+	t.Run("removed after the build and the login item rewrite", func(t *testing.T) {
+		f := &macFake{answers: []bool{true}}
+		d, p := newMacDeps(t, f)
+		old := p.OldApps[0]
+		if err := os.MkdirAll(old, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(p.LaunchAgent), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p.LaunchAgent, macapp.LaunchAgentPlist(old), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// When swiftc runs the old bundle must still exist.
+		var oldDuringBuild bool
+		run := d.Run
+		d.Run = func(name string, args ...string) ([]byte, error) {
+			if name == "swiftc" {
+				oldDuringBuild = pathExists(old)
+			}
+			return run(name, args...)
+		}
+		captureStdout(t, func() {
+			if err := runMacAppStep(MacAppRebuild, d); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if !oldDuringBuild {
+			t.Error("old bundle was gone before the build ran")
+		}
+		if pathExists(old) {
+			t.Error("old bundle still exists")
+		}
+		if !pathExists(p.App) {
+			t.Error("new bundle missing")
+		}
+		data, _ := os.ReadFile(p.LaunchAgent)
+		if !bytes.Equal(data, macapp.LaunchAgentPlist(filepath.Clean(p.App))) {
+			t.Errorf("login item = %q, want it pointed at the new bundle", data)
+		}
+	})
+	t.Run("failed build keeps the old bundle", func(t *testing.T) {
+		f := &macFake{answers: []bool{true}, buildErr: errors.New("exit 1")}
+		d, p := newMacDeps(t, f)
+		old := p.OldApps[0]
+		if err := os.MkdirAll(old, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := runMacAppStep(MacAppRebuild, d); err == nil {
+			t.Fatal("expected a build error")
+		}
+		if !pathExists(old) {
+			t.Error("old bundle was removed although the build failed")
+		}
+	})
+}
+
+// Serial: captureStdout swaps os.Stdout.
+func TestUninstallRemovesOldAndNewBundles(t *testing.T) {
+	f := &macFake{}
+	d, p := newMacDeps(t, f)
+	for _, b := range append([]string{p.App}, p.OldApps...) {
+		if err := os.MkdirAll(b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var previewed bool
+	out := captureStdout(t, func() { previewed = PreviewMacAppUninstall(p) })
+	if !previewed || !strings.Contains(out, "Worktree Menu Bar.app") || !strings.Contains(out, "Worktree.app") {
+		t.Errorf("preview = %q", out)
+	}
+	if err := UninstallMacApp(d); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range append([]string{p.App}, p.OldApps...) {
+		if pathExists(b) {
+			t.Errorf("%s still exists", b)
 		}
 	}
 }

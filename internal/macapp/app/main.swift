@@ -1,5 +1,8 @@
 import AppKit
 
+// build.go ad-hoc signs the bundle with the bundle ID as its signing
+// identifier (macOS keys notification authorization to it).
+
 // Entry point. A dock-less accessory app: no Dock icon and no app menu, just
 // the status item AppDelegate creates. Top-level code is not main-actor
 // isolated under Swift 6, but this is the main thread, so say so.

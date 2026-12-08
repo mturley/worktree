@@ -134,6 +134,9 @@ func TestInstalledHash(t *testing.T) {
 func fakeSwiftc(calls *[][]string) Runner {
 	return func(name string, args ...string) ([]byte, error) {
 		*calls = append(*calls, append([]string{name}, args...))
+		if name == "codesign" {
+			return nil, nil
+		}
 		for i, a := range args {
 			if a == "-o" && i+1 < len(args) {
 				return nil, os.WriteFile(args[i+1], []byte("binary"), 0o755)
@@ -151,8 +154,8 @@ func TestBuildRunsSwiftcAndWritesPlist(t *testing.T) {
 	if err := Build(fsys, app, fakeSwiftc(&calls)); err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if len(calls) != 1 {
-		t.Fatalf("runner called %d times, want 1: %v", len(calls), calls)
+	if len(calls) != 2 || calls[1][0] != "codesign" {
+		t.Fatalf("runner called %d times, want swiftc then codesign: %v", len(calls), calls)
 	}
 	args := calls[0]
 	if len(args) < 4 || !slices.Equal(args[:3], []string{"swiftc", "-O", "-o"}) {
@@ -333,5 +336,63 @@ func TestMonogramMatchesFavicon(t *testing.T) {
 	}
 	if !strings.Contains(string(swift), `"`+string(m[1])+`"`) {
 		t.Error("StatusIcon.swift's monogramPath differs from ui/public/favicon.svg's path; copy it across")
+	}
+}
+
+func TestBuildSignsBundleWithBundleID(t *testing.T) {
+	t.Parallel()
+	app := filepath.Join(t.TempDir(), AppName)
+	var calls [][]string
+	if err := Build(sampleFS(), app, fakeSwiftc(&calls)); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[0][0] != "swiftc" || calls[1][0] != "codesign" {
+		t.Fatalf("calls = %v, want swiftc then codesign", calls)
+	}
+	got := calls[1][1:]
+	if len(got) != 6 || strings.Join(got[:5], " ") != "--force -s - -i "+BundleID {
+		t.Fatalf("codesign args = %v", got)
+	}
+	// It signs the staging bundle, beside appPath, before it is swapped in.
+	if filepath.Dir(got[5]) != filepath.Dir(app) || got[5] == app {
+		t.Errorf("codesign target = %q, want a staging bundle beside %q", got[5], app)
+	}
+}
+
+func TestBuildFailsWhenCodesignFails(t *testing.T) {
+	t.Parallel()
+	app := filepath.Join(t.TempDir(), AppName)
+	if err := os.MkdirAll(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(app, "marker")
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var calls [][]string
+	swift := fakeSwiftc(&calls)
+	run := func(name string, args ...string) ([]byte, error) {
+		if name == "codesign" {
+			return []byte("sign boom"), errors.New("exit 1")
+		}
+		return swift(name, args...)
+	}
+	err := Build(sampleFS(), app, run)
+	if err == nil || !strings.Contains(err.Error(), "codesign") || !strings.Contains(err.Error(), "sign boom") {
+		t.Fatalf("err = %v, want a codesign error carrying its output", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("old app was touched: %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(app)); len(entries) != 1 {
+		t.Errorf("staging left behind: %v", entries)
+	}
+}
+
+func TestDefaultPathsListsOldApps(t *testing.T) {
+	t.Parallel()
+	p := DefaultPaths("/h")
+	if p.App != "/h/Applications/Worktree.app" || len(p.OldApps) != 1 || p.OldApps[0] != "/h/Applications/Worktree Menu Bar.app" {
+		t.Errorf("paths = %+v", p)
 	}
 }

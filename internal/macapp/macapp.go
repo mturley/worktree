@@ -37,13 +37,18 @@ const (
 	// BundleID is the app's CFBundleIdentifier and its LaunchAgent label.
 	BundleID = "me.turley.worktree.menubar"
 	// AppName is the bundle's directory name.
-	AppName = "Worktree Menu Bar.app"
+	AppName = "Worktree.app"
 	// ExecName is the executable inside Contents/MacOS.
 	ExecName = "WorktreeMenuBar"
 	// ServerURL is the web UI's loopback address, from config.DefaultHTTPPort
 	// (a test holds the two together; Go cannot format an int into a const).
 	ServerURL = "http://127.0.0.1:8475"
 )
+
+// OldAppNames are the bundle names earlier versions installed under. Setup
+// migrates them: it counts one as an installed app and removes it once the
+// new bundle is in place.
+var OldAppNames = []string{"Worktree Menu Bar.app"}
 
 // SourceHash is a SHA-256 over every file in fsys, sorted by path, each
 // contributing path, NUL, contents, NUL. It is stored in the built bundle's
@@ -82,14 +87,21 @@ func SourceHash(fsys fs.FS) (string, error) {
 // Paths are where the app and its LaunchAgent live.
 type Paths struct {
 	App, LaunchAgent string
+	// OldApps are where bundles under OldAppNames would be.
+	OldApps []string
 	// WebKitData is the web view's cookie and storage directory.
 	WebKitData string
 }
 
 // DefaultPaths returns the install locations under home.
 func DefaultPaths(home string) Paths {
+	var old []string
+	for _, n := range OldAppNames {
+		old = append(old, filepath.Join(home, "Applications", n))
+	}
 	return Paths{
 		App:         filepath.Join(home, "Applications", AppName),
+		OldApps:     old,
 		LaunchAgent: filepath.Join(home, "Library", "LaunchAgents", BundleID+".plist"),
 		WebKitData:  filepath.Join(home, "Library", "WebKit", BundleID),
 	}
