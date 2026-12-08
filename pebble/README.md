@@ -139,6 +139,8 @@ hand after each release. One line each, with what should happen.
     pressed.
 30. Tasks list: a task in each state (empty, half, done with a check) and each priority tint (high orange-red, medium yellow, low blue, none black) is legible, and so is the highlighted row (white box, check in the highlight blue). Non-task rows still show the unread dot.
 31. No launcher glance: after installing 1.2.0 over 1.1.0 and launching once, the app's entry in the launcher shows no "N unread · M tasks" text (and none ever appears; to be confirmed on emery that a reload with no slices clears it), including after a log out.
+32. Tasks list headings ("In progress", "Starred", "Other tasks", "Completed"): grey bands, shorter than a task row, and the highlight never rests on one (on load, Up/Down, held Up/Down, Jump to top, after a reload); after Jump to top the first heading is still visible; Select on the list never opens a heading.
+33. Tasks → hold Select → View…: Pin in progress, Pin starred, Show completed each read "…: On/Off" and change the list (the list reloads from the top); "Include archived" appears only while Show completed is on. Sort… lists Priority, State, Due date, Updated, Custom (the current one reads "<Sort>: On") and reordering follows the web UI. The choices survive quitting and reopening the app.
 
 ## Debugging
 
@@ -209,8 +211,6 @@ One list row per message.
   phone refuses it, with a toast and no POST, when no preview is on record ("Open Undo from the
   menu to confirm it") or when a newer mark replaced the previewed undo ("That undo was
   replaced").
-31. Tasks list headings ("In progress", "Starred", "Other tasks", "Completed"): grey bands, shorter than a task row, and the highlight never rests on one (on load, Up/Down, held Up/Down, Jump to top, after a reload); Select on the list never opens a heading.
-32. Tasks → hold Select → View…: Pin in progress, Pin starred, Show completed each read "…: On/Off" and change the list (the list reloads from the top); "Include archived" appears only while Show completed is on. Sort… lists Priority, State, Due date, Updated, Custom (the current one reads "<Sort>: On") and reordering follows the web UI. The choices survive quitting and reopening the app.
 
 ## Tests
 

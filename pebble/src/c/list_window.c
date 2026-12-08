@@ -331,8 +331,10 @@ static void menu_top(void *context) {
   if (w->menu) {
     char kinds[ROWSTORE_MAX + 1];
     uint16_t n = s_rows_owner == w ? row_kinds(w, kinds) : 0;
-    menu_layer_set_selected_index(w->menu, MenuIndex(0, rowskip_first(kinds, n)), MenuRowAlignTop,
-                                  true);
+    // Centered, not top-aligned: that clamps to offset 0, keeping the first
+    // heading above the first task in view (Up cannot scroll back to it).
+    menu_layer_set_selected_index(w->menu, MenuIndex(0, rowskip_first(kinds, n)),
+                                  MenuRowAlignCenter, true);
   }
 }
 

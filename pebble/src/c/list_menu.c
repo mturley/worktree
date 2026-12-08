@@ -196,7 +196,8 @@ static void add_task_view(ActionMenuLevel *root) {
 }
 
 void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filters,
-                    bool with_task_view, const char *mark_label, const char *open_label, const char *cmux_label) {
+                    bool with_task_view, const char *mark_label, const char *open_label,
+                    const char *cmux_label) {
   ActionMenuLevel *root = action_menu_level_create(ROOT_ITEMS);
   if (!root) {
     return;
