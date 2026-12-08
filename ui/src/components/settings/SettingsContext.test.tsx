@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 vi.mock("../SettingsModal", () => ({
-  SettingsModal: ({ opened, target }: { opened: boolean; target?: { tab: string } }) => (
-    <div data-testid="modal" data-opened={String(opened)} data-tab={target?.tab ?? ""} />
+  SettingsModal: ({ opened, onClose, target }: { opened: boolean; onClose: () => void; target?: { tab: string } }) => (
+    <div data-testid="modal" data-opened={String(opened)} data-tab={target?.tab ?? ""}>
+      <button onClick={onClose}>close</button>
+    </div>
   ),
 }))
 
@@ -43,5 +45,46 @@ describe("SettingsProvider ?settings deep link", () => {
     wrap("/?home=x")
     expect(modal().dataset.opened).toBe("false")
     expect(window.location.search).toBe("?home=x")
+  })
+
+  // A steer is an in-page pushState into an already-mounted app.
+  const steer = (url: string) => act(() => { window.history.pushState({}, "", url) })
+
+  it("opens on a ?settings that arrives after mount", () => {
+    wrap("/")
+    expect(modal().dataset.opened).toBe("false")
+    steer("/?settings")
+    expect(modal().dataset.opened).toBe("true")
+    expect(window.location.search).toBe("")
+  })
+
+  it("opens at the named tab, and with no target for an unknown tab", () => {
+    wrap("/")
+    steer("/?settings=devices")
+    expect(modal().dataset.tab).toBe("devices")
+    steer("/?settings=bogus")
+    expect(modal().dataset.opened).toBe("true")
+    expect(modal().dataset.tab).toBe("")
+  })
+
+  it("reopens when ?settings arrives a second time", () => {
+    wrap("/")
+    steer("/?settings=devices")
+    expect(modal().dataset.opened).toBe("true")
+    expect(window.location.search).toBe("")
+    fireEvent.click(screen.getByText("close"))
+    expect(modal().dataset.opened).toBe("false")
+    steer("/?settings=general")
+    expect(modal().dataset.opened).toBe("true")
+    expect(modal().dataset.tab).toBe("general")
+    expect(window.location.search).toBe("")
+  })
+
+  it("does not reopen on a re-render with no param", () => {
+    const { rerender } = wrap("/?settings")
+    expect(modal().dataset.opened).toBe("true")
+    rerender(<SettingsProvider><span /></SettingsProvider>)
+    expect(modal().dataset.opened).toBe("true")
+    expect(window.location.search).toBe("")
   })
 })

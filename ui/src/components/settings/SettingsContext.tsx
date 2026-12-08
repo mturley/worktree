@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import type { CredService } from "../../api/types"
+import { useRawSearch } from "../../hooks/useRawSearch"
 import { SettingsModal } from "../SettingsModal"
 
 /** Where to open the Settings modal: a top-level tab and, for Connected Services, a service. */
@@ -26,17 +27,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [])
   const close = useCallback(() => setOpened(false), [])
   const value = useMemo(() => open, [open])
-  // A ?settings deep link (from the mac app's "More settings in web UI")
-  // opens the modal once, then drops the param so a reload does not reopen it.
+  const search = useRawSearch()
+  // A ?settings deep link (from the mac app's Settings menu item) opens the
+  // modal, then drops the param so a reload does not reopen it. It is keyed
+  // on the live location, because the mac app steers an already-open window
+  // with an in-page navigation: stripping the param changes the search too,
+  // which re-runs this with no param (a no-op), and a later arrival fires again.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
+    const params = new URLSearchParams(search)
     if (!params.has("settings")) return
     const tab = params.get("settings") as SettingsTarget["tab"] | ""
     open(tab && SETTINGS_TABS.includes(tab) ? { tab } : undefined)
     params.delete("settings")
     const rest = params.toString()
     window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? "?" + rest : "") + window.location.hash)
-  }, [open])
+  }, [open, search])
   return (
     <Ctx.Provider value={value}>
       {children}
