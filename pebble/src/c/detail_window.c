@@ -325,12 +325,19 @@ static void down_click(ClickRecognizerRef rec, void *context) {
   scroll_layer_scroll_down_click_handler(rec, s_d.scroll);
 }
 
-// Select on a task from the Tasks list opens its activity; on an event it
+// Select on a task from the Tasks list opens its activity (replacing the detail); on an event it
 // toggles read/unread. Slack rows and rows that cannot be
 // marked answer with a double vibe; so does a mark already out.
 static void select_click(ClickRecognizerRef rec, void *context) {
   if (opens_activity()) {
+    // The activity list replaces this detail (Back returns to the Tasks list):
+    // its rows open their own details, and this window is a singleton. The
+    // list copies the title when pushed; removing this window afterwards
+    // keeps the Tasks list from appearing in between, and its unload cancels
+    // only this window's own request.
+    Window *self = s_d.window;
     list_window_push(LIST_TASK_ACTIVITY, s_d.index, s_d.row_title, s_d.row_flags);
+    window_stack_remove(self, false);
     return;
   }
   if (!s_d.loaded || s_d.acting || !(s_d.flags & RF_CAN_MARK) || row_kind(s_d.flags) == 'S') {

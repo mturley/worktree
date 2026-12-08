@@ -80,7 +80,7 @@ revoked.
 | Home | tap: move, hold: fast scroll | open the list | menu: Undo, Refresh, Mark everything read…, Log out | exit |
 | A list | tap: move, hold: fast scroll; swipe scrolls | open the row | menu: Undo, filters (Activity), Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux | back |
 | Resources | tap: move, hold: fast scroll | the resource's activity | as a list; the items act on the highlighted resource (a Slack resource: no mark all) | back |
-| A task's activity | as a list | open the row | menu as a list, with Open task on desktop and Switch cmux to task acting on the task (row items act on the highlighted row) | back to the task |
+| A task's activity | as a list | open the row | menu as a list, with Open task on desktop and Switch cmux to task acting on the task (row items act on the highlighted row) | back to Tasks |
 | An event or task | scroll | event: toggle read / unread; task opened from Tasks: its activity; task opened from an activity row: nothing | menu: Undo, Mark resource / its activity read…, Open on desktop, Switch cmux | back |
 | A confirmation | scroll | the check: do it | | cancel |
 
@@ -144,7 +144,7 @@ hand after each release. One line each, with what should happen.
 33. Tasks → hold Select → View…: Pin in progress, Pin starred, Show completed each read "…: On/Off" and change the list (the list reloads from the top); "Include archived" appears only while Show completed is on. Sort… lists Priority, State, Due date, Updated, Custom (the current one reads "<Sort>: On") and reordering follows the web UI. The choices survive quitting and reopening the app.
 34. Tasks → a task → Select opens that task's activity (the header is the task's title; its strip shows open). Hold Select → filters (Humans only, Type…) apply to it. Select on a row opens the event's detail.
 35. In a task's activity, hold Select → Mark its activity read…: the confirmation counts that task's unread events and the check marks them. Open task on desktop opens the task in the browser; Switch cmux to task appears only with cmux.
-36. Back from a task's activity returns to the task detail (still showing the task, scrollable, Select opens the activity again); Back again returns to the Tasks list, which reloads (view and sort kept, selection kept).
+36. A task's activity replaces the task's detail: Back from it returns straight to the Tasks list, which reloads (view and sort kept, selection kept). Select on an activity row opens that event's detail, and Back returns to the activity list.
 
 ## Debugging
 
