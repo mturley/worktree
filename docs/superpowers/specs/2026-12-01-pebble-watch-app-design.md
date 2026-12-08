@@ -384,8 +384,8 @@ Design: `docs/superpowers/specs/2026-12-08-pebble-tasks-view-design.md`. Where i
 the text above, this wins. Not yet seen on the watch: no emulator was available.
 
 - The Tasks list is grouped like the web UI's, with its view options; headings ("In progress",
-  "Starred", "Other tasks", "Completed") show only while a pin is on or completed is shown, and are
-  never selectable.
+  "Starred", "Other tasks", "Completed") show only when a pinned group (In progress or Starred) is shown with tasks, as the web UI's
+  `groupHeaders`, and are never selectable.
 - Hold-Select on Tasks has View… (Pin in progress, Pin starred, Show completed, Include archived
   while completed is on) and Sort… (Priority, State, Due date, Updated, Custom); both persist.
 - Menu labels carry no glyphs: toggles read "<name>: On" / "<name>: Off" and submenus end in "…",

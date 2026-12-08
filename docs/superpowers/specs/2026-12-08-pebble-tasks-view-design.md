@@ -29,9 +29,10 @@ glyphs show as rectangles: the watch's menu font lacks them.
    in progress before not started, then master; Due: dated first by date,
    then master; Updated: newest first; Custom: master order). The Priority
    and State sorts' sub-sections inside a group are not headed (the web UI
-   heads only groups). Headings show only while a pin is on or completed is
-   shown, as in the web UI: with both pins off and completed hidden the list
-   is one unheaded run.
+   heads only groups). Headings show only when a pinned group (In progress
+   or Starred) is shown with tasks, as the web UI's `groupHeaders`: otherwise
+   (pins off, or no pinned tasks, even with completed shown) the list is one
+   unheaded run.
 3. **Subtasks in a task's detail**, read-only, after the description: one
    line each, `[x] text` or `[ ] text`, in their stored order.
 4. **A task's activity list**: Select on a task's detail opens it, and it
@@ -99,8 +100,8 @@ glyphs show as rectangles: the watch's menu font lacks them.
   with 1.2.0 watches is needed (the user is the only user and installs both
   together).
 - Heading rows: `{"kind": "H", "title": "In progress"}`, no id; placed before
-  each non-empty group, only when the list has more than one possible group
-  (any pin on, or completed shown).
+  each non-empty group, only when a pinned group (In progress or Starred) is
+  shown with tasks (as the web UI's `groupHeaders`); otherwise no headings.
 - Mark all read on the Tasks list (scope `tasks`) covers the tasks the list
   shows under the same view options (the scope carries them), as it covers
   "the listed tasks" today.

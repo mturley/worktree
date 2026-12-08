@@ -241,8 +241,8 @@ func TestSmartwatchTaskActivity(t *testing.T) {
 	}
 }
 
-// A page the filters empty still carries its cursor, and following it finds
-// what the filters keep.
+// A request keeps reading pages until the filters keep a row: the unread row
+// behind two read pages comes back at once, and the feed's end is next "".
 func TestSmartwatchTaskActivityShortPage(t *testing.T) {
 	t.Parallel()
 	srv, conn, tk := swTaskActivityFixture(t)
@@ -259,16 +259,26 @@ func TestSmartwatchTaskActivityShortPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Rows) != 0 || out.Next == "" {
-		t.Fatalf("got %d rows, next %q", len(out.Rows), out.Next)
+	// f1, then the task's own creation event, which fills the page.
+	if len(out.Rows) != 2 || out.Rows[0].ID != "f1" {
+		t.Fatalf("got %+v, next %q", out.Rows, out.Next)
 	}
-	q.Before = out.Next
-	out, err = srv.SmartwatchActivity(q)
+}
+
+// When the scan cap is hit with no row kept, next says the feed goes on.
+func TestSmartwatchTaskActivityScanCap(t *testing.T) {
+	t.Parallel()
+	srv, conn, tk := swTaskActivityFixture(t)
+	for i := 0; i < swTaskScanMax+10; i++ {
+		id := fmt.Sprintf("c%d", i)
+		insertEvent(t, conn, id, swFuture(i+1), "github", "pr_comment", id, "pr", "o/r#1", "u1")
+	}
+	out, err := srv.SmartwatchActivity(swActivityQuery{TaskID: tk.ID, Types: []string{"pr.ci"}, Limit: 20})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Rows) == 0 || out.Rows[0].ID != "f1" {
-		t.Fatalf("after the cursor: %+v", out.Rows)
+	if len(out.Rows) != 0 || out.Next == "" {
+		t.Fatalf("got %d rows, next %q", len(out.Rows), out.Next)
 	}
 }
 

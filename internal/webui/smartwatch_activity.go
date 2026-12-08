@@ -55,6 +55,9 @@ func (l swList) MarshalJSON() ([]byte, error) {
 	}{l.APIVersion, rows, l.Next})
 }
 
+// swTaskScanMax caps how many events of a task's feed one request scans.
+const swTaskScanMax = 500
+
 // SmartwatchActivity is the body of GET /api/smartwatch/activity: one page of
 // the global timeline, or of one resource's events (which, as in the browser,
 // include task events of tasks linking that resource). Read-only.
@@ -77,18 +80,37 @@ func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 		return out, err
 	}
 	var evs, rows []TimelineEvent
+	next := ""
 	if q.TaskID != 0 {
-		// The web UI's task Activity feed under "Everything": the page is
-		// read whole and filtered here, so a page the filters empty still
-		// carries its cursor.
-		evs, err = s.TaskActivity(q.TaskID, "all", "", "", q.Before, q.Limit)
-		if err != nil {
-			return out, err
-		}
+		// The web UI's task Activity feed under "Everything", read a page at
+		// a time and filtered here until limit rows pass or swTaskScanMax
+		// events have been scanned. next is then the last scanned event's
+		// TS (the feed may go on), or "" when the feed ended.
 		keep := swTaskFeedFilter(q.UnreadOnly, q.HumansOnly, types)
-		for _, ev := range evs {
-			if keep(ev) {
-				rows = append(rows, ev)
+		before, scanned := q.Before, 0
+	scan:
+		for {
+			evs, err = s.TaskActivity(q.TaskID, "all", "", "", before, q.Limit)
+			if err != nil {
+				return out, err
+			}
+			for _, ev := range evs {
+				scanned++
+				if keep(ev) {
+					rows = append(rows, ev)
+				}
+				if len(rows) >= q.Limit {
+					next = ev.TS
+					break scan
+				}
+			}
+			if len(evs) < q.Limit {
+				break // the feed ended
+			}
+			before = evs[len(evs)-1].TS
+			if scanned >= swTaskScanMax {
+				next = before
+				break
 			}
 		}
 	} else {
@@ -105,6 +127,9 @@ func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 			return out, err
 		}
 		rows = evs
+		if len(evs) >= q.Limit {
+			next = evs[len(evs)-1].TS
+		}
 	}
 	match := s.swCmuxMatcher()
 	for _, ev := range rows {
@@ -112,9 +137,7 @@ func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 		_, row.Cmux = match(ev.WorktreePaths)
 		out.Rows = append(out.Rows, row)
 	}
-	if len(evs) >= q.Limit {
-		out.Next = evs[len(evs)-1].TS
-	}
+	out.Next = next
 	return out, nil
 }
 

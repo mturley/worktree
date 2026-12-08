@@ -188,3 +188,16 @@ func TestSmartwatchTaskSubtasks(t *testing.T) {
 		t.Fatalf("total %d, shown %d, more %d", total, len(d.Subtasks), d.SubtasksMore)
 	}
 }
+
+// Many short subtasks are cut by line count, not only by text length.
+func TestSwSubtasksLineCap(t *testing.T) {
+	t.Parallel()
+	in := make([]taskSubtaskDTO, 50)
+	for i := range in {
+		in[i] = taskSubtaskDTO{Text: "a"}
+	}
+	out, more := swSubtasks(in)
+	if len(out) != swSubtaskLines || more != 50-swSubtaskLines {
+		t.Fatalf("shown %d, more %d", len(out), more)
+	}
+}

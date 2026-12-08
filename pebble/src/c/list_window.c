@@ -61,8 +61,8 @@ static bool own_list(const ListWin *w) {
   return w->kind == LIST_RESOURCE_ACTIVITY || w->kind == LIST_TASK_ACTIVITY;
 }
 
-// Lists other than the activity lists aren't filtered by the server, so
-// their header and empty text don't claim filters.
+// Whether the list is one the activity filters apply to (the global and the
+// own activity lists); the others' header and empty text don't claim filters.
 static bool filtered(const ListWin *w) {
   return w->kind == LIST_ACTIVITY || own_list(w);
 }
@@ -245,9 +245,7 @@ static void on_row(ListWin *w, DictionaryIterator *iter, int32_t index) {
                                  comm_find_str(iter, MESSAGE_KEY_ROW_SUB), ts, (uint32_t)flags)) {
     return;
   }
-  if (w->next_page == 0) {
-    show_status(w, NULL);  // the first page's rows replace "Loading…"
-  }
+  show_status(w, NULL);  // a row replaces "Loading…" or an empty text, on any page
   reload_menu(w);
   if (w->keep_row >= 0 && index == w->keep_row && w->menu) {
     menu_layer_set_selected_index(w->menu, MenuIndex(0, index), MenuRowAlignCenter, false);
@@ -266,7 +264,9 @@ static void on_end(ListWin *w, DictionaryIterator *iter) {
   }
   w->next_page++;
   w->keep_row = -1;
-  if (rowstore_count() == 0) {
+  if (rowstore_count() == 0 && w->more) {
+    show_status(w, STATUS_LOADING);  // a page the filters emptied; more pages follow
+  } else if (rowstore_count() == 0) {
     bool unread = filtered(w) && (filters_store_get().bits & FB_UNREAD_ONLY);
     show_status(w, unread ? EMPTY_UNREAD : EMPTY);
   }

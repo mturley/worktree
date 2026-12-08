@@ -36,15 +36,20 @@ type swSubtask struct {
 	Checked bool   `json:"checked"`
 }
 
-// swSubtasks cuts each subtask's text to swTitleMax and the list so the text
-// stays within swBodyMax runes in all; more is how many were left out.
+// swSubtaskLines caps how many subtasks the body lists, so many short ones
+// cannot push the counts and links past the phone's body cap.
+const swSubtaskLines = 12
+
+// swSubtasks cuts each subtask's text to swTitleMax and the list to
+// swSubtaskLines and so the text stays within swBodyMax runes in all; more is
+// how many were left out.
 func swSubtasks(in []taskSubtaskDTO) (out []swSubtask, more int) {
 	out = []swSubtask{}
 	used := 0
 	for i, st := range in {
 		text := swText(st.Text, swTitleMax)
 		used += utf8.RuneCountInString(text)
-		if used > swBodyMax {
+		if used > swBodyMax || i >= swSubtaskLines {
 			return out, len(in) - i
 		}
 		out = append(out, swSubtask{Text: text, Checked: st.Checked})
