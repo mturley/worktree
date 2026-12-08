@@ -22,14 +22,14 @@ wscript                  waf build rules (SDK default)
 src/c/main.c             start-up; the AppMessage inbox drops stale REQ_IDs and routes the rest
 src/c/comm.c             requests to the phone: REQ_IDs, the window that asked, a busy-outbox slot
 src/c/home_window.c      Home: three MenuLayer rows, cached counts, the hold-Select action menu (Log out)
-src/c/list_window.c      Activity, Tasks, Resources, resource activity: one window type, paged rows
+src/c/list_window.c      Activity, Tasks, Resources, resource and task activity: one window type, paged rows
 src/c/list_menu.c        a list's hold-Select action menu: filters, Type…, View…, Sort…, Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux
 src/c/markall_window.c   mark all read's confirmation (its preview): its own rows, ✓ on an action bar
 src/c/row_draw.c         one list row's drawing, shared by the lists and the confirmation
 src/c/task_box.c         a task's state box and priority tint (pure mapping of ROW_FLAGS bits 16-19, plus its drawing)
 src/c/strip.c            the action-bar icon strip every window uses: click config, icons, shared bitmaps
 src/c/toast.c            the 2 s toast and the 10 s undo offer (held while the undo confirmation is open); sends REQ_UNDO
-src/c/detail_window.c    an event's or task's detail: body, Select mark read/unread, hold-Select menu
+src/c/detail_window.c    an event's or task's detail: body, Select mark read/unread (a task: its activity), hold-Select menu
 resources/images/        the strip's icons (check, up, down, menu, open, mark_read, mark_unread, mark_none), bitmaps because the fonts may lack glyphs
 src/c/filters_store.c    the list filters, persisted (first launch: unread only)
 src/c/status_layer.c     the centered state line ("Loading…", errors), never a blank screen
@@ -80,13 +80,14 @@ revoked.
 | Home | tap: move, hold: fast scroll | open the list | menu: Undo, Refresh, Mark everything read…, Log out | exit |
 | A list | tap: move, hold: fast scroll; swipe scrolls | open the row | menu: Undo, filters (Activity), Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux | back |
 | Resources | tap: move, hold: fast scroll | the resource's activity | as a list; the items act on the highlighted resource (a Slack resource: no mark all) | back |
-| An event or task | scroll | event: toggle read / unread; task: nothing | menu: Undo, Mark resource / its activity read…, Open on desktop, Switch cmux | back |
+| A task's activity | as a list | open the row | menu as a list, with Open task on desktop and Switch cmux to task acting on the task (row items act on the highlighted row) | back to the task |
+| An event or task | scroll | event: toggle read / unread; task opened from Tasks: its activity; task opened from an activity row: nothing | menu: Undo, Mark resource / its activity read…, Open on desktop, Switch cmux | back |
 | A confirmation | scroll | the check: do it | | cancel |
 
 Every screen with buttons has a black icon strip down the right edge (`src/c/strip.c`, an
 `ActionBarLayer`) showing what Up, Select and Down do: ▲ / open (with three dots: hold for the
-menu) / ▼ on Home and lists; ▲ / mark read, mark unread or "cannot mark" / ▼ on an event; ▲ / menu
-dots / ▼ on a task; ▲ / ✓ / ▼ on a confirmation (✓ appears once the preview is in).
+menu) / ▼ on Home and lists; ▲ / mark read, mark unread or "cannot mark" / ▼ on an event; ▲ / open (menu dots when opened from an activity row) / ▼ on a
+task; ▲ / ✓ / ▼ on a confirmation (✓ appears once the preview is in).
 
 There are no double clicks (two quick taps read as one and undid a mark all). A toast shows for
 2 s; one that offers an undo shows for 10 s with a bar that empties, and reads "Hold ● for Undo".
@@ -141,6 +142,9 @@ hand after each release. One line each, with what should happen.
 31. No launcher glance: after installing 1.2.0 over 1.1.0 and launching once, the app's entry in the launcher shows no "N unread · M tasks" text (and none ever appears; to be confirmed on emery that a reload with no slices clears it), including after a log out.
 32. Tasks list headings ("In progress", "Starred", "Other tasks", "Completed"): grey bands, shorter than a task row, and the highlight never rests on one (on load, Up/Down, held Up/Down, Jump to top, after a reload); after Jump to top the first heading is still visible; Select on the list never opens a heading.
 33. Tasks → hold Select → View…: Pin in progress, Pin starred, Show completed each read "…: On/Off" and change the list (the list reloads from the top); "Include archived" appears only while Show completed is on. Sort… lists Priority, State, Due date, Updated, Custom (the current one reads "<Sort>: On") and reordering follows the web UI. The choices survive quitting and reopening the app.
+34. Tasks → a task → Select opens that task's activity (the header is the task's title; its strip shows open). Hold Select → filters (Humans only, Type…) apply to it. Select on a row opens the event's detail.
+35. In a task's activity, hold Select → Mark its activity read…: the confirmation counts that task's unread events and the check marks them. Open task on desktop opens the task in the browser; Switch cmux to task appears only with cmux.
+36. Back from a task's activity returns to the task detail (still showing the task, scrollable, Select opens the activity again); Back again returns to the Tasks list, which reloads (view and sort kept, selection kept).
 
 ## Debugging
 

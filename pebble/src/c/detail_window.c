@@ -2,6 +2,7 @@
 
 #include "comm.h"
 #include "home_window.h"
+#include "list_window.h"
 #include "markall_window.h"
 #include "proto.h"
 #include "rowstore.h"
@@ -35,6 +36,8 @@ static struct {
   uint16_t index;
   int32_t ts;
   uint32_t flags;      // DETAIL_FLAGS: what Select may do
+  char row_title[TITLE_MAX];  // the Tasks row's title and flags at push: the rows
+  uint32_t row_flags;         // are gone once its activity list took the rowstore over
   bool is_task;        // a task's detail (else an event's)
   bool loaded;         // the detail arrived
   bool loading;        // a detail request is out
@@ -58,12 +61,18 @@ static GRect full_frame(void) {
   return b;
 }
 
-// Select's icon says what it will do: a task's detail has only the hold menu;
+// A task's detail opened from the Tasks list: Select opens its activity.
+static bool opens_activity(void) {
+  return s_d.is_task && s_d.list_kind == LIST_TASKS;
+}
+
+// Select's icon says what it will do: a task's detail has only the hold menu
+// (from the Tasks list, Select opens its activity);
 // an event's marks it read or unread, or cannot be marked (Slack, no mark).
 static void update_strip(void) {
   StripIcon select = STRIP_NONE;
   if (s_d.is_task) {
-    select = STRIP_MENU;
+    select = opens_activity() ? STRIP_OPEN : STRIP_MENU;
   } else if (s_d.loaded) {
     if (!(s_d.flags & RF_CAN_MARK) || row_kind(s_d.flags) == 'S') {
       select = STRIP_MARK_NONE;
@@ -316,9 +325,14 @@ static void down_click(ClickRecognizerRef rec, void *context) {
   scroll_layer_scroll_down_click_handler(rec, s_d.scroll);
 }
 
-// Select on an event toggles read/unread. Slack rows and rows that cannot be
+// Select on a task from the Tasks list opens its activity; on an event it
+// toggles read/unread. Slack rows and rows that cannot be
 // marked answer with a double vibe; so does a mark already out.
 static void select_click(ClickRecognizerRef rec, void *context) {
+  if (opens_activity()) {
+    list_window_push(LIST_TASK_ACTIVITY, s_d.index, s_d.row_title, s_d.row_flags);
+    return;
+  }
   if (!s_d.loaded || s_d.acting || !(s_d.flags & RF_CAN_MARK) || row_kind(s_d.flags) == 'S') {
     vibes_double_pulse();
     return;
@@ -427,6 +441,8 @@ void detail_window_push(uint8_t list_kind, uint16_t index, int32_t ts) {
   s_d.ts = ts;
   s_d.flags = 0;
   const Row *row = rowstore_get(index);
+  copy_str(s_d.row_title, sizeof(s_d.row_title), row ? row->title : NULL);
+  s_d.row_flags = row ? row->flags : 0;
   s_d.is_task = list_kind == LIST_TASKS || (row && (row->flags & RF_TASK));
   s_d.loaded = false;
   s_d.loading = false;

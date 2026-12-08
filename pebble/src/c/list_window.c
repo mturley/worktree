@@ -35,10 +35,10 @@ typedef struct {
   ActionBarLayer *bar;
   uint8_t kind;
   uint16_t resource_index;
-  uint32_t resource_flags;  // a resource activity list's resource: its Resources row's flags
+  uint32_t resource_flags;  // an own list's resource or task: its row's flags
   bool acting;             // an open on desktop or switch cmux request is out
   char header[HEADER_MAX];  // the filters header (not resource activity)
-  char title[ROW_TITLE_MAX];  // a resource activity list's resource: its header
+  char title[ROW_TITLE_MAX];  // an own list's header: the resource's or task's title
   uint16_t next_page;      // the page the next request asks for
   bool loading;            // a request is out
   bool more;               // the server has rows past the last loaded one
@@ -49,13 +49,19 @@ typedef struct {
   uint32_t undo_seen;      // toast_undo_count() when the rows were last requested
 } ListWin;
 
-static ListWin s_lists[LIST_RESOURCE_ACTIVITY + 1];  // by LIST_*
+static ListWin s_lists[LIST_TASK_ACTIVITY + 1];  // by LIST_* (LIST_CONFIRM's slot is unused)
 static ListWin *s_rows_owner;                        // whose rows the rowstore holds
 
-// Lists other than Activity and resource activity aren't filtered by the
-// server, so their header and empty text don't claim filters.
+// A resource's or a task's own activity list: its header is that row's title
+// and its actions can target that row itself (index -1).
+static bool own_list(const ListWin *w) {
+  return w->kind == LIST_RESOURCE_ACTIVITY || w->kind == LIST_TASK_ACTIVITY;
+}
+
+// Lists other than the activity lists aren't filtered by the server, so
+// their header and empty text don't claim filters.
 static bool filtered(const ListWin *w) {
-  return w->kind == LIST_ACTIVITY || w->kind == LIST_RESOURCE_ACTIVITY;
+  return w->kind == LIST_ACTIVITY || own_list(w);
 }
 
 static const char *list_name(uint8_t kind) {
@@ -72,8 +78,8 @@ static const char *list_name(uint8_t kind) {
 }
 
 static void update_header(ListWin *w) {
-  if (w->kind == LIST_RESOURCE_ACTIVITY) {
-    return;  // the resource's title
+  if (own_list(w)) {
+    return;  // the resource's or task's title
   }
   const char *labels[HOME_TYPES_MAX];
   uint8_t n = home_window_type_count();
@@ -297,6 +303,7 @@ LIST_RECEIVER(LIST_ACTIVITY)
 LIST_RECEIVER(LIST_TASKS)
 LIST_RECEIVER(LIST_RESOURCES)
 LIST_RECEIVER(LIST_RESOURCE_ACTIVITY)
+LIST_RECEIVER(LIST_TASK_ACTIVITY)
 
 static const CommReceiver RECEIVERS[ARRAY_LENGTH(s_lists)] = {
     [LIST_ACTIVITY] = {on_message_LIST_ACTIVITY, on_error_LIST_ACTIVITY},
@@ -304,6 +311,7 @@ static const CommReceiver RECEIVERS[ARRAY_LENGTH(s_lists)] = {
     [LIST_RESOURCES] = {on_message_LIST_RESOURCES, on_error_LIST_RESOURCES},
     [LIST_RESOURCE_ACTIVITY] = {on_message_LIST_RESOURCE_ACTIVITY,
                                 on_error_LIST_RESOURCE_ACTIVITY},
+    [LIST_TASK_ACTIVITY] = {on_message_LIST_TASK_ACTIVITY, on_error_LIST_TASK_ACTIVITY},
 };
 
 // An undo's answer arrived while this list is on top: reload page 0, keeping
@@ -377,19 +385,19 @@ static const char *mark_label(const ListWin *w) {
   if (slack_scope(w)) {
     return NULL;
   }
-  return w->kind == LIST_RESOURCE_ACTIVITY || w->kind == LIST_RESOURCES
+  return own_list(w) || w->kind == LIST_RESOURCES
              ? "Mark its activity read\xE2\x80\xA6"
              : "Mark all read\xE2\x80\xA6";
 }
 
 // Open on desktop and Switch cmux act on the highlighted row, or in a
-// resource's activity list on the resource itself (index -1). Not while a
+// resource's or task's activity list on that resource or task itself (index -1). Not while a
 // request is out: its answer would be displaced.
 static bool action_target(const ListWin *w, int32_t *index, uint32_t *flags) {
   if (w->loading || w->acting) {
     return false;
   }
-  if (w->kind == LIST_RESOURCE_ACTIVITY) {
+  if (own_list(w)) {
     *index = -1;
     *flags = w->resource_flags;
     return true;
@@ -455,7 +463,7 @@ static int16_t cell_height(MenuLayer *menu, MenuIndex *index, void *context) {
 static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void *context) {
   ListWin *w = context;
   menu_cell_basic_header_draw(ctx, cell,
-                              w->kind == LIST_RESOURCE_ACTIVITY ? w->title : w->header);
+                              own_list(w) ? w->title : w->header);
 }
 
 static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *context) {
@@ -552,10 +560,14 @@ static void select_long_click(ClickRecognizerRef rec, void *context) {
   uint32_t flags;
   bool target = action_target(w, &index, &flags);
   bool cmux = target && home_window_cmux() && (flags & RF_CMUX);
-  bool own = w->kind == LIST_RESOURCE_ACTIVITY;
+  bool task = w->kind == LIST_TASK_ACTIVITY;
+  const char *open = "Open on desktop", *swtch = "Switch cmux";
+  if (own_list(w)) {
+    open = task ? "Open task on desktop" : "Open resource on desktop";
+    swtch = task ? "Switch cmux to task" : "Switch cmux to resource";
+  }
   list_menu_open(&MENU_CALLBACKS, w, filtered(w), w->kind == LIST_TASKS, mark_label(w),
-                 target ? (own ? "Open resource on desktop" : "Open on desktop") : NULL,
-                 cmux ? (own ? "Switch cmux to resource" : "Switch cmux") : NULL);
+                 target ? open : NULL, cmux ? swtch : NULL);
 }
 
 static void click_config(void *context) {
@@ -654,7 +666,7 @@ static void window_unload(Window *window) {
 
 void list_window_push(uint8_t kind, uint16_t resource_index, const char *title,
                       uint32_t resource_flags) {
-  if (kind < LIST_ACTIVITY || kind > LIST_RESOURCE_ACTIVITY) {
+  if (kind < LIST_ACTIVITY || kind > LIST_TASK_ACTIVITY || kind == LIST_CONFIRM) {
     return;
   }
   ListWin *w = &s_lists[kind];
