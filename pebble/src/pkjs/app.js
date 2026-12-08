@@ -78,6 +78,7 @@ function createApp(deps) {
   LIST_PATHS[C.LIST_TASKS] = '/api/smartwatch/tasks';
   LIST_PATHS[C.LIST_RESOURCES] = '/api/smartwatch/resources';
   LIST_PATHS[C.LIST_RESOURCE_ACTIVITY] = '/api/smartwatch/activity';
+  LIST_PATHS[C.LIST_TASK_ACTIVITY] = '/api/smartwatch/activity';
 
   // The resource a resource activity list is about: the remembered Resources
   // row at index, its id ("slack:C1:123.4") split on the first colon.
@@ -115,7 +116,17 @@ function createApp(deps) {
     state.listSeq[kind] = seq;
     var entry;
     if (page === 0) {
-      entry = { rows: [], next: '', resource: null };
+      entry = { rows: [], next: '', resource: null, task: null, view: 0 };
+      if (kind === C.LIST_TASKS) {
+        entry.view = payload.TASK_VIEW || 0;
+      }
+      if (kind === C.LIST_TASK_ACTIVITY) {
+        // The Tasks row at INDEX (never a heading).
+        entry.task = rowFor({ LIST: C.LIST_TASKS, INDEX: payload.INDEX || 0 });
+        if (!entry.task || !entry.task.id) {
+          return Promise.reject(gone());
+        }
+      }
       if (kind === C.LIST_RESOURCE_ACTIVITY) {
         entry.resource = resourceAt(payload.INDEX || 0);
         if (!entry.resource) {
@@ -130,7 +141,8 @@ function createApp(deps) {
         return Promise.reject({ code: 'http', message: 'The list changed: reloading' });
       }
     }
-    var filtered = kind === C.LIST_ACTIVITY || kind === C.LIST_RESOURCE_ACTIVITY;
+    var filtered = kind === C.LIST_ACTIVITY || kind === C.LIST_RESOURCE_ACTIVITY ||
+      kind === C.LIST_TASK_ACTIVITY;
     var types = filtered ? payload.TYPES || 0 : 0;
     function stale() {
       return state.listSeq[kind] !== seq || (page > 0 && state.lists[kind] !== entry);
@@ -147,6 +159,11 @@ function createApp(deps) {
           query.type = entry.resource.type;
           query.id = entry.resource.id;
         }
+        if (entry.task) {
+          query.task_id = String(entry.task.id);
+        }
+      } else if (kind === C.LIST_TASKS) {
+        query = protocol.taskViewQuery(entry.view);
       }
       return api.get(path, query);
     }).then(function(res) {
@@ -183,7 +200,8 @@ function createApp(deps) {
   function rowFor(payload) {
     var entry = state.lists[payload.LIST];
     var row = entry && entry.rows[payload.INDEX];
-    return row || null;
+    // A heading row is never a target.
+    return row && row.kind !== 'H' ? row : null;
   }
 
   function gone() {
@@ -203,6 +221,11 @@ function createApp(deps) {
     var parts = [];
     if (t.description) parts.push(t.description);
     if (counts.length) parts.push(counts.join(' \u00b7 '));
+    var subs = (t.subtasks || []).map(function(s) {
+      return (s.checked ? '[x] ' : '[ ] ') + s.text;
+    });
+    if (t.subtasks_more > 0) subs.push('\u2026 and ' + t.subtasks_more + ' more');
+    if (subs.length) parts.push(subs.join('\n'));
     if (t.links && t.links.length) parts.push(t.links.join('\n'));
     return parts.join('\n\n');
   }
@@ -250,6 +273,9 @@ function createApp(deps) {
     if (index < 0) {
       var entry = state.lists[kind];
       var r = kind === C.LIST_RESOURCE_ACTIVITY && entry && entry.resource;
+      if (kind === C.LIST_TASK_ACTIVITY && entry && entry.task) {
+        return { kind: 'task', id: String(entry.task.id) };
+      }
       return r ? { kind: 'resource', id: r.type + ':' + r.id } : null;
     }
     var row = rowFor(payload);
@@ -436,7 +462,12 @@ function createApp(deps) {
       return eventResource(row).then(resourceScope);
     }
     if (kind === C.LIST_TASKS) {
-      return Promise.resolve({ kind: 'tasks' });
+      // The view the list was last loaded with.
+      var tasks = state.lists[kind];
+      if (!tasks) {
+        return Promise.reject(gone());
+      }
+      return Promise.resolve({ kind: 'tasks', view: protocol.taskViewScope(tasks.view) });
     }
     var scope;
     if (kind === C.LIST_ACTIVITY) {
@@ -447,6 +478,12 @@ function createApp(deps) {
         return Promise.reject(gone());
       }
       scope = resourceScope(entry.resource);
+    } else if (kind === C.LIST_TASK_ACTIVITY) {
+      var tentry = state.lists[kind];
+      if (!tentry || !tentry.task) {
+        return Promise.reject(gone());
+      }
+      scope = { kind: 'task_activity', task_id: Number(tentry.task.id) };
     } else {
       return Promise.reject({ code: 'http', message: 'Nothing to mark here' });
     }

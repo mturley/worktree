@@ -21,6 +21,15 @@
 #define LIST_RESOURCES 3
 #define LIST_RESOURCE_ACTIVITY 4
 #define LIST_CONFIRM 5
+#define LIST_TASK_ACTIVITY 6
+
+// TASK_VIEW bits: the Tasks list's view. Bits 8-10 are the sort index
+// (priority 0, state 1, due 2, updated 3, custom 4).
+#define TV_PIN_IN_PROGRESS 1
+#define TV_PIN_STARRED 2
+#define TV_SHOW_COMPLETED 4
+#define TV_INCLUDE_ARCHIVED 8
+#define TV_SORT_SHIFT 8
 
 // ACTION: a REQ_ACTION's choice.
 #define ACT_READ 1

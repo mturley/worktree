@@ -702,10 +702,13 @@ test('REQ_PREVIEW from a resource\'s activity scopes to that resource, with the 
 });
 
 test('REQ_PREVIEW from home is everything, whatever the filters; tasks list is the listed tasks', async () => {
-  const s = markAllSetup({}, { [PREVIEW]: [preview(), preview()] });
+  const s = markAllSetup({ '/api/smartwatch/tasks': [{ rows: rows(1), next: '' }] },
+    { [PREVIEW]: [preview(), preview()] });
+  await s.app.handle({ REQ: 2, REQ_ID: 9, LIST: 2, PAGE: 0, TASK_VIEW: 3 });
   await s.app.handle({ REQ: 5, REQ_ID: 1, LIST: 0, INDEX: -1, FILTERS: 3, TYPES: 1 });
   await s.app.handle({ REQ: 5, REQ_ID: 2, LIST: 2, INDEX: -1, FILTERS: 3, TYPES: 1 });
-  assert.deepEqual(posted(s, PREVIEW), [{ kind: 'all' }, { kind: 'tasks' }]);
+  assert.deepEqual(posted(s, PREVIEW), [{ kind: 'all' }, { kind: 'tasks', view: {
+    pin_in_progress: true, pin_starred: true, show_completed: false, include_archived: false, sort: 'priority' } }]);
   assert.ok(s.api.calls.every((c) => c[1] !== '/api/smartwatch/home'));
 });
 
@@ -845,7 +848,7 @@ test('an older preview answering after a newer one sends nothing and keeps the n
   const answers = [() => late, () => Promise.resolve(preview({ token: 'new' }))];
   const s = markAllSetup({}, { [PREVIEW]: () => answers.shift()(), [MARK_ALL]: [{ marked: 3 }] });
   const first = s.app.handle({ REQ: 5, REQ_ID: 1, LIST: 0, INDEX: -1, FILTERS: 0, TYPES: 0 });
-  await s.app.handle({ REQ: 5, REQ_ID: 2, LIST: 2, INDEX: -1, FILTERS: 0, TYPES: 0 });
+  await s.app.handle({ REQ: 5, REQ_ID: 2, LIST: 1, INDEX: -1, FILTERS: 0, TYPES: 0 });
   release(preview({ token: 'old' }));
   await first;
   assert.ok(s.sent.every((d) => d.REQ_ID === 2));
@@ -1094,4 +1097,70 @@ test('a logout forgets what was remembered: no row, undo or preview survives', a
   await s.app.handle({ REQ: 7, REQ_ID: 5 });
   assert.deepEqual(s.api.calls, []);
   assert.equal(s.sent[s.sent.length - 1].TOAST_TEXT, 'Nothing to undo');
+});
+
+// ---------- task view, headings, task activity, subtasks ----------
+
+const TASK_ROWS = [
+  { kind: 'H', title: 'In progress' },
+  { id: 7, kind: 'T', title: 'T7 a', sub: 'open', state: 'in_progress' },
+];
+
+function taskSetup(extra) {
+  return markAllSetup(Object.assign({
+    '/api/smartwatch/tasks': [{ rows: TASK_ROWS, next: '' }],
+  }, extra || {}), { [PREVIEW]: [preview()] });
+}
+
+test('the Tasks list sends the view from TASK_VIEW as query parameters', async () => {
+  const s = taskSetup();
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, PAGE: 0, TASK_VIEW: 2 | (2 << 8) });
+  assert.deepEqual(s.api.calls[0], ['get', '/api/smartwatch/tasks', {
+    pin_in_progress: '0', pin_starred: '1', show_completed: '0', include_archived: '0', sort: 'due' }]);
+  assert.equal(s.sent[0].ROW_FLAGS >> 8 & 0xff, 72);
+  assert.equal(s.sent[0].ROW_FLAGS & 0xff, 0);
+});
+
+test('detail and action on a heading row answer the gone error and send no request', async () => {
+  const s = taskSetup();
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, PAGE: 0 });
+  const before = s.api.calls.length;
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 3, REQ_ID: 2, LIST: 2, INDEX: 0 });
+  await s.app.handle({ REQ: 4, REQ_ID: 3, LIST: 2, INDEX: 0, ACTION: 3 });
+  await s.app.handle({ REQ: 5, REQ_ID: 4, LIST: 2, INDEX: 0 });
+  assert.equal(s.sent.length, 3);
+  assert.ok(s.sent.every((d) => d.ERR_CODE === 3 && /gone/.test(d.ERR_TEXT)));
+  assert.equal(s.api.calls.length, before);
+});
+
+test('detail on the row after a heading reads that task, with subtask lines', async () => {
+  const s = taskSetup({ '/api/smartwatch/task': [{ kind: 'T', title: 'T7 a', sub: 'open', description: 'D',
+    subtasks_done: 1, subtasks_total: 6,
+    subtasks: [{ text: 'a', checked: true }, { text: 'b', checked: false }], subtasks_more: 3, links: ['L'] }] });
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, PAGE: 0 });
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 3, REQ_ID: 2, LIST: 2, INDEX: 1 });
+  assert.deepEqual(s.api.calls.pop(), ['get', '/api/smartwatch/task', { id: '7' }]);
+  assert.equal(s.sent[0].DETAIL_BODY, 'D\n\nSubtasks 1/6\n\n[x] a\n[ ] b\n\u2026 and 3 more\n\nL');
+});
+
+test('LIST_TASK_ACTIVITY reads /activity with task_id and the filters, and marks its task activity', async () => {
+  const s = taskSetup({ '/api/smartwatch/activity': [{ rows: rows(2), next: '' }] });
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, PAGE: 0 });
+  await s.app.handle({ REQ: 2, REQ_ID: 2, LIST: 6, INDEX: 1, PAGE: 0, FILTERS: 3, TYPES: 0 });
+  assert.deepEqual(s.api.calls.pop(), ['get', '/api/smartwatch/activity',
+    { unread_only: '1', humans_only: '1', limit: '20', task_id: '7' }]);
+  await s.app.handle({ REQ: 5, REQ_ID: 3, LIST: 6, INDEX: -1, FILTERS: 3, TYPES: 0 });
+  assert.deepEqual(posted(s, PREVIEW), [{ kind: 'task_activity', task_id: 7, humans_only: true }]);
+});
+
+test('LIST_TASK_ACTIVITY on a heading row answers the gone error without a request', async () => {
+  const s = taskSetup();
+  await s.app.handle({ REQ: 2, REQ_ID: 1, LIST: 2, PAGE: 0 });
+  const before = s.api.calls.length;
+  s.sent.length = 0;
+  await s.app.handle({ REQ: 2, REQ_ID: 2, LIST: 6, INDEX: 0, PAGE: 0 });
+  assert.equal(s.sent[0].ERR_CODE, 3);
+  assert.equal(s.api.calls.length, before);
 });

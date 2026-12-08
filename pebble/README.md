@@ -160,14 +160,21 @@ One list row per message.
   - `REQ` kinds: `REQ_HOME` 1, `REQ_LIST` 2, `REQ_DETAIL` 3, `REQ_ACTION` 4, `REQ_PREVIEW` 5,
     `REQ_CONFIRM` 6, `REQ_UNDO` 7, `REQ_LOGOUT` 8, `REQ_UNDO_PREVIEW` 9.
   - `LIST` kinds: `LIST_ACTIVITY` 1, `LIST_TASKS` 2, `LIST_RESOURCES` 3,
-    `LIST_RESOURCE_ACTIVITY` 4, `LIST_CONFIRM` 5.
+    `LIST_RESOURCE_ACTIVITY` 4, `LIST_CONFIRM` 5, `LIST_TASK_ACTIVITY` 6.
+  - `TASK_VIEW` (Tasks list requests): bits `TV_PIN_IN_PROGRESS` 1, `TV_PIN_STARRED` 2,
+    `TV_SHOW_COMPLETED` 4, `TV_INCLUDE_ARCHIVED` 8; bits 8-10 (`TV_SORT_SHIFT` 8) the sort index
+    (priority 0, state 1, due 2, updated 3, custom 4; past the list is priority). PKJS sends them
+    to `/tasks` as `pin_in_progress`, `pin_starred`, `show_completed`, `include_archived`, `sort`.
   - `ACTION`: `ACT_READ` 1, `ACT_UNREAD` 2, `ACT_OPEN_DESKTOP` 3, `ACT_CMUX` 4.
   - `FILTERS` bits: `FB_UNREAD_ONLY` 1, `FB_HUMANS_ONLY` 2; `TYPES` has bit _i_ set for type
     filter item _i_ (`TF_INDEX`).
 - Phone to watch: a row is `ROW_INDEX`, `ROW_TITLE`, `ROW_SUB`, `ROW_TS` (Unix seconds),
   `ROW_FLAGS` (`RF_UNREAD` 1, `RF_CAN_MARK` 2, `RF_CMUX` 4, `RF_TASK` 8; bits 8-15 are the ASCII
   kind letter P, J, S, C, T, L or ?; bits 16-17 a task's state: 0 none, 1 not_started, 2
-  in_progress, 3 done; bits 18-19 its priority: 0 none, 1 low, 2 medium, 3 high), then `END_COUNT` + `END_MORE` after the last row. Home is
+  in_progress, 3 done; bits 18-19 its priority: 0 none, 1 low, 2 medium, 3 high; a heading row of
+  the Tasks list ("In progress", "Starred", "Other tasks", "Completed") has kind letter `H` and no
+  other flags: PKJS remembers it at its index but detail, action and mark all on it answer "That
+  item is gone" and send no request), then `END_COUNT` + `END_MORE` after the last row. Home is
   `HOME_*` counts and one `TF_INDEX`/`TF_GROUP`/`TF_LABEL` message per type filter item; detail is
   `DETAIL_*`; `TOAST_TEXT`/`TOAST_UNDO` (+ `UNDO_ACTION`, the undo's menu label); confirmation is `CONFIRM_*`
   (`CONFIRM_TITLE` carries an undo confirmation's question); failures are `ERR_CODE`
@@ -183,6 +190,11 @@ One list row per message.
   list request that a newer one for the same list overtook, refuses a later page of a list it
   doesn't remember (the watch then reloads page 0), and fetches the home first when a `TYPES`
   mask arrives before it knows the type keys.
+- `LIST_TASK_ACTIVITY` (`INDEX` = the Tasks row, never a heading) reads `/activity` with the
+  filters and `task_id` of that row; its mark all scope (`INDEX` < 0) is `task_activity` with
+  `task_id` and the filters. The Tasks list's mark all scope is `tasks` with `view` = the
+  `TASK_VIEW` the list was last loaded with. A task's detail lists its subtasks (`[x] ` / `[ ] `
+  per line, then "… and N more").
 - `REQ_PREVIEW` (`LIST`, `INDEX`, `FILTERS`, `TYPES`) posts `/mark-all/preview` for the screen's
   scope: `LIST` 0 is Home (`all`, filters ignored); `INDEX` < 0 is the list itself (Activity:
   `activity` with its filters; resource activity: its `resource` with the filters; Tasks:

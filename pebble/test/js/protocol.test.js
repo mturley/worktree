@@ -137,3 +137,19 @@ test('the largest detail dict stays under the watch inbox (4096 bytes), by a con
   assert.ok(byteLength(d.DETAIL_BODY) <= 2400 && byteLength(d.DETAIL_TITLE) <= 255 && byteLength(d.DETAIL_SUB) <= 160);
   assert.ok(bytes < 4096, 'estimated ' + bytes);
 });
+
+test('taskViewQuery decodes the TASK_VIEW bits; an unknown sort is priority', () => {
+  assert.deepEqual(p.taskViewQuery(p.consts.TV_PIN_STARRED | (2 << p.consts.TV_SORT_SHIFT)),
+    { pin_in_progress: '0', pin_starred: '1', show_completed: '0', include_archived: '0', sort: 'due' });
+  assert.deepEqual(p.taskViewQuery(15 | (4 << 8)),
+    { pin_in_progress: '1', pin_starred: '1', show_completed: '1', include_archived: '1', sort: 'custom' });
+  assert.equal(p.taskViewQuery(7 << 8).sort, 'priority');
+  assert.equal(p.taskViewQuery(0).sort, 'priority');
+});
+
+test('a heading row has the kind letter H and no other flags', () => {
+  const f = p.flagsOf({ kind: 'H', title: 'Starred' });
+  assert.equal((f >> 8) & 0xff, 72);
+  assert.equal(f & 0xff, 0);
+  assert.equal(f >> 16, 0);
+});
