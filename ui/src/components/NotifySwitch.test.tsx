@@ -93,4 +93,31 @@ describe("NotifySwitch", () => {
     await userEvent.hover(screen.getByTestId("notify-switch-target"))
     await waitFor(() => expect(document.body.textContent).toContain("Notifications are disabled in settings"))
   })
+
+  describe("under the mac app", () => {
+    const bridge = (reply: string | boolean) => {
+      const ask = vi.fn(async () => reply)
+      vi.stubGlobal("webkit", { messageHandlers: { worktree: { postMessage: vi.fn() }, worktreeAsk: { postMessage: ask } } })
+      return ask
+    }
+
+    it("reports the app's authorization, not 'unsupported'", async () => {
+      bridge("denied")
+      wrap(<NotifySwitch label="Notify on all" checked mode="browser" onToggle={async () => {}} />)
+      await waitFor(() => expect(screen.getByText(/is blocking notifications/)).toBeTruthy())
+      expect(screen.queryByText("This browser can't show notifications.")).toBeNull()
+    })
+
+    it("asks the app for permission when enabling", async () => {
+      const ask = bridge("default")
+      vi.stubGlobal("Notification", FakeNotification)
+      const onToggle = vi.fn(async () => {})
+      wrap(<NotifySwitch label="Notify on all" checked={false} mode="browser" onToggle={onToggle} />)
+      await waitFor(() => expect(ask).toHaveBeenCalledWith({ type: "notifyPermission" }))
+      await userEvent.click(screen.getByLabelText("Notify on all"))
+      expect(ask).toHaveBeenCalledWith({ type: "notifyRequest" })
+      expect(FakeNotification.requestPermission).not.toHaveBeenCalled()
+      expect(onToggle).toHaveBeenCalledWith(true)
+    })
+  })
 })

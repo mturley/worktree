@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { notificationHref, openNotificationTarget, showBrowserNotification } from "./browserNotify"
+import {
+  NOTIFICATION_CLICK_MAX, NOTIFICATION_CLICK_TTL_MS, clickNotification, notificationHref, openNotificationTarget,
+  showBrowserNotification,
+} from "./browserNotify"
 import type { NotificationMsg } from "../api/types"
 import { parseResourceKey, resourceParam } from "./resourceKey"
 
@@ -20,6 +23,8 @@ class FakeNotification {
     FakeNotification.instances.push(this)
   }
 }
+
+const go = (url: string) => window.history.replaceState({}, "", url)
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -46,7 +51,6 @@ describe("notificationHref", () => {
 
 describe("openNotificationTarget", () => {
   const taskMsg: NotificationMsg = { ...msg, resource_type: "task", resource_id: "12" }
-  const go = (url: string) => window.history.replaceState({}, "", url)
   const here = () => window.location.pathname + window.location.search
   afterEach(() => go("/"))
 
@@ -106,12 +110,12 @@ describe("openNotificationTarget", () => {
 })
 
 describe("showBrowserNotification", () => {
-  it("shows with subtitle + body and tag, and runs onClick", () => {
+  it("shows a Notification in a browser and resolves true, running onClick", async () => {
     vi.stubGlobal("Notification", FakeNotification)
     // jsdom has no window.focus; the click handler calls it.
     const focus = vi.spyOn(window, "focus").mockImplementation(() => {})
     const onClick = vi.fn()
-    expect(showBrowserNotification(msg, onClick)).toBe(true)
+    expect(await showBrowserNotification(msg, onClick)).toBe(true)
     const n = FakeNotification.instances[0]
     expect(n.title).toBe("PR #3: Fix")
     expect(n.opts.body).toBe("wt-a\napproved")
@@ -122,14 +126,91 @@ describe("showBrowserNotification", () => {
     expect(n.close).toHaveBeenCalled()
     focus.mockRestore()
   })
-  it("returns false without permission", () => {
-    FakeNotification.permission = "default"
+  it("resolves false in a browser with permission denied", async () => {
+    FakeNotification.permission = "denied"
     vi.stubGlobal("Notification", FakeNotification)
-    expect(showBrowserNotification(msg, () => {})).toBe(false)
+    expect(await showBrowserNotification(msg, () => {})).toBe(false)
     FakeNotification.permission = "granted"
   })
-  it("returns false without the API", () => {
+  it("resolves false without the API", async () => {
     vi.stubGlobal("Notification", undefined)
-    expect(showBrowserNotification(msg, () => {})).toBe(false)
+    expect(await showBrowserNotification(msg, () => {})).toBe(false)
+  })
+
+  describe("under the mac app", () => {
+    const bridge = (ask: (m: unknown) => Promise<unknown>) => {
+      vi.stubGlobal("webkit", { messageHandlers: { worktree: { postMessage: vi.fn() }, worktreeAsk: { postMessage: ask } } })
+    }
+    afterEach(() => vi.useRealTimers())
+
+    it("asks the app, resolves what it replies, and never touches Notification", async () => {
+      vi.stubGlobal("Notification", FakeNotification)
+      const ask = vi.fn(async () => true)
+      bridge(ask)
+      expect(await showBrowserNotification(msg, () => {})).toBe(true)
+      expect(ask).toHaveBeenCalledWith({ type: "notify", msg })
+      expect(FakeNotification.instances).toHaveLength(0)
+      ask.mockResolvedValue(false)
+      expect(await showBrowserNotification(msg, () => {})).toBe(false)
+    })
+
+    it("resolves false when the bridge reply rejects, so the server tries another tab", async () => {
+      bridge(async () => { throw new Error("no handler") })
+      expect(await showBrowserNotification(msg, () => {})).toBe(false)
+    })
+
+    it("resolves false when the app replies with anything but true", async () => {
+      bridge(async () => "yes")
+      expect(await showBrowserNotification(msg, () => {})).toBe(false)
+    })
+
+    it("resolves false when the app has no reply handler yet", async () => {
+      vi.stubGlobal("webkit", { messageHandlers: { worktree: { postMessage: vi.fn() } } })
+      expect(await showBrowserNotification(msg, () => {})).toBe(false)
+    })
+
+    it("records the message so a later click can open its target", async () => {
+      go("/")
+      bridge(async () => true)
+      await showBrowserNotification(msg, () => {})
+      clickNotification("n1")
+      expect(window.location.pathname).toBe("/worktree/%2Fw%2Fwt-a")
+      go("/")
+    })
+
+    it("does not record a message the app did not show", async () => {
+      go("/")
+      bridge(async () => false)
+      await showBrowserNotification({ ...msg, id: "n2" }, () => {})
+      clickNotification("n2")
+      expect(window.location.pathname).toBe("/")
+    })
+
+    it("ignores a click for an unknown id", () => {
+      go("/")
+      expect(() => clickNotification("nope")).not.toThrow()
+      expect(window.location.pathname).toBe("/")
+    })
+
+    it("forgets a message after its lifetime, so a late click does nothing", async () => {
+      vi.useFakeTimers()
+      go("/")
+      bridge(async () => true)
+      await showBrowserNotification({ ...msg, id: "n3" }, () => {})
+      vi.advanceTimersByTime(NOTIFICATION_CLICK_TTL_MS + 1)
+      clickNotification("n3")
+      expect(window.location.pathname).toBe("/")
+    })
+
+    it("keeps only the most recent messages", async () => {
+      go("/")
+      bridge(async () => true)
+      for (let i = 0; i < NOTIFICATION_CLICK_MAX + 1; i++) await showBrowserNotification({ ...msg, id: `m${i}` }, () => {})
+      clickNotification("m0")
+      expect(window.location.pathname).toBe("/")
+      clickNotification(`m${NOTIFICATION_CLICK_MAX}`)
+      expect(window.location.pathname).toBe("/worktree/%2Fw%2Fwt-a")
+      go("/")
+    })
   })
 })

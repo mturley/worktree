@@ -2,6 +2,7 @@ import { navigate } from "wouter/use-browser-location"
 import type { NotificationMsg } from "../api/types"
 import { resourceParam } from "./resourceKey"
 import { withHomeParam } from "./homeWorktree"
+import { askMac, hasMacBridge } from "./macBridge"
 
 /** Where clicking a notification goes: the worktree, with the resource selected. */
 export function notificationHref(msg: NotificationMsg): string {
@@ -16,12 +17,51 @@ export function notificationHref(msg: NotificationMsg): string {
   return `${base}?${resourceParam({ type: msg.resource_type, id: msg.resource_id })}`
 }
 
+/** How long, and how many, shown notifications stay clickable through the app. */
+export const NOTIFICATION_CLICK_TTL_MS = 60 * 60 * 1000
+export const NOTIFICATION_CLICK_MAX = 100
+
+/** Messages the app showed, by id, so its click callback can find the target. */
+const shownByApp = new Map<string, { msg: NotificationMsg; at: number }>()
+
+function remember(msg: NotificationMsg): void {
+  const now = Date.now()
+  for (const [id, e] of shownByApp) if (now - e.at > NOTIFICATION_CLICK_TTL_MS) shownByApp.delete(id)
+  shownByApp.delete(msg.id)
+  shownByApp.set(msg.id, { msg, at: now })
+  // Map iterates in insertion order: the oldest go first.
+  for (const id of shownByApp.keys()) {
+    if (shownByApp.size <= NOTIFICATION_CLICK_MAX) break
+    shownByApp.delete(id)
+  }
+}
+
 /**
- * Shows msg as a browser notification. False when this browser can't
- * (no API, or permission not granted); the caller acks that so the server
- * tries another tab.
+ * The app calls this (via window.__worktreeNotificationClicked) when the user
+ * clicks a notification it showed. An unknown or expired id does nothing.
  */
-export function showBrowserNotification(msg: NotificationMsg, onClick: () => void): boolean {
+export function clickNotification(id: string): void {
+  const e = shownByApp.get(id)
+  if (!e || Date.now() - e.at > NOTIFICATION_CLICK_TTL_MS) {
+    shownByApp.delete(id)
+    return
+  }
+  openNotificationTarget(e.msg)
+}
+
+/**
+ * Shows msg as a notification: through the mac app when it hosts the page (a
+ * WKWebView has no Notification API), else as a browser notification. False
+ * when it could not be shown (no API, permission not granted, the app
+ * declined or could not answer); the caller acks that so the server tries
+ * another tab. True means it was delivered.
+ */
+export async function showBrowserNotification(msg: NotificationMsg, onClick: () => void): Promise<boolean> {
+  if (hasMacBridge()) {
+    const shown = (await askMac<boolean>({ type: "notify", msg })) === true
+    if (shown) remember(msg)
+    return shown
+  }
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return false
   const n = new Notification(msg.title, {
     body: [msg.subtitle, msg.body].filter(Boolean).join("\n"),

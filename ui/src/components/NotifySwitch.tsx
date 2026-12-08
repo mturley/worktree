@@ -1,10 +1,23 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button, Group, Stack, Text, Tooltip } from "@mantine/core"
 import { Toggle } from "./Toggle"
 import type { NotifyMode } from "../api/types"
+import { askMac, hasMacBridge } from "../lib/macBridge"
 import { NOTIFICATIONS_DISABLED_REASON, useNotificationsEnabled } from "../hooks/useNotifyMode"
 
-function permission(): NotificationPermission | "unsupported" {
+type Permission = NotificationPermission | "unsupported"
+
+/**
+ * This surface's notification authorization. Under the mac app it is the
+ * app's (a WKWebView has no Notification API); "unsupported" if the app can't
+ * say.
+ */
+async function permission(): Promise<Permission> {
+  if (hasMacBridge()) return (await askMac<NotificationPermission>({ type: "notifyPermission" })) ?? "unsupported"
+  return browserPermission()
+}
+
+function browserPermission(): Permission {
   return typeof Notification === "undefined" ? "unsupported" : Notification.permission
 }
 
@@ -31,7 +44,14 @@ export function NotifySwitch({
   disabledReason?: string
   mode: NotifyMode | undefined
 }) {
-  const [perm, setPerm] = useState(permission)
+  // null until the app answers; nothing is claimed about permission meanwhile.
+  const [perm, setPerm] = useState<Permission | null>(() => (hasMacBridge() ? null : browserPermission()))
+  useEffect(() => {
+    if (!hasMacBridge()) return
+    let live = true
+    void permission().then((p) => live && setPerm(p))
+    return () => { live = false }
+  }, [])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const browser = mode === "browser"
@@ -40,7 +60,13 @@ export function NotifySwitch({
   const disabledReason = useNotificationsEnabled() ? ownReason : NOTIFICATIONS_DISABLED_REASON
 
   const ask = async () => {
-    if (permission() === "default") setPerm(await Notification.requestPermission())
+    if (hasMacBridge()) {
+      if (perm !== "default") return
+      const granted = await askMac<boolean>({ type: "notifyRequest" })
+      if (granted !== undefined) setPerm(granted ? "granted" : "denied")
+      return
+    }
+    if (browserPermission() === "default") setPerm(await Notification.requestPermission())
   }
 
   const change = async (on: boolean) => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest"
-import { renderHook, cleanup, act } from "@testing-library/react"
+import { renderHook, cleanup, act, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { streamUrl, useSSE } from "./useSSE"
 import { TASK_ACTIVITY_STALE_MS } from "./useTaskDetail"
@@ -220,7 +220,7 @@ describe("useSSE", () => {
     expect(url.searchParams.get("route")).toBe(window.location.pathname)
   })
 
-  it("acks shown:false for a notification it cannot show", () => {
+  it("acks shown:false for a notification it cannot show", async () => {
     vi.stubGlobal("EventSource", FakeEventSource)
     vi.stubGlobal("Notification", undefined)
     const qc = new QueryClient()
@@ -228,7 +228,23 @@ describe("useSSE", () => {
       wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
     })
     FakeEventSource.last!.emit("notification", JSON.stringify({ id: "n9", title: "t", subtitle: "", body: "", worktree_path: "/w", resource_type: "", resource_id: "", tag: "x" }))
-    expect(api.tabAck).toHaveBeenCalledWith(expect.objectContaining({ notification_id: "n9", shown: false }))
+    await waitFor(() => expect(api.tabAck).toHaveBeenCalledWith(expect.objectContaining({ notification_id: "n9", shown: false })))
+  })
+
+  it("acks shown:true for a notification the mac app shows, and routes its click", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource)
+    vi.stubGlobal("webkit", { messageHandlers: { worktree: { postMessage: vi.fn() }, worktreeAsk: { postMessage: async () => true } } })
+    const qc = new QueryClient()
+    const { unmount } = renderHook(() => useSSE(), {
+      wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
+    })
+    FakeEventSource.last!.emit("notification", JSON.stringify({ id: "n10", title: "t", subtitle: "", body: "", worktree_path: "/w", resource_type: "", resource_id: "", tag: "x" }))
+    await waitFor(() => expect(api.tabAck).toHaveBeenCalledWith(expect.objectContaining({ notification_id: "n10", shown: true })))
+    window.__worktreeNotificationClicked!("n10")
+    expect(window.location.pathname).toBe("/worktree/%2Fw")
+    window.history.replaceState({}, "", "/")
+    unmount()
+    expect(window.__worktreeNotificationClicked).toBeUndefined()
   })
   describe("over plain HTTP", () => {
     it("closes the stream while hidden and reopens it, catching up, when shown", () => {

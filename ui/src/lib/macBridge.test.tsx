@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
-import { hasMacBridge, postToMac } from "./macBridge"
+import { askMac, hasMacBridge, postToMac } from "./macBridge"
 import { useMacUnreadBridge } from "../hooks/useMacUnreadBridge"
 
 afterEach(() => vi.unstubAllGlobals())
@@ -19,6 +19,29 @@ describe("postToMac", () => {
     expect(hasMacBridge()).toBe(true)
     postToMac({ type: "ready" })
     expect(post).toHaveBeenCalledWith({ type: "ready" })
+  })
+})
+
+describe("askMac", () => {
+  it("resolves undefined without a bridge", async () => {
+    expect(await askMac({ type: "notifyPermission" })).toBeUndefined()
+  })
+
+  it("resolves the reply of the worktreeAsk handler", async () => {
+    const ask = vi.fn(async () => "granted")
+    vi.stubGlobal("webkit", { messageHandlers: { worktreeAsk: { postMessage: ask } } })
+    expect(await askMac({ type: "notifyPermission" })).toBe("granted")
+    expect(ask).toHaveBeenCalledWith({ type: "notifyPermission" })
+  })
+
+  it("resolves undefined when the reply rejects", async () => {
+    vi.stubGlobal("webkit", { messageHandlers: { worktreeAsk: { postMessage: async () => { throw new Error("x") } } } })
+    expect(await askMac({ type: "notifyRequest" })).toBeUndefined()
+  })
+
+  it("resolves undefined when postMessage throws synchronously", async () => {
+    vi.stubGlobal("webkit", { messageHandlers: { worktreeAsk: { postMessage: () => { throw new Error("x") } } } })
+    expect(await askMac({ type: "notifyRequest" })).toBeUndefined()
   })
 })
 

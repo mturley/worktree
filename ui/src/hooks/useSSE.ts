@@ -10,7 +10,7 @@ import { emitCmuxFocus } from "../lib/cmuxFocusBus"
 import { setListeners } from "../lib/listenersStore"
 import { setChecks } from "../lib/checksStore"
 import { applyJob, isFinished, setJobs } from "../lib/jobsStore"
-import { openNotificationTarget, showBrowserNotification } from "../lib/browserNotify"
+import { clickNotification, openNotificationTarget, showBrowserNotification } from "../lib/browserNotify"
 import { pageHidden, streamsPauseWhenHidden } from "../lib/backgroundStreams"
 import { TASK_ACTIVITY_STALE_MS } from "./useTaskDetail"
 
@@ -173,8 +173,9 @@ export function useSSE() {
         } catch {
           return
         }
-        const shown = showBrowserNotification(msg, () => openNotificationTarget(msg))
-        void api.tabAck({ tab: TAB_ID, notification_id: msg.id, shown }).catch(() => {})
+        void showBrowserNotification(msg, () => openNotificationTarget(msg))
+          .then((shown) => api.tabAck({ tab: TAB_ID, notification_id: msg.id, shown }))
+          .catch(() => {})
       })
       // Every tab hears these; CmuxFollower acts on them only in a tab
       // following cmux focus.
@@ -246,6 +247,8 @@ export function useSSE() {
         timer = setTimeout(() => {
           timer = null
           if (!(pauses && pageHidden())) connect()
+    // The mac app calls this when a notification it showed is clicked.
+    window.__worktreeNotificationClicked = clickNotification
         }, 3000)
       }
     }
@@ -262,9 +265,12 @@ export function useSSE() {
       connect()
     }
     if (!(pauses && pageHidden())) connect()
+    // The mac app calls this when a notification it showed is clicked.
+    window.__worktreeNotificationClicked = clickNotification
     if (pauses) document.addEventListener("visibilitychange", onVisibility)
     return () => {
       if (pauses) document.removeEventListener("visibilitychange", onVisibility)
+      if (window.__worktreeNotificationClicked === clickNotification) delete window.__worktreeNotificationClicked
       disconnect()
     }
   }, [qc])
