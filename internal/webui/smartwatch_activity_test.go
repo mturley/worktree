@@ -8,12 +8,14 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	wdb "github.com/mturley/worktree/internal/db"
 	"github.com/mturley/worktree/internal/registry"
 	"github.com/mturley/worktree/internal/resources"
+	"github.com/mturley/worktree/internal/tasks"
 	"github.com/mturley/worktree/internal/testgit"
 )
 
@@ -175,5 +177,97 @@ func TestSwActivityRoute400s(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("clamped limit: status %d", resp.StatusCode)
+	}
+}
+
+// swTaskActivityFixture is a task linking o/r#1 with an unread PR event, a
+// read one, and the task's own (unread) creation event.
+func swTaskActivityFixture(t *testing.T) (*Server, *sql.DB, tasks.Task) {
+	t.Helper()
+	srv, conn := swActivityFixture(t)
+	tk, err := tasks.Create(conn, agentActor, tasks.NewTask{Title: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tasks.AddLink(conn, agentActor, tk.ID, tasks.LinkTarget{Kind: tasks.LinkResource, ResourceType: "pr", ResourceID: "o/r#1"}, false); err != nil {
+		t.Fatal(err)
+	}
+	return srv, conn, tk
+}
+
+func TestSmartwatchTaskActivity(t *testing.T) {
+	t.Parallel()
+	srv, conn, tk := swTaskActivityFixture(t)
+	insertEvent(t, conn, "old", "2000-01-01T00:00:00Z", "github", "pr_comment", "old", "pr", "o/r#1", "u1")
+	insertEvent(t, conn, "e1", swFuture(1), "github", "pr_comment", "one", "pr", "o/r#1", "u1")
+	q := swActivityQuery{TaskID: tk.ID}
+	out, err := srv.SmartwatchActivity(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, r := range out.Rows {
+		ids[r.ID] = true
+	}
+	if !ids["e1"] || !ids["old"] || len(out.Rows) < 3 || out.Rows[0].ID != "e1" {
+		t.Fatalf("rows %+v", out.Rows)
+	}
+	for i := 1; i < len(out.Rows); i++ {
+		if out.Rows[i].TS > out.Rows[i-1].TS {
+			t.Errorf("not newest first: %+v", out.Rows)
+		}
+	}
+	q.UnreadOnly = true
+	out, _ = srv.SmartwatchActivity(q)
+	for _, r := range out.Rows {
+		if r.ID == "old" || !r.Unread {
+			t.Errorf("unread_only kept %+v", r)
+		}
+	}
+	if len(out.Rows) < 2 {
+		t.Errorf("unread rows %+v", out.Rows)
+	}
+
+	id := strconv.FormatInt(tk.ID, 10)
+	var l swList
+	if code := swTaskGet(t, srv, "/api/smartwatch/activity?task_id="+id, &l); code != http.StatusOK || len(l.Rows) < 3 {
+		t.Errorf("route: %d %+v", code, l)
+	}
+	if code := swTaskGet(t, srv, "/api/smartwatch/activity?task_id="+id+"&type=pr&id=o/r%231", &l); code != http.StatusBadRequest {
+		t.Errorf("with resource: %d, want 400", code)
+	}
+	if code := swTaskGet(t, srv, "/api/smartwatch/activity?task_id=9999", &l); code != http.StatusNotFound {
+		t.Errorf("unknown task: %d, want 404", code)
+	}
+}
+
+// A page the filters empty still carries its cursor, and following it finds
+// what the filters keep.
+func TestSmartwatchTaskActivityShortPage(t *testing.T) {
+	t.Parallel()
+	srv, conn, tk := swTaskActivityFixture(t)
+	for i, id := range []string{"f1", "f2", "f3"} {
+		insertEvent(t, conn, id, swFuture(i+1), "github", "pr_comment", id, "pr", "o/r#1", "u1")
+	}
+	for i, id := range []string{"f2", "f3"} {
+		if _, err := srv.MarkEventRead(id, swFuture(i+2)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := swActivityQuery{TaskID: tk.ID, UnreadOnly: true, Limit: 2}
+	out, err := srv.SmartwatchActivity(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Rows) != 0 || out.Next == "" {
+		t.Fatalf("got %d rows, next %q", len(out.Rows), out.Next)
+	}
+	q.Before = out.Next
+	out, err = srv.SmartwatchActivity(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Rows) == 0 || out.Rows[0].ID != "f1" {
+		t.Fatalf("after the cursor: %+v", out.Rows)
 	}
 }

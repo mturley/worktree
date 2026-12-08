@@ -363,3 +363,32 @@ func TestSwMarkAllSameSecondArrivalStaysUnread(t *testing.T) {
 		t.Fatalf("unread after = %v, want only e1b", got)
 	}
 }
+
+func TestSmartwatchMarkAllTaskActivity(t *testing.T) {
+	t.Parallel()
+	srv, conn, tk := swTaskActivityFixture(t)
+	other, err := tasks.Create(conn, agentActor, tasks.NewTask{Title: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertEvent(t, conn, "e1", swFuture(1), "github", "pr_comment", "x", "pr", "o/r#1", "u1")
+	insertEvent(t, conn, "e2", swFuture(2), "github", "pr_comment", "y", "pr", "o/r#2", "u2")
+	if code, _ := swPreviewPost(t, srv, `{"kind":"task_activity"}`); code != http.StatusBadRequest {
+		t.Errorf("without id: %d", code)
+	}
+	if code, _ := swPreviewPost(t, srv, `{"kind":"task_activity","task_id":9999}`); code != http.StatusNotFound {
+		t.Errorf("unknown task: %d", code)
+	}
+	_, p := swPreviewPost(t, srv, `{"kind":"task_activity","task_id":`+strconv.FormatInt(tk.ID, 10)+`}`)
+	if p.Total != 2 || p.Kept != 0 || p.Summary != "1 GitHub · 1 task" || p.Token == "" {
+		t.Fatalf("got %+v", p)
+	}
+	code, res := swConfirmPost(t, srv, p.Token)
+	if code != http.StatusOK || res.Marked != 2 || res.Undo == nil {
+		t.Fatalf("confirm %d %+v", code, res)
+	}
+	got := swUnreadIDs(t, srv)
+	if got["e1"] || !got["e2"] || len(got) != 2 {
+		t.Fatalf("unread after = %v, want e2 and task %d's event", got, other.ID)
+	}
+}

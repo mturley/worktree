@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mturley/worktree/internal/cmux"
 	"github.com/mturley/worktree/internal/tasks"
@@ -23,6 +24,32 @@ type swTaskDetail struct {
 	OpenBlockers  int      `json:"open_blockers"`
 	Links         []string `json:"links"`
 	UnreadCount   int      `json:"unread_count"`
+	// Subtasks are the task's own, in stored order, as many as fit swBodyMax
+	// runes of text; SubtasksMore counts the ones left out.
+	Subtasks     []swSubtask `json:"subtasks"`
+	SubtasksMore int         `json:"subtasks_more"`
+}
+
+// swSubtask is one subtask as the watch lists it.
+type swSubtask struct {
+	Text    string `json:"text"`
+	Checked bool   `json:"checked"`
+}
+
+// swSubtasks cuts each subtask's text to swTitleMax and the list so the text
+// stays within swBodyMax runes in all; more is how many were left out.
+func swSubtasks(in []taskSubtaskDTO) (out []swSubtask, more int) {
+	out = []swSubtask{}
+	used := 0
+	for i, st := range in {
+		text := swText(st.Text, swTitleMax)
+		used += utf8.RuneCountInString(text)
+		if used > swBodyMax {
+			return out, len(in) - i
+		}
+		out = append(out, swSubtask{Text: text, Checked: st.Checked})
+	}
+	return out, 0
 }
 
 // swTaskRow builds a task's row: "priority · due <date>" as the subtitle,
@@ -110,6 +137,7 @@ func (s *Server) SmartwatchTask(id int64) (swTaskDetail, error) {
 			links = append(links, label)
 		}
 	}
+	subtasks, more := swSubtasks(d.Subtasks)
 	return swTaskDetail{
 		APIVersion:    smartwatchAPIVersion,
 		swRow:         swTaskRow(d.taskDTO, s.swCmuxMatcher()),
@@ -119,6 +147,8 @@ func (s *Server) SmartwatchTask(id int64) (swTaskDetail, error) {
 		OpenBlockers:  len(d.OpenBlockers),
 		Links:         links,
 		UnreadCount:   d.UnreadCount,
+		Subtasks:      subtasks,
+		SubtasksMore:  more,
 	}, nil
 }
 

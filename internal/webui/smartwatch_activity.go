@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/mturley/watcher"
+	"github.com/mturley/worktree/internal/tasks"
 )
 
 const (
@@ -18,6 +21,7 @@ type swActivityQuery struct {
 	Types                  []string // type filter keys ("pr.ci"), see swTypeFilters
 	ResourceType           string   // with ResourceID; both or neither
 	ResourceID             string
+	TaskID                 int64  // a task's activity feed; not with a resource
 	Before                 string // the previous page's Next
 	Limit                  int
 }
@@ -65,24 +69,45 @@ func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 	if q.Limit > swMaxLimit {
 		q.Limit = swMaxLimit
 	}
+	if q.TaskID != 0 && q.ResourceType != "" {
+		return out, errors.New("a task and a resource cannot be combined")
+	}
 	types, err := swEventTypes(q.Types)
 	if err != nil {
 		return out, err
 	}
-	evs, err := s.Timeline(TimelineQuery{
-		ResourceType: q.ResourceType,
-		ResourceID:   q.ResourceID,
-		UnreadOnly:   q.UnreadOnly,
-		HumansOnly:   q.HumansOnly,
-		EventTypes:   types,
-		Before:       q.Before,
-		Limit:        q.Limit,
-	})
-	if err != nil {
-		return out, err
+	var evs, rows []TimelineEvent
+	if q.TaskID != 0 {
+		// The web UI's task Activity feed under "Everything": the page is
+		// read whole and filtered here, so a page the filters empty still
+		// carries its cursor.
+		evs, err = s.TaskActivity(q.TaskID, "all", "", "", q.Before, q.Limit)
+		if err != nil {
+			return out, err
+		}
+		keep := swTaskFeedFilter(q.UnreadOnly, q.HumansOnly, types)
+		for _, ev := range evs {
+			if keep(ev) {
+				rows = append(rows, ev)
+			}
+		}
+	} else {
+		evs, err = s.Timeline(TimelineQuery{
+			ResourceType: q.ResourceType,
+			ResourceID:   q.ResourceID,
+			UnreadOnly:   q.UnreadOnly,
+			HumansOnly:   q.HumansOnly,
+			EventTypes:   types,
+			Before:       q.Before,
+			Limit:        q.Limit,
+		})
+		if err != nil {
+			return out, err
+		}
+		rows = evs
 	}
 	match := s.swCmuxMatcher()
-	for _, ev := range evs {
+	for _, ev := range rows {
 		row := swEventRow(ev)
 		_, row.Cmux = match(ev.WorktreePaths)
 		out.Rows = append(out.Rows, row)
@@ -91,6 +116,31 @@ func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 		out.Next = evs[len(evs)-1].TS
 	}
 	return out, nil
+}
+
+// swTaskFeedFilter is the activity filters applied in Go to a task's feed:
+// unread only, humans only, and the event types (none = any).
+func swTaskFeedFilter(unreadOnly, humansOnly bool, types []string) func(TimelineEvent) bool {
+	want := make(map[string]bool, len(types))
+	for _, t := range types {
+		want[t] = true
+	}
+	return func(ev TimelineEvent) bool {
+		if unreadOnly && !ev.Unread {
+			return false
+		}
+		if humansOnly {
+			we := watcher.Event{Type: watcher.EventType(ev.Type)}
+			if ev.AuthorType != "" {
+				at := ev.AuthorType
+				we.AuthorType = &at
+			}
+			if !humanEvent(we) {
+				return false
+			}
+		}
+		return len(want) == 0 || want[ev.Type]
+	}
 }
 
 func (s *Server) handleSmartwatchActivity(w http.ResponseWriter, r *http.Request) {
@@ -118,11 +168,27 @@ func (s *Server) handleSmartwatchActivity(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "type and id must be supplied together")
 		return
 	}
+	if t := v.Get("task_id"); t != "" {
+		n, err := strconv.ParseInt(t, 10, 64)
+		if err != nil || n <= 0 {
+			writeError(w, http.StatusBadRequest, "invalid task_id")
+			return
+		}
+		if q.ResourceType != "" {
+			writeError(w, http.StatusBadRequest, "task_id cannot be combined with type and id")
+			return
+		}
+		q.TaskID = n
+	}
 	if _, err := swEventTypes(q.Types); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	out, err := s.SmartwatchActivity(q)
+	if errors.Is(err, tasks.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read activity")
 		return

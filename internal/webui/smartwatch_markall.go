@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mturley/worktree/internal/tasks"
 	"github.com/mturley/worktree/internal/unread"
 )
 
@@ -31,7 +32,7 @@ var errSwPreviewGone = errors.New("preview expired")
 // swMarkScope is what a mark all read covers: the screen it was asked from
 // and that screen's filters. Unread only is implied.
 type swMarkScope struct {
-	Kind       string   `json:"kind"` // all, activity, resource, tasks, task
+	Kind       string   `json:"kind"` // all, activity, resource, tasks, task, task_activity
 	Type       string   `json:"type"` // resource
 	ID         string   `json:"id"`   // resource
 	TaskID     int64    `json:"task_id"`
@@ -172,6 +173,12 @@ func swScopeQuery(sc swMarkScope) (listed, inScope TimelineQuery, keep func(Time
 		inScope.ResourceTypes = []string{taskResourceType}
 		id := strconv.FormatInt(sc.TaskID, 10)
 		keep = func(ev TimelineEvent) bool { return ev.ResourceType == taskResourceType && ev.ResourceID == id }
+	case "task_activity":
+		// Read from the task's activity feed, not the timeline: see
+		// swCollectTaskFeed.
+		if sc.TaskID <= 0 {
+			return listed, inScope, nil, errSwBadScope{"a task_activity scope needs task_id"}
+		}
 	default:
 		return listed, inScope, nil, errSwBadScope{fmt.Sprintf("unknown scope kind %q", sc.Kind)}
 	}
@@ -212,6 +219,35 @@ func (s *Server) swCollect(q TimelineQuery, keep func(TimelineEvent) bool, max i
 			return out, true, nil
 		}
 		q.Before = page[len(page)-1].TS
+	}
+}
+
+// swCollectTaskFeed is swCollect over a task's "all" activity feed (its own
+// events plus its linked resources'), paged by TaskActivity: the unread
+// events keep accepts, newest first, at most max. complete is false when more
+// remain. A missing task is tasks.ErrNotFound.
+func (s *Server) swCollectTaskFeed(taskID int64, keep func(TimelineEvent) bool, max int) (out []TimelineEvent, complete bool, err error) {
+	seen := map[string]bool{}
+	before := ""
+	for {
+		page, err := s.TaskActivity(taskID, "all", "", "", before, swMarkAllPage)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, ev := range page {
+			if seen[ev.ID] || !ev.Unread || !keep(ev) {
+				continue
+			}
+			if len(out) == max {
+				return out, false, nil
+			}
+			seen[ev.ID] = true
+			out = append(out, ev)
+		}
+		if len(page) < swMarkAllPage {
+			return out, true, nil
+		}
+		before = page[len(page)-1].TS
 	}
 }
 
@@ -282,13 +318,28 @@ func (s *Server) smartwatchPreview(handle string, sc swMarkScope) (swPreview, er
 		keep = func(ev TimelineEvent) bool { return ev.ResourceType == taskResourceType && ids[ev.ResourceID] }
 	}
 	notSlack := func(ev TimelineEvent) bool { return !swIsSlack(ev) && keep(ev) }
-	listed, _, err := s.swCollect(lq, notSlack, swMarkAllMax)
-	if err != nil {
-		return out, err
-	}
-	inScope, complete, err := s.swCollect(sq, keep, swMarkAllScanMax)
-	if err != nil {
-		return out, err
+	var listed, inScope []TimelineEvent
+	var complete bool
+	if sc.Kind == "task_activity" {
+		types, _ := swEventTypes(sc.Types) // validated by swScopeQuery
+		filtered := swTaskFeedFilter(false, sc.HumansOnly, types)
+		listed, _, err = s.swCollectTaskFeed(sc.TaskID, func(ev TimelineEvent) bool { return !swIsSlack(ev) && filtered(ev) }, swMarkAllMax)
+		if err != nil {
+			return out, err
+		}
+		inScope, complete, err = s.swCollectTaskFeed(sc.TaskID, func(TimelineEvent) bool { return true }, swMarkAllScanMax)
+		if err != nil {
+			return out, err
+		}
+	} else {
+		listed, _, err = s.swCollect(lq, notSlack, swMarkAllMax)
+		if err != nil {
+			return out, err
+		}
+		inScope, complete, err = s.swCollect(sq, keep, swMarkAllScanMax)
+		if err != nil {
+			return out, err
+		}
 	}
 
 	listedIDs := make(map[string]bool, len(listed))
@@ -524,6 +575,8 @@ func (s *Server) handleSmartwatchMarkAllPreview(w http.ResponseWriter, r *http.R
 	switch {
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.msg)
+	case errors.Is(err, tasks.ErrNotFound):
+		writeError(w, http.StatusNotFound, "task not found")
 	case err != nil:
 		s.swLog("mark-all preview", err)
 		writeError(w, http.StatusInternalServerError, "could not read what to mark")

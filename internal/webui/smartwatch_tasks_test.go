@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/mturley/worktree/internal/cmux"
 	"github.com/mturley/worktree/internal/tasks"
@@ -142,5 +143,48 @@ func TestSmartwatchTaskRowStateAndPriority(t *testing.T) {
 	}
 	if strings.Contains(string(b), `"state"`) || strings.Contains(string(b), `"priority"`) {
 		t.Errorf("activity row json %s carries task fields", b)
+	}
+}
+
+func TestSmartwatchTaskSubtasks(t *testing.T) {
+	t.Parallel()
+	srv, _ := tasksServer(t)
+	tk, err := tasks.Create(srv.DB, webUser, tasks.NewTask{Title: "plan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := tasks.AddSubtask(srv.DB, webUser, tk.ID, "a")
+	tasks.AddSubtask(srv.DB, webUser, tk.ID, "b")
+	if _, err := tasks.SetSubtaskChecked(srv.DB, webUser, a.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	var d swTaskDetail
+	if code := swTaskGet(t, srv, "/api/smartwatch/task?id="+strconv.FormatInt(tk.ID, 10), &d); code != http.StatusOK {
+		t.Fatalf("status %d", code)
+	}
+	if len(d.Subtasks) != 2 || d.Subtasks[0] != (swSubtask{"a", true}) || d.Subtasks[1] != (swSubtask{"b", false}) || d.SubtasksMore != 0 {
+		t.Fatalf("got %+v more %d", d.Subtasks, d.SubtasksMore)
+	}
+
+	long, err := tasks.Create(srv.DB, webUser, tasks.NewTask{Title: "long"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 40; i++ {
+		if _, err := tasks.AddSubtask(srv.DB, webUser, long.ID, strings.Repeat("x", 80)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d = swTaskDetail{}
+	swTaskGet(t, srv, "/api/smartwatch/task?id="+strconv.FormatInt(long.ID, 10), &d)
+	total := 0
+	for _, st := range d.Subtasks {
+		total += utf8.RuneCountInString(st.Text)
+		if utf8.RuneCountInString(st.Text) > swTitleMax {
+			t.Errorf("subtask text %d runes", utf8.RuneCountInString(st.Text))
+		}
+	}
+	if total > swBodyMax || len(d.Subtasks) == 0 || d.SubtasksMore != 40-len(d.Subtasks) || d.SubtasksMore == 0 {
+		t.Fatalf("total %d, shown %d, more %d", total, len(d.Subtasks), d.SubtasksMore)
 	}
 }

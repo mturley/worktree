@@ -441,6 +441,18 @@ func parseActivityLimit(r *http.Request) int {
 	return max(1, min(n, taskActivityLimit))
 }
 
+// errTaskActivityBadRequest is a TaskActivity argument error; the handler
+// answers it with a 400.
+type errTaskActivityBadRequest string
+
+func (e errTaskActivityBadRequest) Error() string { return string(e) }
+
+// TaskActivity is the merged feed behind GET /api/tasks/activity and the
+// watch's task activity: one page, newest first, of filter "all", "task",
+// "linked" or "resource" (which takes resType and resID). A missing task is
+// tasks.ErrNotFound, a bad filter or argument an errTaskActivityBadRequest.
+// A limit below 1 means taskActivityLimit.
+//
 // handleTaskActivity: GET /api/tasks/activity?id=&filter=all|task|linked|resource&type=&rid=&before=&limit=
 // → timelineResponse.
 //
@@ -458,32 +470,25 @@ func parseActivityLimit(r *http.Request) int {
 // cursor never skips the rest of a same-second cluster; each source's own
 // boundary cluster being complete is what makes that overfill complete (see
 // mergeTaskEvents).
-func (s *Server) handleTaskActivity(w http.ResponseWriter, r *http.Request) {
-	id, ok := parseTaskIDParam(w, r)
-	if !ok {
-		return
-	}
-	q := r.URL.Query()
-	filter := q.Get("filter")
+func (s *Server) TaskActivity(id int64, filter, resType, resID, before string, limit int) ([]TimelineEvent, error) {
 	if filter == "" {
 		filter = "all"
 	}
 	switch filter {
 	case "all", "task", "linked", "resource":
 	default:
-		writeError(w, http.StatusBadRequest, "filter must be all, task, linked or resource")
-		return
+		return nil, errTaskActivityBadRequest("filter must be all, task, linked or resource")
 	}
-	before, limit := q.Get("before"), parseActivityLimit(r)
+	if limit < 1 {
+		limit = taskActivityLimit
+	}
 	t, err := tasks.Get(s.DB, id)
 	if err != nil {
-		writeTaskError(w, err)
-		return
+		return nil, err
 	}
 	links, err := tasks.EventLinks(s.DB, id)
 	if err != nil {
-		writeTaskError(w, err)
-		return
+		return nil, err
 	}
 	linked := map[string]bool{}
 	for _, l := range links {
@@ -494,18 +499,15 @@ func (s *Server) handleTaskActivity(w http.ResponseWriter, r *http.Request) {
 	if filter == "all" || filter == "task" {
 		evs, err := s.feedEventsWithTies(tasks.FeedQuery{TaskIDs: []int64{id}, Before: before, Limit: limit})
 		if err != nil {
-			writeTaskError(w, err)
-			return
+			return nil, err
 		}
 		cursors, err := unread.Cursors(s.DB)
 		if err != nil {
-			writeTaskError(w, err)
-			return
+			return nil, err
 		}
 		marks, err := unread.EventMarks(s.DB)
 		if err != nil {
-			writeTaskError(w, err)
-			return
+			return nil, err
 		}
 		for _, fe := range evs {
 			// The task's own rows carry the same unread state the feeds
@@ -518,7 +520,7 @@ func (s *Server) handleTaskActivity(w http.ResponseWriter, r *http.Request) {
 	// An event linked to two of the task's resources (or a link's live
 	// event) appears once.
 	seen := map[string]bool{}
-	addResource := func(typ, rid string) bool {
+	addResource := func(typ, rid string) error {
 		rows, err := s.globalTimeline(TimelineQuery{
 			ResourceType: typ, ResourceID: rid,
 			// Names the resource's own type, which leaves task events out.
@@ -528,8 +530,7 @@ func (s *Server) handleTaskActivity(w http.ResponseWriter, r *http.Request) {
 			Archived: true,
 		})
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return false
+			return err
 		}
 		for i := range rows {
 			if seen[rows[i].ID] {
@@ -541,31 +542,31 @@ func (s *Server) handleTaskActivity(w http.ResponseWriter, r *http.Request) {
 			}
 			items = append(items, activityItem{ts: parseTS(rows[i].TS), built: &rows[i]})
 		}
-		return true
+		return nil
 	}
 	switch filter {
 	case "all":
 		for _, l := range t.Links {
-			if l.Kind == tasks.LinkResource && !addResource(l.ResourceType, l.ResourceID) {
-				return
+			if l.Kind == tasks.LinkResource {
+				if err := addResource(l.ResourceType, l.ResourceID); err != nil {
+					return nil, err
+				}
 			}
 		}
 	case "resource":
-		typ, rid := q.Get("type"), q.Get("rid")
+		typ, rid := resType, resID
 		if typ == "" || rid == "" {
-			writeError(w, http.StatusBadRequest, "filter=resource needs type and rid")
-			return
+			return nil, errTaskActivityBadRequest("filter=resource needs type and rid")
 		}
 		found := false
 		for _, l := range t.Links {
 			found = found || (l.Kind == tasks.LinkResource && l.ResourceType == typ && l.ResourceID == rid)
 		}
 		if !found {
-			writeTaskError(w, tasks.ErrLinkNotFound)
-			return
+			return nil, tasks.ErrLinkNotFound
 		}
-		if !addResource(typ, rid) {
-			return
+		if err := addResource(typ, rid); err != nil {
+			return nil, err
 		}
 	case "linked":
 		// Every link is read (they are few); the cursor applies here, as
@@ -573,8 +574,7 @@ func (s *Server) handleTaskActivity(w http.ResponseWriter, r *http.Request) {
 		for _, l := range links {
 			ev, err := s.liveEvent(l)
 			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
+				return nil, err
 			}
 			if ev != nil {
 				if !seen[ev.ID] && (before == "" || ev.TS < before) {
@@ -610,6 +610,25 @@ func (s *Server) handleTaskActivity(w http.ResponseWriter, r *http.Request) {
 			te.LinkedToTask, te.LinkedKey = true, k
 		}
 		out = append(out, te)
+	}
+	return out, nil
+}
+
+func (s *Server) handleTaskActivity(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseTaskIDParam(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	out, err := s.TaskActivity(id, q.Get("filter"), q.Get("type"), q.Get("rid"), q.Get("before"), parseActivityLimit(r))
+	var bad errTaskActivityBadRequest
+	if errors.As(err, &bad) {
+		writeError(w, http.StatusBadRequest, bad.Error())
+		return
+	}
+	if err != nil {
+		writeTaskError(w, err)
+		return
 	}
 	writeTimeline(w, out)
 }
