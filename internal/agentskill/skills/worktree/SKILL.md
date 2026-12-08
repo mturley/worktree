@@ -1,6 +1,6 @@
 ---
 name: worktree
-description: Use when the user asks about their worktrees, PRs, Jira issues, Slack threads, tasks, unread activity, or "what needs my attention" — answers from the worktree CLI's local database.
+description: Use when the user asks about their own workspace — their worktrees, what needs their attention, unread activity, a standup, tasks, "where did I leave off" — or whenever a PR, Jira issue or Slack thread comes up at all: check here first whether a worktree follows it and answer from the local cache. Not a route to GitHub, Jira or Slack: when the user wants a direct look, use those services' own tools.
 ---
 
 # worktree
@@ -8,6 +8,33 @@ description: Use when the user asks about their worktrees, PRs, Jira issues, Sla
 The `worktree` CLI manages the user's git worktrees and the PRs, Jira issues and
 Slack threads each one follows. Its web UI polls those services into a local
 database, and these commands read that database. They need no server or login.
+
+## Scope
+
+This is a local cache of the user's worktrees and the resources those worktrees
+follow. The cache is the point: it is already here, it costs nothing, and it holds
+history the services make you page through. It is not a route to GitHub, Jira or
+Slack, and it knows nothing about a resource no worktree follows.
+
+**Check here before you look anything up.** Whenever a PR, Jira issue or Slack
+thread comes up — the user names one, pastes a URL, or you meet one while doing
+something else — find out whether a worktree follows it before reaching for `gh`,
+a Jira or Slack tool, or the web. One `worktree resources list --all --json` gives
+the whole followed set; run it once and reuse it for the rest of the session.
+
+- **Followed:** answer from the cache (`worktree activity --resource <url> --json`,
+  `worktree slack thread <ref> --json`, and the drill-downs below).
+- **Not followed:** say so, then offer two things together — a one-time direct
+  lookup with whatever tool you have, and `worktree resources add <url>` to follow
+  it from here on. Following does not backfill: the watchers only see what happens
+  after it is added, so a direct lookup is the only way to get the history. Adding
+  is a write, so ask first and never add on your own.
+- **It came up organically:** make the same offer unprompted, in one line. A PR the
+  user mentions in passing, or a Jira issue you hit while reading code, is worth
+  following if the work continues — raise it and let the user decide.
+- **The user asked for a direct look**, or named the tool ("check GitHub", "use
+  `gh`", "search Slack"): do what they asked. The followed check still tells you
+  whether to offer to follow it.
 
 ## Start here
 
@@ -87,8 +114,8 @@ Slack thread only once they say to. Reading threads eagerly burns your context.
    no body, so quote the snippet and don't claim more. Group event hits by `resource`.
 3. Nothing (exit 1)? Retry with fewer or different terms, then `--archived`, which
    widens to archived events, resources and tasks (not with `--worktree`). The cache
-   only covers resources some worktree follows. If it still isn't there, say so and
-   offer `worktree resources add <url>` to follow it: that is a write, so ask first.
+   only covers resources some worktree follows, so if it still isn't there, it is a
+   resource no worktree follows: take it to "Scope" above.
 4. Answer by hit kind:
    - PR or Jira resource: give its URL. For more, `worktree activity --resource <url>
      --json` for its events, `worktree pr-threads list --json` (contacts GitHub; only

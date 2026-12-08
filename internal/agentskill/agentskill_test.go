@@ -36,7 +36,7 @@ func TestSkillFrontmatter(t *testing.T) {
 	if !bytes.HasPrefix(Content, []byte("---\nname: worktree\n")) {
 		t.Errorf("Content starts %q", Content[:min(len(Content), 40)])
 	}
-	if !bytes.Contains(Content, []byte("\ndescription: Use when the user asks about their worktrees")) {
+	if !bytes.Contains(Content, []byte("\ndescription: Use when the user asks about their own workspace")) {
 		t.Error("frontmatter has no description")
 	}
 }
