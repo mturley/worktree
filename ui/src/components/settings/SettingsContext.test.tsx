@@ -80,11 +80,26 @@ describe("SettingsProvider ?settings deep link", () => {
     expect(window.location.search).toBe("")
   })
 
+  it("reopens when the identical ?settings value arrives again", () => {
+    // Only passes if stripping the param resets the observed search to "" in
+    // between; otherwise the second steer is no change and nothing fires.
+    wrap("/")
+    steer("/?settings=general")
+    expect(modal().dataset.opened).toBe("true")
+    fireEvent.click(screen.getByText("close"))
+    expect(modal().dataset.opened).toBe("false")
+    steer("/?settings=general")
+    expect(modal().dataset.opened).toBe("true")
+    expect(modal().dataset.tab).toBe("general")
+  })
+
   it("does not reopen on a re-render with no param", () => {
     const { rerender } = wrap("/?settings")
     expect(modal().dataset.opened).toBe("true")
+    fireEvent.click(screen.getByText("close"))
+    expect(modal().dataset.opened).toBe("false")
     rerender(<SettingsProvider><span /></SettingsProvider>)
-    expect(modal().dataset.opened).toBe("true")
+    expect(modal().dataset.opened).toBe("false")
     expect(window.location.search).toBe("")
   })
 })
