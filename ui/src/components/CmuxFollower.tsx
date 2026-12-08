@@ -86,8 +86,11 @@ export function worktreeAt(location: string): string | null {
   }
 }
 
-/** Marks this component's own prompt, which never counts as "a modal open". */
-const PROMPT_ATTR = "data-cmux-follow-prompt"
+/**
+ * Marks a prompt of ours (this one, and MacSteerPrompt) so it never counts as
+ * "a modal open", and the two can never see each other.
+ */
+export const PROMPT_ATTR = "data-cmux-follow-prompt"
 
 /**
  * Whether any modal is open, other than the follower's own prompt. Every

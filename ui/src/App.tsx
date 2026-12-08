@@ -8,6 +8,7 @@ import { useTabPresence } from "./hooks/useTabPresence"
 import { useUnreadFavicon } from "./hooks/useUnreadFavicon"
 import { useTooltipLayer } from "./hooks/useTooltipLayer"
 import { CmuxFollower } from "./components/CmuxFollower"
+import { MacSteerPrompt } from "./components/MacSteerPrompt"
 import { HomeWorktreeBanner } from "./components/HomeWorktreeBanner"
 import { JobToasts } from "./components/jobs/JobToasts"
 import { JobModalHost } from "./components/jobs/JobModalHost"
@@ -74,8 +75,8 @@ function AuthenticatedApp() {
 // A component only because a hook can be called from inside the Router
 // alone, and FullApp renders the Router.
 function MacNavigateHook() {
-  useMacNavigateHook()
-  return null
+  const { pending, go, stay } = useMacNavigateHook()
+  return <MacSteerPrompt pending={pending} onGo={go} onStay={stay} />
 }
 
 function FullApp() {
