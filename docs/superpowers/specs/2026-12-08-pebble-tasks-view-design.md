@@ -91,12 +91,11 @@ glyphs show as rectangles: the watch's menu font lacks them.
 ### Server
 
 - `GET /api/smartwatch/tasks` takes `pin_in_progress`, `pin_starred`,
-  `show_completed`, `include_archived` (`1`/absent) and `sort`
-  (`priority|state|due|updated|custom`). With no parameters at all (a
-  1.2.0 watch) it answers today's list: open tasks in master order, no
-  headings — i.e. sort `custom`, no pins, completed hidden. The 1.3.0 watch
-  always sends all five; the defaults (pins on, Priority sort) live on the
-  watch.
+  `show_completed`, `include_archived` (`1`/`0`) and `sort`
+  (`priority|state|due|updated|custom`). Absent parameters take the web UI's
+  defaults (pins on, completed and archived off, Priority). No compatibility
+  with 1.2.0 watches is needed (the user is the only user and installs both
+  together).
 - Heading rows: `{"kind": "H", "title": "In progress"}`, no id; placed before
   each non-empty group, only when the list has more than one possible group
   (any pin on, or completed shown).
@@ -153,8 +152,7 @@ glyphs show as rectangles: the watch's menu font lacks them.
 
 ## Constraints
 
-- Server change additive: 1.2.0 watches keep working (no params → today's
-  list).
+- No backward compatibility with older watch apps is required.
 - Read logic in methods both the handler and any CLI use (CLAUDE.md).
 - Go tests for the grouping (one test per sort × pins case the TS tests
   cover, ported), the params, headings, subtasks, the task activity query,
