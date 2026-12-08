@@ -88,6 +88,7 @@ func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 		// TS (the feed may go on), or "" when the feed ended.
 		keep := swTaskFeedFilter(q.UnreadOnly, q.HumansOnly, types)
 		before, scanned := q.Before, 0
+		full, capTS := false, ""
 	scan:
 		for {
 			evs, err = s.TaskActivity(q.TaskID, "all", "", "", before, q.Limit)
@@ -95,20 +96,25 @@ func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 				return out, err
 			}
 			for _, ev := range evs {
+				if full && ev.TS != capTS {
+					// The next request's before is strict: next must not
+					// split a run of events sharing the limit-th row's TS.
+					next = capTS
+					break scan
+				}
 				scanned++
 				if keep(ev) {
 					rows = append(rows, ev)
 				}
-				if len(rows) >= q.Limit {
-					next = ev.TS
-					break scan
+				if !full && len(rows) >= q.Limit {
+					full, capTS = true, ev.TS
 				}
 			}
 			if len(evs) < q.Limit {
 				break // the feed ended
 			}
 			before = evs[len(evs)-1].TS
-			if scanned >= swTaskScanMax {
+			if !full && scanned >= swTaskScanMax {
 				next = before
 				break
 			}

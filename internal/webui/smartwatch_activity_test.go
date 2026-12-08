@@ -295,3 +295,33 @@ func TestSmartwatchTaskActivityTypeFilterPrefix(t *testing.T) {
 		t.Fatalf("rows %+v", out.Rows)
 	}
 }
+
+// A page cut at the limit never splits a run of events sharing a timestamp:
+// across the pages every event appears exactly once.
+func TestSmartwatchTaskActivitySameTimestampRun(t *testing.T) {
+	t.Parallel()
+	srv, conn, tk := swTaskActivityFixture(t)
+	insertEvent(t, conn, "a1", swFuture(5), "github", "pr_comment", "a1", "pr", "o/r#1", "u1")
+	insertEvent(t, conn, "b2", swFuture(3), "github", "pr_comment", "b2", "pr", "o/r#1", "u1")
+	insertEvent(t, conn, "b3", swFuture(3), "github", "pr_comment", "b3", "pr", "o/r#1", "u1")
+	q := swActivityQuery{TaskID: tk.ID, Limit: 2}
+	seen := map[string]int{}
+	for i := 0; i < 5; i++ {
+		out, err := srv.SmartwatchActivity(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range out.Rows {
+			seen[r.ID]++
+		}
+		if out.Next == "" {
+			break
+		}
+		q.Before = out.Next
+	}
+	for _, id := range []string{"a1", "b2", "b3"} {
+		if seen[id] != 1 {
+			t.Fatalf("%s seen %d times: %v", id, seen[id], seen)
+		}
+	}
+}
