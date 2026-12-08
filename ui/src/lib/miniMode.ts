@@ -10,22 +10,24 @@ export function isMiniRoute(pathname: string = window.location.pathname): boolea
 }
 
 /**
- * Opens a URL outside the mini view: through the macOS app when it hosts the
- * page (it hands it to the default browser), else in a new browser tab.
+ * Opens a page of this server's full UI: through the macOS app when it hosts
+ * the page, else in a new browser tab. A URL not on this server's origin never
+ * goes to the app, which would render it in one of its own windows; it opens
+ * in a new tab instead.
  */
-export function openExternal(url: string): void {
-  const abs = new URL(url, window.location.origin).href
-  if (hasMacBridge()) {
-    postToMac({ type: "open", url: abs })
+export function openFullUi(url: string): void {
+  const abs = new URL(url, window.location.origin)
+  if (hasMacBridge() && abs.origin === window.location.origin) {
+    postToMac({ type: "open", url: abs.href })
     return
   }
-  window.open(abs, "_blank", "noopener")
+  window.open(abs.href, "_blank", "noopener")
 }
 
 /**
  * wouter's browser location for /mini: navigation that stays on /mini
  * (query changes, such as the task modal's ?task=) happens in place; anything
- * else leaves the mini view for the full UI, opened externally.
+ * else leaves the mini view for the full UI, opened in the full UI.
  */
 export function useMiniLocation(): ReturnType<typeof useBrowserLocation> {
   const [location, navigate] = useBrowserLocation()
@@ -36,7 +38,7 @@ export function useMiniLocation(): ReturnType<typeof useBrowserLocation> {
       navigate(to, options)
       return
     }
-    openExternal(target.href)
+    openFullUi(target.href)
   }, [navigate])
   return useMemo(() => [location, navigateMini], [location, navigateMini])
 }

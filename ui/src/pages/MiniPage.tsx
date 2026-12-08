@@ -27,7 +27,7 @@ import { useUnreadOnlyHotkey } from "../hooks/useUnreadOnlyHotkey"
 import { useWorktrees } from "../hooks/useWorktrees"
 import { hasMacBridge, postToMac } from "../lib/macBridge"
 import { readMiniExpanded, writeMiniExpanded } from "../lib/miniExpandedPref"
-import { openExternal } from "../lib/miniMode"
+import { openFullUi } from "../lib/miniMode"
 import { resourceParam } from "../lib/resourceKey"
 import { unreadBadge } from "../lib/unreadBadge"
 
@@ -209,7 +209,7 @@ export function MiniPage() {
             {/* Unreads only is with the activity feed's other toggles. Settings
                 stays out: the mac app has its own. */}
             <HeaderActions settings={false} fullScreenLogs />
-            <Button size="compact-xs" variant="default" onClick={() => openExternal("/")}>
+            <Button size="compact-xs" variant="default" onClick={() => openFullUi("/")}>
               Open full UI ↗
             </Button>
           </Group>

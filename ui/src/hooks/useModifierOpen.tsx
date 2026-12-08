@@ -2,7 +2,7 @@ import type { MouseEvent, ReactNode } from "react"
 import { useCmux } from "../api/cmux"
 import type { CmuxWorkspace } from "../api/types"
 import { useCmuxSelect } from "../components/CmuxSwitchButton"
-import { isMiniRoute, openExternal } from "../lib/miniMode"
+import { isMiniRoute, openFullUi } from "../lib/miniMode"
 
 export const CMD_CLICK_HINT = "Cmd+click to open in full UI"
 export const SHIFT_CLICK_HINT = "Shift+click to switch cmux"
@@ -42,7 +42,7 @@ export function useModifierOpen(paths: readonly string[], fullUiHref: () => stri
   const handle = (e: MouseEvent): boolean => {
     if (mini && e.metaKey) {
       e.preventDefault()
-      openExternal(fullUiHref())
+      openFullUi(fullUiHref())
       return true
     }
     if (wsRef && e.shiftKey) {
