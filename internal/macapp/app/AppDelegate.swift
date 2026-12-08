@@ -1,28 +1,19 @@
 import AppKit
 import WebKit
 
-/// Keeps an Esc the page didn't preventDefault from closing the popover.
-/// WebKit hands the unhandled key back as `cancelOperation:` asynchronously,
-/// once the page is done with it, and from there it reaches NSPopover's
-/// performClose. By then the current event may be the key-up or something
-/// else, so popoverShouldClose can't recognise it as Esc: stop it here.
-private final class DropdownWebView: WKWebView {
-    override func cancelOperation(_ sender: Any?) {}
-}
-
-/// The status item, its popover, and the web view inside it.
+/// The status item, the dropdown panel, and the web view inside it.
 ///
 /// The web view loads the web UI's /mini page once at launch and stays alive
-/// while the popover is closed, so the page's event stream keeps running and
+/// while the dropdown is closed, so the page's event stream keeps running and
 /// the icon stays current. The page talks back through the `worktree` script
 /// message handler (ui/src/lib/macBridge.ts).
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
-    WKNavigationDelegate, WKUIDelegate, NSPopoverDelegate
+    WKNavigationDelegate, WKUIDelegate
 {
     private var statusItem: NSStatusItem!
     private var icon: StatusIcon!
-    private let popover = NSPopover()
+    private var panel: DropdownPanel!
     private var webView: WKWebView!
     private let offlineView = OfflineView(frame: .zero)
     /// The last unread report, from the page or the CLI (whichever spoke
@@ -30,9 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     /// rather than guess.
     private var lastUnread: Bool?
     private let unreadWatch = UnreadWatch()
-    /// The mode the page last said it shows, whose size the popover has.
+    /// The mode the page last said it shows, whose size the dropdown has.
     private var currentView = DropdownView.collapsed
-    /// Whether the page last said a task is open, which widens the popover
+    /// Whether the page last said a task is open, which widens the dropdown
     /// to at least taskMinWidth until it closes.
     private var taskOpen = false
     /// The last /mini URL that loaded (with its ?task= and such), so coming
@@ -66,38 +57,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "worktree")
-        webView = DropdownWebView(frame: .zero, configuration: config)
+        webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
 
-        PopoverSize.dropRetiredKeys()
-        let size = PopoverSize.saved(currentView)
-        let container = NSView(frame: NSRect(origin: .zero, size: size))
+        DropdownSize.dropRetiredKeys()
+        let size = DropdownSize.saved(currentView)
         for view in [webView!, offlineView] as [NSView] {
-            view.frame = container.bounds
+            view.frame = NSRect(origin: .zero, size: size)
             view.autoresizingMask = [.width, .height]
-            container.addSubview(view)
         }
         offlineView.isHidden = true
         serverWatch.onUp = { [weak self] in self?.loadMini() }
         unreadWatch.onResult = { [weak self] unread, _ in self?.cliUnread(unread) }
         unreadWatch.start()
 
-        // Added last so it sits above the web view and takes its own clicks.
         let grip = ResizeGrip(frame: NSRect(x: size.width - ResizeGrip.side, y: 0,
                                             width: ResizeGrip.side, height: ResizeGrip.side))
         grip.autoresizingMask = [.minXMargin, .maxYMargin]
-        grip.popover = popover
         grip.currentView = { [weak self] in self?.currentView ?? .collapsed }
         grip.taskOpen = { [weak self] in self?.taskOpen ?? false }
-        container.addSubview(grip)
 
-        let controller = NSViewController()
-        controller.view = container
-        popover.contentViewController = controller
-        popover.contentSize = size
-        popover.behavior = .transient
-        popover.delegate = self
+        // The grip comes last so it sits above the web view and takes its own
+        // clicks.
+        panel = DropdownPanel(size: size, content: [webView, offlineView, grip])
+        panel.onCancel = { [weak self] in self?.escaped() }
+        grip.panel = panel
 
         loadMini()
     }
@@ -108,27 +93,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if NSApp.currentEvent?.type == .rightMouseUp {
             showMenu()
         } else {
-            togglePopover()
+            toggleDropdown()
         }
     }
 
-    private func togglePopover() {
-        if popover.isShown {
-            popover.performClose(nil)
+    private func toggleDropdown() {
+        if panel.isShown {
+            panel.close()
             return
         }
         guard let button = statusItem.button else { return }
-        // An accessory app is never frontmost on its own; without this the
-        // popover can't take key focus and the login form can't be typed in.
-        NSApp.activate(ignoringOtherApps: true)
         // The screen may have changed since: a size shrunk to fit a smaller
         // one comes back here, as only the fit was shrunk, not the saved size.
         applySize()
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        let window = popover.contentViewController?.view.window
-        window?.makeKey()
+        panel.show(relativeTo: button)
         // So keys reach the page (U for Unreads only) without a click first.
-        window?.makeFirstResponder(webView)
+        panel.makeFirstResponder(webView)
     }
 
     private func showMenu() {
@@ -154,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         // Attaching the menu for one click is the supported way to pop a menu
         // from a status item; detaching it again keeps left click for the
-        // popover.
+        // dropdown.
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
@@ -181,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     /// Both modes' sizes, unlike double-clicking the grip, which resets the
     /// one showing.
     @objc private func resetSize() {
-        PopoverSize.resetAll()
+        DropdownSize.resetAll()
         applySize()
     }
 
@@ -194,12 +174,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     /// The current mode's saved size, no narrower than taskMinWidth while a
     /// task is open, as far as it fits the screen holding the icon the
-    /// popover hangs from. Saves nothing: closing the task returns to the
+    /// dropdown hangs from. Saves nothing: closing the task returns to the
     /// saved width.
     private func applySize() {
         let screen = statusItem.button?.window?.screen ?? NSScreen.main
-        popover.contentSize = PopoverSize.clamped(PopoverSize.saved(currentView), for: currentView,
-                                                  taskOpen: taskOpen, on: screen)
+        panel.contentSize = DropdownSize.clamped(DropdownSize.saved(currentView), for: currentView,
+                                                taskOpen: taskOpen, on: screen)
     }
 
     @objc private func togglePurpleIcon() { icon.purple.toggle() }
@@ -223,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     private func openInBrowser(_ url: URL) {
         NSWorkspace.shared.open(url)
-        popover.performClose(nil)
+        panel.close()
     }
 
     // MARK: - Loading
@@ -285,14 +265,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     /// Esc is the page's to spend: it closes a modal, menu or the search's
     /// suggestions first, then clears the search and filters, and only with
-    /// nothing left asks for the dropdown to close (`close`). So the popover
-    /// never closes on Esc by itself while the page shows. The offline view
+    /// nothing left asks for the dropdown to close (`close`). So Esc never
+    /// closes the dropdown by itself while the page shows. The offline view
     /// has nothing of its own to close, so there Esc closes it directly, if
-    /// the setting allows. This covers an Esc while the web view doesn't have
-    /// focus; DropdownWebView covers one it does.
-    func popoverShouldClose(_ popover: NSPopover) -> Bool {
-        guard let e = NSApp.currentEvent, e.type == .keyDown, e.keyCode == 53 else { return true }
-        return closeOnEsc && !offlineView.isHidden
+    /// the setting allows.
+    private func escaped() {
+        guard closeOnEsc, !offlineView.isHidden else { return }
+        panel.close()
     }
 
     // MARK: - Bridge
@@ -313,9 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let unread = lastUnread { icon.state = unread ? .unread : .resting }
         case "close":
             guard closeOnEsc else { return }
-            // close(), not performClose(_:): this must not ask the delegate,
-            // which would see the Esc that led here and refuse.
-            popover.close()
+            panel.close()
         case "view":
             guard let name = body["view"] as? String, let view = DropdownView(rawValue: name) else { return }
             setView(view, taskOpen: body["taskOpen"] as? Bool ?? false)

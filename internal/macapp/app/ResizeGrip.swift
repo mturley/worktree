@@ -1,6 +1,6 @@
 import AppKit
 
-/// The page's modes (its `view` message), each with its own popover size.
+/// The page's modes (its `view` message), each with its own dropdown size.
 enum DropdownView: String {
     case collapsed, expanded
 
@@ -31,13 +31,14 @@ enum DropdownView: String {
     }
 }
 
-/// The narrowest the popover gets while a task is open: the page's `sm`
+/// The narrowest the dropdown gets while a task is open: the page's `sm`
 /// breakpoint (48em), from which the task's sidebar sits beside its content.
 /// The page's twin is TASK_MIN_WIDTH in ui/src/hooks/useMacDropdownView.ts.
 let taskMinWidth: CGFloat = 768
 
-/// Each mode's popover size, remembered across launches in the app's defaults.
-enum PopoverSize {
+/// Each mode's dropdown size, remembered across launches in the app's
+/// defaults.
+enum DropdownSize {
     /// The mode's saved size, or its standard one when nothing (or nothing
     /// usable) was saved.
     static func saved(_ view: DropdownView) -> NSSize {
@@ -88,22 +89,22 @@ enum PopoverSize {
     }
 }
 
-/// A resize corner for the popover, which has none of its own. It sits over
-/// the bottom-right corner of the content; dragging it resizes the popover and
+/// A resize corner for the dropdown, which has none of its own. It sits over
+/// the bottom-right corner of the content; dragging it resizes the dropdown and
 /// double-clicking it restores the standard size. Either applies only to the
-/// mode showing, including while a task is open (which keeps the popover no
+/// mode showing, including while a task is open (which keeps the dropdown no
 /// narrower than taskMinWidth).
 @MainActor
 final class ResizeGrip: NSView {
     static let side: CGFloat = 16
 
-    weak var popover: NSPopover?
+    weak var panel: DropdownPanel?
     /// The mode showing, whose size this changes.
     var currentView: () -> DropdownView = { .collapsed }
     /// Whether a task is open, which sets a wider minimum.
     var taskOpen: () -> Bool = { false }
 
-    /// From the mouse to the popover window's right edge, at mouse down.
+    /// From the mouse to the panel's right edge, at mouse down.
     private var rightOffset: CGFloat = 0
     private var startY: CGFloat = 0
     private var startHeight: CGFloat = 0
@@ -135,42 +136,40 @@ final class ResizeGrip: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard let popover, let frame = window?.frame else { return }
+        guard let panel, let frame = window?.frame else { return }
         if event.clickCount == 2 {
             let view = currentView()
-            PopoverSize.reset(view)
-            resize(popover, to: view.standard)
+            DropdownSize.reset(view)
+            resize(panel, to: view.standard)
             return
         }
         let mouse = NSEvent.mouseLocation
         rightOffset = frame.maxX - mouse.x
         startY = mouse.y
-        startHeight = popover.contentSize.height
+        startHeight = panel.contentSize.height
         dragged = false
-        popover.animates = false
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let popover, let frame = window?.frame else { return }
+        guard let panel, let frame = window?.frame else { return }
         dragged = true
         let mouse = NSEvent.mouseLocation
-        // The popover stays centred on its icon unless the screen edge stops
+        // The dropdown stays centred on its icon unless the screen edge stops
         // it, so the right edge moves by somewhere between half and all of a
         // width change. Asking for the full gap each event never overshoots
         // and closes on the cursor within a few events.
-        let width = popover.contentSize.width + (mouse.x + rightOffset - frame.maxX)
+        let width = panel.contentSize.width + (mouse.x + rightOffset - frame.maxX)
         // It hangs from the menu bar, so the bottom edge follows the mouse.
         let height = startHeight + (startY - mouse.y)
-        resize(popover, to: NSSize(width: width, height: height))
+        resize(panel, to: NSSize(width: width, height: height))
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let popover, event.clickCount < 2 else { return }
-        popover.animates = true
-        if dragged { PopoverSize.save(popover.contentSize, for: currentView()) }
+        guard let panel, event.clickCount < 2 else { return }
+        if dragged { DropdownSize.save(panel.contentSize, for: currentView()) }
     }
 
-    private func resize(_ popover: NSPopover, to size: NSSize) {
-        popover.contentSize = PopoverSize.clamped(size, for: currentView(), taskOpen: taskOpen(), on: window?.screen)
+    private func resize(_ panel: DropdownPanel, to size: NSSize) {
+        panel.contentSize = DropdownSize.clamped(size, for: currentView(), taskOpen: taskOpen(), on: window?.screen)
     }
 }

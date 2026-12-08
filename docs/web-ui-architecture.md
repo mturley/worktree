@@ -4080,7 +4080,7 @@ with three icon buttons, left to right:
 
 The mini view (`MiniPage`) shows refresh and logs before "Open full UI ↗",
 but not Settings (the mac app has its own), and opens the logs modal
-full-screen, since its popover is too small for a modal.
+full-screen, since its dropdown is too small for a modal.
 
 ### Settings modal (`settings*.go`, `ui/src/components/settings/`)
 
@@ -4951,7 +4951,8 @@ with "🤖 ".
 
 ## Mini view and mac app
 
-A mac app (`internal/macapp`) hosts the `/mini` page in a popover.
+A mac app (`internal/macapp`) hosts the `/mini` page in a dropdown hanging from
+its status item.
 Design: `docs/superpowers/specs/2026-10-29-mac-menu-bar-design.md`.
 
 **The page.** `/mini` is `MiniApp` (`ui/src/MiniApp.tsx`), chosen in `App.tsx`
@@ -4983,14 +4984,14 @@ Activity, and from there it asks the app to close the dropdown (`close`). The
 status item's right-click menu has "Close dropdown on Esc" (on by default,
 `closeDropdownOnEsc` in the app's `UserDefaults`); off, the app ignores `close`
 and only a click away or the menu bar icon closes the dropdown.
-Nothing else lets Esc close it, which takes two guards in the app.
-`popoverShouldClose` refuses a key-down Esc outside the web view, except on the
-offline view while the setting is on. An Esc the page doesn't `preventDefault` comes back from
-WebKit as `cancelOperation:` after the page is done with it, and by then the
-current event may be the key-up, so the delegate can't recognise it:
-`DropdownWebView` swallows that command. `MiniPage` mounts `useUnreadOnlyHotkey`, and the app makes the web view
-first responder when the popover opens, so U, R and / work without a click.
-The web view counts as hidden whenever the popover is closed, so
+Nothing else lets Esc close it. An Esc that reaches the app arrives as the
+panel's `cancelOperation:` — directly when the web view doesn't have focus, and
+from WebKit after the page is done with one it didn't `preventDefault` — and
+the app closes the dropdown on it only while the offline view shows, which has
+nothing of its own to spend an Esc on, and only while the setting is on.
+`MiniPage` mounts `useUnreadOnlyHotkey`, and the app makes the web view
+first responder when the dropdown opens, so U, R and / work without a click.
+The web view counts as hidden whenever the dropdown is closed, so
 `streamsPauseWhenHidden` is false under the mac bridge: the page keeps
 `/api/stream` open, and with it the icon's unread state. The app's web view
 has its own connections, so the browser's six-per-host limit the pause
@@ -5008,19 +5009,19 @@ connected state. The app sets `NSAppSleepDisabled`, so App Nap does not
 stretch either path while nothing of it is on screen.
 
 **Dropdown sizes.** The app remembers one size per mode, collapsed and
-expanded, in its defaults (`DropdownView`, `PopoverSize` in `ResizeGrip.swift`),
+expanded, in its defaults (`DropdownView`, `DropdownSize` in `ResizeGrip.swift`),
 each its default until the grip is dragged there; a drag saves only the mode
 showing. The defaults are 600×800 collapsed and 1200×800 expanded; the minimum
 is 420×480, or 840×480 expanded. Collapsed keeps the keys from when there was
 one size, and the app drops the task and event keys it once kept. While a task
-is open (the `view` message's `taskOpen`), the popover is no narrower than
+is open (the `view` message's `taskOpen`), the dropdown is no narrower than
 `taskMinWidth` (768, the page's `sm` breakpoint), so the task's sidebar sits
 beside its content; closing the task returns to the saved size, and a drag
 while it is open saves to the mode (the grip's minimum then being 768 wide).
 An event's details never resize the dropdown. Double-clicking the grip resets
 the mode showing, and the menu's "Reset dropdown to default size" resets both.
 A size too big for the screen is shrunk to fit without touching what is saved,
-and is re-applied each time the popover opens, so it comes back on a bigger
+and is re-applied each time the dropdown opens, so it comes back on a bigger
 screen. The task modal skips its transition when its open widens the
 dropdown (`useTaskOpenResizesDropdown`: under the bridge, narrower than 768
 at the open), and the close that ends that open, since a transition on top
@@ -5065,7 +5066,7 @@ browser natively.
 
 **The stream omits `tab` on /mini** (`streamUrl` in `hooks/useSSE.ts`). The
 server registers a notification tab whenever `/api/stream` carries `tab`
-(`internal/webui/stream.go`), and the popover's web view has no notification
+(`internal/webui/stream.go`), and the dropdown's web view has no notification
 API, so skipping `useTabPresence` alone would not be enough.
 
 **Bridge** (`lib/macBridge.ts`, `window.webkit.messageHandlers.worktree`;
@@ -5078,8 +5079,8 @@ API, so skipping `useTabPresence` alone would not be enough.
 | `ready` | `MiniPage` on mount | clears the disconnected / needs-login icon |
 | `login` | `LoginPage` | needs-login icon |
 | `unreachable` | `ServerUnreachable` | disconnected icon |
-| `view {view, taskOpen}` | `useMacDropdownView`: `collapsed` or `expanded`, and whether a task is open | moves the popover to that mode's size, at least 768 wide while a task is open (see "Dropdown sizes") |
-| `close` | `MiniPage`'s `SearchBar` `onEscapeIdle`: Esc with no modal, menu or suggestions open and nothing to clear | `popover.close()`, unless "Close dropdown on Esc" is off |
+| `view {view, taskOpen}` | `useMacDropdownView`: `collapsed` or `expanded`, and whether a task is open | moves the dropdown to that mode's size, at least 768 wide while a task is open (see "Dropdown sizes") |
+| `close` | `MiniPage`'s `SearchBar` `onEscapeIdle`: Esc with no modal, menu or suggestions open and nothing to clear | closes the panel, unless "Close dropdown on Esc" is off |
 
 When a load fails at the network level there is no page to count down, so
 the app shows its own native view (`OfflineView`), with no countdown. It loads
@@ -5100,10 +5101,33 @@ name) carry `CmuxSwitchButton` (`components/CmuxSwitchButton.tsx`), which calls
 `["cmux"]`. This is independent of the app and applies in the full UI too; it
 appears only when cmux is available and enabled.
 
+**The dropdown's host.** `DropdownPanel.swift` is an `NSPanel` with
+`styleMask: [.nonactivatingPanel, .borderless]`, `canBecomeKey` overridden to
+true (a borderless window declines key status otherwise) and
+`hidesOnDeactivate` off. It opens with `orderFront` + `makeKey()`, and the app
+**never calls `NSApp.activate`**: a nonactivating panel takes key input — the
+search field, the `U`, `R` and `/` hotkeys, every text field in the task
+modal —
+while the app itself stays inactive, so opening the dropdown brings nothing
+else the app owns forward. The popout look is drawn, not inherited from a
+titlebar: the content view is an `NSVisualEffectView` (`material = .popover`,
+`blendingMode = .behindWindow`, `state = .active`) with a 10pt corner radius
+clipping the web view, over a clear, non-opaque window with a shadow at
+`.popUpMenu` level. The panel also carries everything `NSPopover` gives for
+free. It hangs centred under the status item's screen rect, 4pt below it and
+clamped to that screen's visible frame; `contentSize` re-places it as well as
+resizing it, so it stays centred on the icon and the grip's drag arithmetic
+still converges; and it dismisses itself on a click in any other window (a
+global event monitor for other apps, a local one for this app's, which skips
+the status item's own window so that click stays the toggle's) or on resigning
+key, which covers Cmd-Tab. `collectionBehavior` is `[.moveToActiveSpace,
+.fullScreenAuxiliary]`, so it opens on whichever space is in front, a
+full-screen app's included.
+
 **The app** (`internal/macapp`, Swift in `app/`, embedded with `go:embed`) is
-an accessory-policy AppKit app: `NSStatusItem` + `NSPopover` + `WKWebView`
+an accessory-policy AppKit app: `NSStatusItem` + `DropdownPanel` + `WKWebView`
 loading `macapp.ServerURL` (`http://127.0.0.1:8475`, fixed). The web view stays
-loaded while the popover is closed so the icon keeps current. The popover has
+loaded while the dropdown is closed so the icon keeps current. The dropdown has
 no resize handle of its own, so `ResizeGrip.swift` draws one in its
 bottom-right corner; each mode's size is kept in the app's `UserDefaults`
 (see "Dropdown sizes"). `Build` /
