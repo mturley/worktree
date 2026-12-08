@@ -453,7 +453,6 @@ func (e errTaskActivityBadRequest) Error() string { return string(e) }
 // tasks.ErrNotFound, a bad filter or argument an errTaskActivityBadRequest.
 // A limit below 1 means taskActivityLimit.
 //
-// handleTaskActivity: GET /api/tasks/activity?id=&filter=all|task|linked|resource&type=&rid=&before=&limit=
 // → timelineResponse.
 //
 // all: the task's own events plus its linked resources' events. task: its
@@ -614,6 +613,8 @@ func (s *Server) TaskActivity(id int64, filter, resType, resID, before string, l
 	return out, nil
 }
 
+// handleTaskActivity: GET /api/tasks/activity?id=&filter=all|task|linked|resource&type=&rid=&before=&limit=
+// → timelineResponse; see TaskActivity.
 func (s *Server) handleTaskActivity(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseTaskIDParam(w, r)
 	if !ok {

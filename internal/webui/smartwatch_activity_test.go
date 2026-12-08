@@ -271,3 +271,17 @@ func TestSmartwatchTaskActivityShortPage(t *testing.T) {
 		t.Fatalf("after the cursor: %+v", out.Rows)
 	}
 }
+
+func TestSmartwatchTaskActivityTypeFilterPrefix(t *testing.T) {
+	t.Parallel()
+	srv, conn, tk := swTaskActivityFixture(t)
+	insertEvent(t, conn, "ci1", swFuture(1), "github", "ci_failed", "ci", "pr", "o/r#1", "u1")
+	insertEvent(t, conn, "c1", swFuture(2), "github", "pr_comment", "c", "pr", "o/r#1", "u1")
+	out, err := srv.SmartwatchActivity(swActivityQuery{TaskID: tk.ID, Types: []string{"pr.ci"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Rows) != 1 || out.Rows[0].ID != "ci1" {
+		t.Fatalf("rows %+v", out.Rows)
+	}
+}

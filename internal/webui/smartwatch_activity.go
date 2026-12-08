@@ -121,10 +121,7 @@ func (s *Server) SmartwatchActivity(q swActivityQuery) (swList, error) {
 // swTaskFeedFilter is the activity filters applied in Go to a task's feed:
 // unread only, humans only, and the event types (none = any).
 func swTaskFeedFilter(unreadOnly, humansOnly bool, types []string) func(TimelineEvent) bool {
-	want := make(map[string]bool, len(types))
-	for _, t := range types {
-		want[t] = true
-	}
+	want := eventTypeFilterFrom(types) // prefix patterns ("ci_*") as the timeline reads them
 	return func(ev TimelineEvent) bool {
 		if unreadOnly && !ev.Unread {
 			return false
@@ -139,7 +136,7 @@ func swTaskFeedFilter(unreadOnly, humansOnly bool, types []string) func(Timeline
 				return false
 			}
 		}
-		return len(want) == 0 || want[ev.Type]
+		return want.matches(ev.Type)
 	}
 }
 

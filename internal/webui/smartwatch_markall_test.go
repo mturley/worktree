@@ -392,3 +392,14 @@ func TestSmartwatchMarkAllTaskActivity(t *testing.T) {
 		t.Fatalf("unread after = %v, want e2 and task %d's event", got, other.ID)
 	}
 }
+
+func TestSmartwatchMarkAllTaskActivityTypes(t *testing.T) {
+	t.Parallel()
+	srv, conn, tk := swTaskActivityFixture(t)
+	insertEvent(t, conn, "ci1", swFuture(1), "github", "ci_failed", "ci", "pr", "o/r#1", "u1")
+	insertEvent(t, conn, "c1", swFuture(2), "github", "pr_comment", "c", "pr", "o/r#1", "u1")
+	_, p := swPreviewPost(t, srv, `{"kind":"task_activity","types":["pr.ci"],"task_id":`+strconv.FormatInt(tk.ID, 10)+`}`)
+	if p.Total != 1 || len(p.Rows) != 1 || p.Rows[0].ID != "ci1" || p.Kept < 1 {
+		t.Fatalf("got %+v", p)
+	}
+}
