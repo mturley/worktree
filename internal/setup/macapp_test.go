@@ -610,3 +610,36 @@ func TestUninstallRemovesOldAndNewBundles(t *testing.T) {
 		}
 	}
 }
+
+func TestRunMacAppKeepRemovesOldBundle(t *testing.T) {
+	t.Parallel()
+	f := &macFake{answers: []bool{true}}
+	d, p := newMacDeps(t, f)
+	old := p.OldApps[0]
+	for _, b := range []string{p.App, old} {
+		if err := os.MkdirAll(b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := filepath.Join(p.App, "marker")
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := macAppState{GOOS: "darwin", HaveSwiftc: true, SourceHash: "new", Installed: true, OldInstalled: true, InstalledHash: "new"}
+	a := decideMacApp(s)
+	if a != MacAppKeep {
+		t.Fatalf("action = %v, want MacAppKeep", a)
+	}
+	if err := runMacAppStep(a, d); err != nil {
+		t.Fatal(err)
+	}
+	if pathExists(old) {
+		t.Error("old bundle still exists after Keep")
+	}
+	if !pathExists(marker) {
+		t.Error("new bundle was touched")
+	}
+	if len(f.ran("swiftc")) != 0 {
+		t.Errorf("Keep built something: %v", f.calls)
+	}
+}

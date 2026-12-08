@@ -396,3 +396,34 @@ func TestDefaultPathsListsOldApps(t *testing.T) {
 		t.Errorf("paths = %+v", p)
 	}
 }
+
+// plistString returns the string value of key in a rendered Info.plist.
+func plistString(t *testing.T, plist []byte, key string) string {
+	t.Helper()
+	m := regexp.MustCompile(`<key>` + key + `</key>\s*<string>([^<]*)</string>`).FindSubmatch(plist)
+	if m == nil {
+		t.Fatalf("Info.plist has no string key %s", key)
+	}
+	return string(m[1])
+}
+
+func TestEmbeddedPlistNames(t *testing.T) {
+	t.Parallel()
+	plist, err := renderPlist(Source, ServerURL, "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"CFBundleName":        "Worktree",
+		"CFBundleDisplayName": "Worktree",
+		// These two must never drift: the bundle ID carries the WebKit data
+		// store, the LaunchAgent label and notification authorization; the
+		// executable name is what setup's pgrep -x matches.
+		"CFBundleIdentifier": "me.turley.worktree.menubar",
+		"CFBundleExecutable": "WorktreeMenuBar",
+	} {
+		if got := plistString(t, plist, key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}

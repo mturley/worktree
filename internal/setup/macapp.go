@@ -129,6 +129,9 @@ func runMacAppStep(a MacAppAction, d macAppDeps) error {
 			return UninstallMacApp(d)
 		}
 		if a == MacAppKeep {
+			// Nothing is built, so an old bundle left beside a current new
+			// one is swept unconditionally.
+			removeOldMacApps(d)
 			return nil
 		}
 	}
@@ -170,16 +173,7 @@ func runMacAppStep(a MacAppAction, d macAppDeps) error {
 	// Only now, with the new bundle in place and the login item pointing at
 	// it, is the old bundle safe to remove: a failed build above leaves the
 	// user their old app.
-	for _, old := range d.Paths.OldApps {
-		old = filepath.Clean(old)
-		if !pathExists(old) {
-			continue
-		}
-		if err := os.RemoveAll(old); err != nil {
-			return fmt.Errorf("removing the old app %s: %w", old, err)
-		}
-		fmt.Printf("  %s Removed the old %s\n", ui.Green("✓"), ui.ShortPath(old))
-	}
+	removeOldMacApps(d)
 	if running {
 		gone := quitMacApp(d)
 		if out, err := d.Run("open", app); err != nil {
@@ -193,6 +187,22 @@ func runMacAppStep(a MacAppAction, d macAppDeps) error {
 		}
 	}
 	return nil
+}
+
+// removeOldMacApps deletes bundles under the old names. A failure only warns:
+// the old bundle is clutter, not a reason to abort setup.
+func removeOldMacApps(d macAppDeps) {
+	for _, old := range d.Paths.OldApps {
+		old = filepath.Clean(old)
+		if !pathExists(old) {
+			continue
+		}
+		if err := os.RemoveAll(old); err != nil {
+			fmt.Printf("  %s Could not remove the old %s: %v\n", ui.Yellow("!"), ui.ShortPath(old), err)
+			continue
+		}
+		fmt.Printf("  %s Removed the old %s\n", ui.Green("✓"), ui.ShortPath(old))
+	}
 }
 
 func buildMacApp(app string, d macAppDeps) error {
