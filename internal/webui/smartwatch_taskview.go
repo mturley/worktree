@@ -199,8 +199,8 @@ func swTaskGroups(ts []tasks.Task, v swTaskView) []swTaskGroup {
 			rest = append(rest, t)
 		}
 	}
-	// Headings appear only when something is pinned or completed is shown.
-	headed := v.PinInProgress || v.PinStarred || v.ShowCompleted
+	// As the web UI's groupHeaders: headings only when a pinned group is shown.
+	headed := len(inProgress) > 0 || len(starred) > 0
 	head := func(h string) string {
 		if headed {
 			return h

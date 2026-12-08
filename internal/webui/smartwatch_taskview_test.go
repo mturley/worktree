@@ -63,8 +63,13 @@ func TestSwTaskGroupsDefault(t *testing.T) {
 		}
 	}
 	// An empty group is absent.
+	heads, _ = swIDs(swTaskGroups(ts[:2], swDefaultTaskView()))
+	if len(heads) != 2 || heads[0] != "In progress" || heads[1] != "Other tasks" {
+		t.Errorf("heads %v", heads)
+	}
+	// A lone unpinned task: no pinned group is shown, so no heading.
 	heads, _ = swIDs(swTaskGroups(ts[:1], swDefaultTaskView()))
-	if len(heads) != 1 || heads[0] != "Other tasks" {
+	if len(heads) != 1 || heads[0] != "" {
 		t.Errorf("heads %v", heads)
 	}
 }
@@ -128,22 +133,38 @@ func TestSwTaskGroupsCompleted(t *testing.T) {
 			t.CompletedAt = "2026-03-01T00:00:00Z"
 		}),
 		swTk(5, "e", func(t *tasks.Task) { t.Archived = true }),
+		swTk(6, "f", func(t *tasks.Task) { t.Starred = true }),
 	}
 	v := swDefaultTaskView()
 	v.ShowCompleted = true
 	heads, ids := swIDs(swTaskGroups(ts, v))
-	if len(heads) != 2 || heads[1] != "Completed" || !swEq(ids[0], []int64{1, 5}) || !swEq(ids[1], []int64{3, 2}) {
+	if len(heads) != 3 || heads[2] != "Completed" || !swEq(ids[1], []int64{1, 5}) || !swEq(ids[2], []int64{3, 2}) {
 		t.Fatalf("%v %v", heads, ids)
 	}
 	v.IncludeArchived = true
 	_, ids = swIDs(swTaskGroups(ts, v))
-	if !swEq(ids[1], []int64{4, 3, 2}) {
+	if !swEq(ids[2], []int64{4, 3, 2}) {
 		t.Errorf("with archived: %v", ids)
 	}
 	v.ShowCompleted = false
 	_, ids = swIDs(swTaskGroups(ts, v))
-	if len(ids) != 1 || !swEq(ids[0], []int64{1, 5}) {
+	if len(ids) != 2 || !swEq(ids[1], []int64{1, 5}) {
 		t.Errorf("completed hidden: %v", ids)
+	}
+}
+
+// With no pinned group shown there are no headings, even with Completed on:
+// the rest comes first, then the completed tasks.
+func TestSwTaskGroupsPinsOffCompleted(t *testing.T) {
+	t.Parallel()
+	ts := []tasks.Task{
+		swTk(1, "a", nil),
+		swTk(2, "b", func(t *tasks.Task) { t.State = tasks.StateDone; t.CompletedAt = "2026-01-01T00:00:00Z" }),
+	}
+	v := swTaskView{ShowCompleted: true, Sort: "custom"}
+	heads, ids := swIDs(swTaskGroups(ts, v))
+	if len(heads) != 2 || heads[0] != "" || heads[1] != "" || !swEq(ids[0], []int64{1}) || !swEq(ids[1], []int64{2}) {
+		t.Fatalf("%v %v", heads, ids)
 	}
 }
 
