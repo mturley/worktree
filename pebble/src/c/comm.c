@@ -230,8 +230,8 @@ bool comm_request_home(const CommReceiver *from) {
   return comm_request(&r);
 }
 
-bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, uint16_t page,
-                       uint16_t resource_index) {
+bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, TaskView view,
+                       uint16_t page, uint16_t index) {
   CommRequest r = {
       .from = from,
       .req = REQ_LIST,
@@ -241,9 +241,12 @@ bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, u
           {MESSAGE_KEY_FILTERS, (int32_t)f.bits},
           {MESSAGE_KEY_TYPES, (int32_t)f.types},
           {MESSAGE_KEY_PAGE, page},
-          {MESSAGE_KEY_INDEX, resource_index},
+          {MESSAGE_KEY_INDEX, index},
       },
   };
+  if (list_kind == LIST_TASKS) {
+    r.params[r.n_params++] = (CommParam){MESSAGE_KEY_TASK_VIEW, (int32_t)task_view_pack(view)};
+  }
   return comm_request(&r);
 }
 

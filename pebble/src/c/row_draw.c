@@ -1,6 +1,7 @@
 #include "row_draw.h"
 
 #include "proto.h"
+#include "rowskip.h"
 #include "task_box.h"
 #include "watch_time.h"
 
@@ -56,7 +57,25 @@ static void draw_task_box(GContext *ctx, bool highlighted, TaskBoxState state, u
   }
 }
 
+bool row_is_heading(const Row *row) {
+  return ((row->flags >> RF_KIND_SHIFT) & 0xff) == ROW_KIND_HEADING;
+}
+
+static void draw_heading(GContext *ctx, const Layer *cell, const Row *row) {
+  GRect b = layer_get_bounds(cell);
+  graphics_context_set_fill_color(ctx, GColorLightGray);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_draw_text(ctx, row->title, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                     GRect(PAD, -2, b.size.w - 2 * PAD, b.size.h + 2),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+}
+
 void row_draw(GContext *ctx, const Layer *cell, const Row *row) {
+  if (row_is_heading(row)) {
+    draw_heading(ctx, cell, row);
+    return;
+  }
   GRect text = text_box(cell, ctx);
   bool unread = row->flags & RF_UNREAD;
   TaskBoxState box = task_box_state(row->flags);

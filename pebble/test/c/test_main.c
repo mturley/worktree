@@ -8,8 +8,10 @@
 #include "reqid.h"
 #include "reqwait.h"
 #include "proto.h"
+#include "rowskip.h"
 #include "rowstore.h"
 #include "task_box.h"
+#include "task_view.h"
 
 static int s_failures = 0;
 static int s_checks = 0;
@@ -283,6 +285,37 @@ static void test_task_box(void) {
   }
 }
 
+static void test_task_view(void) {
+  TaskView d = task_view_default();
+  CHECK(d.bits == (TV_PIN_IN_PROGRESS | TV_PIN_STARRED));
+  CHECK(d.sort == 0);
+  CHECK(task_view_pack(d) == 3);
+  TaskView v = {.bits = TV_PIN_STARRED | TV_SHOW_COMPLETED | TV_INCLUDE_ARCHIVED, .sort = 2};
+  CHECK(task_view_pack(v) == (0x0e | (2u << 8)));
+  CHECK(strcmp(task_view_sort_label(0), "Priority") == 0);
+  CHECK(strcmp(task_view_sort_label(1), "State") == 0);
+  CHECK(strcmp(task_view_sort_label(2), "Due date") == 0);
+  CHECK(strcmp(task_view_sort_label(3), "Updated") == 0);
+  CHECK(strcmp(task_view_sort_label(4), "Custom") == 0);
+  CHECK(strcmp(task_view_sort_label(5), "Priority") == 0);
+}
+
+static void test_rowskip(void) {
+  const char *k = "HTTHT";
+  CHECK(rowskip_first(k, 5) == 1);
+  CHECK(rowskip_next(k, 5, 2, 1) == 4);
+  CHECK(rowskip_next(k, 5, 1, -1) == 1);
+  CHECK(rowskip_next(k, 5, 4, -1) == 2);
+  CHECK(rowskip_next(k, 5, 4, 1) == 4);
+  CHECK(rowskip_next("TTT", 3, 0, 1) == 1);
+  CHECK(rowskip_next("TTT", 3, 1, -1) == 0);
+  CHECK(rowskip_next("TTT", 3, 2, 1) == 2);
+  CHECK(rowskip_first("TTT", 3) == 0);
+  CHECK(rowskip_first("HH", 2) == 0);
+  CHECK(rowskip_first("", 0) == 0);
+  CHECK(rowskip_next("HHT", 3, 2, -1) == 2);
+}
+
 int main(void) {
   test_rowstore();
   test_reltime();
@@ -292,6 +325,8 @@ int main(void) {
   test_home_cache();
   test_home_texts();
   test_task_box();
+  test_task_view();
+  test_rowskip();
   printf("%d checks, %d failed\n", s_checks, s_failures);
   return s_failures ? 1 : 0;
 }

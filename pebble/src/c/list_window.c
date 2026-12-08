@@ -9,9 +9,11 @@
 #include "reqid.h"
 #include "markall_window.h"
 #include "row_draw.h"
+#include "rowskip.h"
 #include "rowstore.h"
 #include "status_layer.h"
 #include "strip.h"
+#include "task_view_store.h"
 #include "toast.h"
 
 #define HEADER_H MENU_CELL_BASIC_HEADER_HEIGHT
@@ -82,6 +84,51 @@ static void update_header(ListWin *w) {
   filters_header(list_name(w->kind), f, labels, n, w->header, sizeof(w->header));
 }
 
+static char flags_kind(uint32_t flags) {
+  return (char)((flags >> RF_KIND_SHIFT) & 0xff);
+}
+
+// ---------- heading rows ----------
+// The Tasks list has heading rows ('H') that the selection never rests on.
+
+static bool has_extra_row(const ListWin *w);
+
+// Row i's kind letter for rowskip: a gap a lost message left reads as '?',
+// the extra last row as 'X'. Returns the menu's row count.
+static uint16_t row_kinds(const ListWin *w, char *kinds) {
+  uint16_t n = rowstore_count();
+  for (uint16_t i = 0; i < n; i++) {
+    const Row *row = rowstore_get(i);
+    kinds[i] = row ? flags_kind(row->flags) : '?';
+  }
+  if (has_extra_row(w)) {
+    kinds[n++] = 'X';
+  }
+  return n;
+}
+
+// Moves the highlight off a heading, to the nearest row in direction prefer,
+// else the other way. The menu has other ways to land on a heading (a reload
+// that keeps the selected index, Jump to top, a row arriving under it).
+static void avoid_heading(ListWin *w, int prefer) {
+  if (!w->menu || s_rows_owner != w) {
+    return;
+  }
+  char kinds[ROWSTORE_MAX + 1];
+  uint16_t n = row_kinds(w, kinds);
+  int sel = menu_layer_get_selected_index(w->menu).row;
+  if (sel >= (int)n || kinds[sel] != ROW_KIND_HEADING) {
+    return;
+  }
+  int to = rowskip_next(kinds, n, sel, prefer);
+  if (to == sel) {
+    to = rowskip_next(kinds, n, sel, -prefer);
+  }
+  if (to != sel) {
+    menu_layer_set_selected_index(w->menu, MenuIndex(0, to), MenuRowAlignCenter, false);
+  }
+}
+
 // The rows the menu shows: the loaded ones, then one extra row for "Showing
 // the newest 100", a page on its way ("Loading…") or a page that failed.
 static bool has_extra_row(const ListWin *w) {
@@ -117,7 +164,8 @@ static void request_page(ListWin *w) {
   w->loading = true;
   w->acting = false;  // this request displaces the action's, whose answer is dropped
   w->note[0] = '\0';
-  comm_request_list(w->rx, w->kind, filters_store_get(), w->next_page, w->resource_index);
+  comm_request_list(w->rx, w->kind, filters_store_get(), task_view_store_get(), w->next_page,
+                    w->resource_index);
 }
 
 // Starts again from page 0: the rows go now, so the old list's late rows
@@ -163,6 +211,7 @@ static void on_row(ListWin *w, DictionaryIterator *iter, int32_t index) {
     menu_layer_set_selected_index(w->menu, MenuIndex(0, index), MenuRowAlignCenter, false);
     w->keep_row = -1;
   }
+  avoid_heading(w, 1);
 }
 
 static void on_end(ListWin *w, DictionaryIterator *iter) {
@@ -181,6 +230,7 @@ static void on_end(ListWin *w, DictionaryIterator *iter) {
   }
   reload_menu(w);
   if (w->menu) {
+    avoid_heading(w, 1);
     maybe_load_more(w, menu_layer_get_selected_index(w->menu).row);
   }
 }
@@ -279,7 +329,10 @@ static void menu_filters(void *context) {
 static void menu_top(void *context) {
   ListWin *w = context;
   if (w->menu) {
-    menu_layer_set_selected_index(w->menu, MenuIndex(0, 0), MenuRowAlignTop, true);
+    char kinds[ROWSTORE_MAX + 1];
+    uint16_t n = s_rows_owner == w ? row_kinds(w, kinds) : 0;
+    menu_layer_set_selected_index(w->menu, MenuIndex(0, rowskip_first(kinds, n)), MenuRowAlignTop,
+                                  true);
   }
 }
 
@@ -289,20 +342,21 @@ static void menu_mark_all(void *context) {
   mark_all(context);
 }
 
-// The row the highlight is on, or NULL (no rows, or the extra last row).
+// The row the highlight is on, or NULL (no rows, the extra last row, or a
+// heading).
 static const Row *selected_row(const ListWin *w, uint16_t *index) {
   if (!w->menu || s_rows_owner != w) {
     return NULL;
   }
   uint16_t i = menu_layer_get_selected_index(w->menu).row;
+  const Row *row = rowstore_get(i);
+  if (!row || row_is_heading(row)) {
+    return NULL;
+  }
   if (index) {
     *index = i;
   }
-  return rowstore_get(i);
-}
-
-static char flags_kind(uint32_t flags) {
-  return (char)((flags >> RF_KIND_SHIFT) & 0xff);
+  return row;
 }
 
 // Slack threads are never marked from the watch: the Resources list and a
@@ -369,6 +423,7 @@ static void menu_cmux(void *context) {
 
 static const ListMenuCallbacks MENU_CALLBACKS = {
     .on_filters = menu_filters,
+    .on_task_view = menu_filters,
     .on_top = menu_top,
     .on_refresh = menu_filters,
     .on_mark_all = menu_mark_all,
@@ -391,7 +446,8 @@ static int16_t header_height(MenuLayer *menu, uint16_t section, void *context) {
 }
 
 static int16_t cell_height(MenuLayer *menu, MenuIndex *index, void *context) {
-  return ROW_DRAW_H;
+  const Row *row = rowstore_get(index->row);
+  return row && row_is_heading(row) ? ROW_HEADER_H : ROW_DRAW_H;
 }
 
 static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void *context) {
@@ -413,14 +469,27 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *c
 
 static void selection_changed(MenuLayer *menu, MenuIndex new_index, MenuIndex old_index,
                               void *context) {
+  avoid_heading(context, new_index.row >= old_index.row ? 1 : -1);
   maybe_load_more(context, new_index.row);
 }
 
 // ---------- buttons ----------
 
 static void move(ListWin *w, bool up) {
-  if (w->menu) {
+  if (!w->menu) {
+    return;
+  }
+  if (w->kind != LIST_TASKS || s_rows_owner != w) {
     menu_layer_set_selected_next(w->menu, up, MenuRowAlignCenter, true);
+    return;
+  }
+  // Past the heading rows, and no wrapping.
+  char kinds[ROWSTORE_MAX + 1];
+  uint16_t n = row_kinds(w, kinds);
+  int sel = menu_layer_get_selected_index(w->menu).row;
+  int to = rowskip_next(kinds, n, sel, up ? -1 : 1);
+  if (to != sel) {
+    menu_layer_set_selected_index(w->menu, MenuIndex(0, to), MenuRowAlignCenter, true);
   }
 }
 
@@ -465,7 +534,7 @@ static void select_click(ClickRecognizerRef rec, void *context) {
     return;
   }
   const Row *row = rowstore_get(i);
-  if (!row) {
+  if (!row || row_is_heading(row)) {
     return;
   }
   if (w->kind == LIST_RESOURCES) {
@@ -482,7 +551,7 @@ static void select_long_click(ClickRecognizerRef rec, void *context) {
   bool target = action_target(w, &index, &flags);
   bool cmux = target && home_window_cmux() && (flags & RF_CMUX);
   bool own = w->kind == LIST_RESOURCE_ACTIVITY;
-  list_menu_open(&MENU_CALLBACKS, w, filtered(w), mark_label(w),
+  list_menu_open(&MENU_CALLBACKS, w, filtered(w), w->kind == LIST_TASKS, mark_label(w),
                  target ? (own ? "Open resource on desktop" : "Open on desktop") : NULL,
                  cmux ? (own ? "Switch cmux to resource" : "Switch cmux") : NULL);
 }

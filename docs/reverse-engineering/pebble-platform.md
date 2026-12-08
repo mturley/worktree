@@ -144,10 +144,11 @@ phone" demo, Dec 2026: none of the routes opened anything on their own.
   dropped as stale. worktree's windows skip that reload while the undo's request is out
   (`toast_undo_waiting`), and the undo's answer reloads the window on top instead. The
   confirmation dialog's check (pop, then act) leads to the same appear.
-- The menu's labels are drawn with the system font, so `✓` (U+2713) and `▸` (U+25B8) in a label
-  depend on the font having them. The app writes them in labels (`Unread only ✓`, `Type ▸`);
-  the toast's arrows and the confirmation's check are drawn shapes or a bitmap instead. Check
-  both on the watch (the README's on-wrist checklist does).
+- `✓` (U+2713) and `▸` (U+25B8) in an ActionMenu label render as rectangles on emery (observed on
+  the user's watch): the menu font lacks them. `…` (U+2026) renders. So the app's labels read
+  `Unread only: On` / `Unread only: Off` and submenus end with `…` (`Type…`, `View…`, `Sort…`);
+  the current sort reads `Priority: On`. The toast's arrows and the confirmation's check are drawn
+  shapes or a bitmap instead.
 
 ## AppMessage
 

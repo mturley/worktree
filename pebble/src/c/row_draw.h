@@ -9,6 +9,12 @@
 
 #define ROW_DRAW_H 44  // a row's cell height
 
+#define ROW_HEADER_H 18  // a heading row's cell height
+
+// True for a heading row (kind letter 'H'): a group's title, never selected.
+bool row_is_heading(const Row *row);
+
+// A heading row is drawn as a grey band with its title.
 void row_draw(GContext *ctx, const Layer *cell, const Row *row);
 
 // A one-line text in a row's place (a list's extra last row, a note).

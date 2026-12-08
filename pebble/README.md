@@ -23,7 +23,7 @@ src/c/main.c             start-up; the AppMessage inbox drops stale REQ_IDs and 
 src/c/comm.c             requests to the phone: REQ_IDs, the window that asked, a busy-outbox slot
 src/c/home_window.c      Home: three MenuLayer rows, cached counts, the hold-Select action menu (Log out)
 src/c/list_window.c      Activity, Tasks, Resources, resource activity: one window type, paged rows
-src/c/list_menu.c        a list's hold-Select action menu: filters, Type ▸, Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux
+src/c/list_menu.c        a list's hold-Select action menu: filters, Type…, View…, Sort…, Jump to top, Refresh, Mark all read…, Open on desktop, Switch cmux
 src/c/markall_window.c   mark all read's confirmation (its preview): its own rows, ✓ on an action bar
 src/c/row_draw.c         one list row's drawing, shared by the lists and the confirmation
 src/c/task_box.c         a task's state box and priority tint (pure mapping of ROW_FLAGS bits 16-19, plus its drawing)
@@ -106,8 +106,8 @@ hand after each release. One line each, with what should happen.
 2. Settings with the `.local` name, port and password, then save: Home fills with counts.
 3. First install over the connectivity spike (1.0.1 to 1.2.0): upgrades in place, and then either goes straight to Home (the spike's token is reused) or shows "Logged out: open Settings in the Pebble app" (the server refuses a spike token issued before session scopes); both are right.
 4. Activity shows unread rows only (Unread only is on at first launch).
-5. Hold Select, Humans only: CI and bot rows go away. Type ▸ CI: only CI rows.
-6. The ✓ and ▸ glyphs show in the action menu's labels (the toast's dot is drawn, not a glyph).
+5. Hold Select, Humans only: CI and bot rows go away. Type… CI: only CI rows.
+6. The action menu's labels read "Unread only: On/Off" and end submenus with "…", and none shows a rectangle (the toast's dot is drawn, not a glyph).
 7. Event detail: Select marks read and a toast offers the undo with its bar and "Hold ● for Undo" (the dot is drawn, not a glyph).
 8. A long event body (1.6 KB or more, such as a long PR description) opens and scrolls to its end.
 9. Hold Select → "Undo: Mark unread again": the confirmation "Mark this unread again?" lists the event, the check undoes, and the list reloads. Two quick Up taps only move.
@@ -209,6 +209,8 @@ One list row per message.
   phone refuses it, with a toast and no POST, when no preview is on record ("Open Undo from the
   menu to confirm it") or when a newer mark replaced the previewed undo ("That undo was
   replaced").
+31. Tasks list headings ("In progress", "Starred", "Other tasks", "Completed"): grey bands, shorter than a task row, and the highlight never rests on one (on load, Up/Down, held Up/Down, Jump to top, after a reload); Select on the list never opens a heading.
+32. Tasks → hold Select → View…: Pin in progress, Pin starred, Show completed each read "…: On/Off" and change the list (the list reloads from the top); "Include archived" appears only while Show completed is on. Sort… lists Priority, State, Due date, Updated, Custom (the current one reads "<Sort>: On") and reordering follows the web UI. The choices survive quitting and reopening the app.
 
 ## Tests
 

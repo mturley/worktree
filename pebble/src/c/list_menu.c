@@ -3,12 +3,16 @@
 #include "filters_store.h"
 #include "home_window.h"
 #include "markall_window.h"
+#include "proto.h"
+#include "task_view_store.h"
 #include "toast.h"
 
-#define CHECK " \xE2\x9C\x93"  // " ✓"
-#define MORE " \xE2\x96\xB8"   // " ▸"
+// The menu font lacks U+2713 and U+25B8 (they draw as rectangles on emery), so
+// a toggle reads "<name>: On|Off" and a submenu ends with an ellipsis.
+#define MORE "\xE2\x80\xA6"  // "…"
 #define LABEL_MAX 48
-#define ROOT_ITEMS 9
+#define ROOT_ITEMS 11
+#define VIEW_OPTIONS 4
 
 // The ActionMenu keeps label pointers, not copies, so the labels of the one
 // open menu live here until it closes.
@@ -17,6 +21,19 @@ static char s_unread_label[LABEL_MAX];
 static char s_humans_label[LABEL_MAX];
 static char s_type_labels[HOME_TYPES_MAX][LABEL_MAX];
 static char s_group_labels[HOME_TYPES_MAX][LABEL_MAX];
+static char s_view_labels[VIEW_OPTIONS][LABEL_MAX];
+static char s_sort_labels[TASK_SORT_COUNT][LABEL_MAX];
+
+// The view options View… offers, in order (the name is the label's).
+static const struct {
+  uint8_t bit;
+  const char *name;
+} VIEW_ITEMS[VIEW_OPTIONS] = {
+    {TV_PIN_IN_PROGRESS, "Pin in progress"},
+    {TV_PIN_STARRED, "Pin starred"},
+    {TV_SHOW_COMPLETED, "Show completed"},
+    {TV_INCLUDE_ARCHIVED, "Include archived"},
+};
 
 static const ListMenuCallbacks *s_cb;
 static void *s_context;
@@ -38,14 +55,27 @@ enum {
   ITEM_OPEN,
   ITEM_CMUX,
   ITEM_TYPE_BASE = 0x100,  // + the type filter item's index
+  ITEM_VIEW_BASE = 0x200,  // + the TV_* bit toggled
+  ITEM_SORT_BASE = 0x300,  // + the sort index
 };
 
-static void set_label(char *out, const char *text, bool checked) {
-  snprintf(out, LABEL_MAX, "%s%s", text, checked ? CHECK : "");
+static void set_label(char *out, const char *text, bool on) {
+  snprintf(out, LABEL_MAX, "%s: %s", text, on ? "On" : "Off");
 }
 
 static void act(ActionMenu *menu, const ActionMenuItem *item, void *context) {
   uintptr_t what = (uintptr_t)action_menu_item_get_action_data(item);
+  if (what >= ITEM_VIEW_BASE) {
+    TaskView v = task_view_store_get();
+    if (what >= ITEM_SORT_BASE) {
+      v.sort = (uint8_t)(what - ITEM_SORT_BASE);
+    } else {
+      v.bits ^= (uint8_t)(what - ITEM_VIEW_BASE);
+    }
+    task_view_store_set(v);
+    s_cb->on_task_view(s_context);
+    return;
+  }
   Filters f = filters_store_get();
   switch (what) {
     case ITEM_UNDO:
@@ -99,7 +129,7 @@ static void closed(ActionMenu *menu, const ActionMenuItem *item, void *context) 
   }
 }
 
-// Type ▸: one level per source group (consecutive items with the same group,
+// Type…: one level per source group (consecutive items with the same group,
 // in TF_INDEX order), then Clear filter. NULL when out of memory.
 static ActionMenuLevel *type_level(Filters f) {
   uint8_t n = home_window_type_count();
@@ -136,8 +166,37 @@ static ActionMenuLevel *type_level(Filters f) {
   return level;
 }
 
+// View… (the pins, completed, archived) and Sort… for the Tasks list. Include
+// archived only matters while completed tasks show, so it only appears then.
+static void add_task_view(ActionMenuLevel *root) {
+  TaskView v = task_view_store_get();
+  ActionMenuLevel *view = action_menu_level_create(VIEW_OPTIONS);
+  if (view) {
+    for (int i = 0; i < VIEW_OPTIONS; i++) {
+      if (VIEW_ITEMS[i].bit == TV_INCLUDE_ARCHIVED && !(v.bits & TV_SHOW_COMPLETED)) {
+        continue;
+      }
+      set_label(s_view_labels[i], VIEW_ITEMS[i].name, v.bits & VIEW_ITEMS[i].bit);
+      add(view, s_view_labels[i], ITEM_VIEW_BASE + VIEW_ITEMS[i].bit);
+    }
+    action_menu_level_add_child(root, view, "View" MORE);
+  }
+  ActionMenuLevel *sort = action_menu_level_create(TASK_SORT_COUNT);
+  if (sort) {
+    for (int i = 0; i < TASK_SORT_COUNT; i++) {
+      if (i == v.sort) {
+        set_label(s_sort_labels[i], task_view_sort_label((uint8_t)i), true);
+      } else {
+        snprintf(s_sort_labels[i], LABEL_MAX, "%s", task_view_sort_label((uint8_t)i));
+      }
+      add(sort, s_sort_labels[i], ITEM_SORT_BASE + i);
+    }
+    action_menu_level_add_child(root, sort, "Sort" MORE);
+  }
+}
+
 void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filters,
-                    const char *mark_label, const char *open_label, const char *cmux_label) {
+                    bool with_task_view, const char *mark_label, const char *open_label, const char *cmux_label) {
   ActionMenuLevel *root = action_menu_level_create(ROOT_ITEMS);
   if (!root) {
     return;
@@ -160,6 +219,9 @@ void list_menu_open(const ListMenuCallbacks *cb, void *context, bool with_filter
     if (types) {
       action_menu_level_add_child(root, types, "Type" MORE);
     }
+  }
+  if (with_task_view) {
+    add_task_view(root);
   }
   add(root, "Jump to top", ITEM_TOP);
   add(root, "Refresh", ITEM_REFRESH);

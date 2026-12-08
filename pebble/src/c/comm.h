@@ -25,6 +25,7 @@
 #include <pebble.h>
 
 #include "filters.h"
+#include "task_view.h"
 
 typedef struct {
   // A message for the receiver's current request that is not an error.
@@ -42,10 +43,11 @@ void comm_init(void);
 bool comm_request_home(const CommReceiver *from);
 
 // Asks for one page of a list (LIST_*): page 0 is the first, and page n
-// continues where page n-1 ended. resource_index is the Resources row whose
-// activity LIST_RESOURCE_ACTIVITY lists (ignored for the other lists).
-bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, uint16_t page,
-                       uint16_t resource_index);
+// continues where page n-1 ended. index is the Resources row (or the Tasks
+// row) whose activity LIST_RESOURCE_ACTIVITY (LIST_TASK_ACTIVITY) lists
+// (ignored for the other lists). view is sent for LIST_TASKS only.
+bool comm_request_list(const CommReceiver *from, uint8_t list_kind, Filters f, TaskView view,
+                       uint16_t page, uint16_t index);
 
 // Asks for the detail of row `index` of list `list_kind` (the phone remembers
 // the rows it sent; the watch never holds an id).
