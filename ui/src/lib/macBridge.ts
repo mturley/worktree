@@ -17,6 +17,9 @@ interface MacHandler {
 declare global {
   interface Window {
     webkit?: { messageHandlers?: { worktree?: MacHandler } }
+    // Installed by useMacNavigateHook while the full UI is mounted; the app
+    // calls it to steer the window. True when it navigated.
+    __worktreeNavigate?: (path: string) => boolean
   }
 }
 

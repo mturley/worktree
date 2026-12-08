@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { Alert, Button, Center, Stack, Text } from "@mantine/core"
 import { useSSE } from "./hooks/useSSE"
 import { useSession } from "./hooks/useSession"
+import { useMacNavigateHook } from "./hooks/useMacNavigateHook"
 import { useTabPresence } from "./hooks/useTabPresence"
 import { useUnreadFavicon } from "./hooks/useUnreadFavicon"
 import { useTooltipLayer } from "./hooks/useTooltipLayer"
@@ -70,6 +71,13 @@ function AuthenticatedApp() {
   return isMiniRoute() ? <MiniApp /> : <FullApp />
 }
 
+// A component only because a hook can be called from inside the Router
+// alone, and FullApp renders the Router.
+function MacNavigateHook() {
+  useMacNavigateHook()
+  return null
+}
+
 function FullApp() {
   useSSE()
   // Tells the server where this tab is, so a browser notification comes out
@@ -96,6 +104,8 @@ function FullApp() {
       <HomeWorktreeBanner />
       {/* Every page, for the same reason; it navigates, so it needs the Router. */}
       <CmuxFollower />
+      {/* Full UI only: the mac app steers a window through it (not MiniApp). */}
+      <MacNavigateHook />
       {/* One Settings modal for every page: the home page's cog and the
           worktree page's "Re-enable it in Settings" links both open it. */}
       <SettingsProvider>

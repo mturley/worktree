@@ -159,6 +159,19 @@ describe("App mini mode", () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/api/tabs/presence"))).toBe(false)
   })
 
+  it("does not install the mac navigate hook at /mini, but does in the full app", async () => {
+    window.history.replaceState({}, "", "/mini")
+    mockServer({ "GET /api/session": () => ({ status: 200, body: session }) })
+    const { unmount } = renderApp()
+    expect(await screen.findByText("mini page")).toBeInTheDocument()
+    expect(window.__worktreeNavigate).toBeUndefined()
+    unmount()
+    window.history.replaceState({}, "", "/")
+    renderApp()
+    expect(await screen.findByText("home page")).toBeInTheDocument()
+    expect(typeof window.__worktreeNavigate).toBe("function")
+  })
+
   it("leaves the tab off the stream URL at /mini only", () => {
     window.history.replaceState({}, "", "/mini")
     expect(new URL(streamUrl(), window.location.origin).searchParams.has("tab")).toBe(false)
