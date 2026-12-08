@@ -5107,20 +5107,23 @@ true (a borderless window declines key status otherwise) and
 `hidesOnDeactivate` off. It opens with `orderFront` + `makeKey()`, and the app
 **never calls `NSApp.activate`**: a nonactivating panel takes key input — the
 search field, the `U`, `R` and `/` hotkeys, every text field in the task
-modal —
-while the app itself stays inactive, so opening the dropdown brings nothing
-else the app owns forward. The popout look is drawn, not inherited from a
-titlebar: the content view is an `NSVisualEffectView` (`material = .popover`,
+modal — while the app itself stays inactive, so opening the dropdown brings
+nothing else the app owns forward. The popout look is drawn, not inherited
+from a titlebar: the content view is an `NSVisualEffectView` (`material = .popover`,
 `blendingMode = .behindWindow`, `state = .active`) with a 10pt corner radius
 clipping the web view, over a clear, non-opaque window with a shadow at
-`.popUpMenu` level. The panel also carries everything `NSPopover` gives for
-free. It hangs centred under the status item's screen rect, 4pt below it and
+`.popUpMenu` level. The panel owns its placement, sizing and dismissal. It
+hangs centred under the status item's screen rect, 4pt below it and
 clamped to that screen's visible frame; `contentSize` re-places it as well as
 resizing it, so it stays centred on the icon and the grip's drag arithmetic
 still converges; and it dismisses itself on a click in any other window (a
 global event monitor for other apps, a local one for this app's, which skips
-the status item's own window so that click stays the toggle's) or on resigning
-key, which covers Cmd-Tab. `collectionBehavior` is `[.moveToActiveSpace,
+the status item's live window so that click stays the toggle's) or on resigning
+key, which covers Cmd-Tab. The toggle itself does not depend on either
+dismissal losing the race to the status button's mouse-up action: it reads
+`justClosed` (a consume-once 250ms stamp the panel sets as it closes) as well
+as `isShown`, so a click on the icon closes an open dropdown whether or not
+that same click already closed it. `collectionBehavior` is `[.moveToActiveSpace,
 .fullScreenAuxiliary]`, so it opens on whichever space is in front, a
 full-screen app's included.
 

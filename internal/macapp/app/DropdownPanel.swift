@@ -10,19 +10,22 @@ import AppKit
 /// `hidesOnDeactivate` must be off for the same reason a panel is needed at
 /// all — the app is not the active one while the dropdown shows.
 ///
-/// The panel also carries everything a popover would give for free: it hangs
-/// under the status item, it has its own popout look (a vibrant backing with
-/// rounded corners and a shadow, drawn rather than inherited from a titlebar),
-/// it resizes from `contentSize`, and it dismisses itself on a click outside
-/// or on losing key status.
+/// The panel owns its own placement under the status item, its sizing
+/// (`contentSize`), its click-away dismissal, and its popout look: a vibrant
+/// backing with rounded corners and a shadow, drawn rather than inherited from
+/// a titlebar.
 @MainActor
 final class DropdownPanel: NSPanel {
-    /// Between the menu bar and the panel's top edge: the small gap a popover
-    /// leaves for its arrow, which this has no need to draw.
+    /// Between the menu bar and the panel's top edge: the small gap a popout
+    /// hanging from the menu bar leaves, where a popover's arrow would be.
     private static let gap: CGFloat = 4
     /// How close to the edges of the screen the panel may sit.
     private static let margin: CGFloat = 8
     private static let cornerRadius: CGFloat = 10
+    /// How long after a close the status item's click still counts as the one
+    /// that closed it. Long enough to cover a click's own down-to-up, short
+    /// enough that a deliberate reopen is never swallowed.
+    private static let justClosedWindow: TimeInterval = 0.25
 
     /// Esc that nothing else took. The page spends its own Esc and asks to
     /// close over the bridge instead, and WebKit hands back an Esc the page
@@ -42,6 +45,28 @@ final class DropdownPanel: NSPanel {
 
     var isShown: Bool { isVisible }
 
+    /// When the panel last closed, and whether that was just now. The status
+    /// item's click is a toggle, and a click can close the panel before the
+    /// button's action runs — the monitor below on its mouse-down, or a
+    /// `resignKey` the click provoked — which would leave the action looking
+    /// at a closed panel and reopening it. So the action asks this as well as
+    /// `isShown`, and it answers once: the next click opens the dropdown.
+    private(set) var closedAt: Date?
+
+    var justClosed: Bool {
+        guard let closedAt, Date().timeIntervalSince(closedAt) < DropdownPanel.justClosedWindow else {
+            return false
+        }
+        self.closedAt = nil
+        return true
+    }
+
+    /// The status item's own window, whose clicks are the toggle's to handle.
+    /// Asked for each time rather than kept: `NSStatusBar` can replace the
+    /// window behind a status item, and a stale one would stop exempting the
+    /// icon's own clicks.
+    var statusWindow: () -> NSWindow? = { nil }
+
     private var current: NSSize
 
     /// The status item's rect in screen coordinates and the screen it is on,
@@ -49,8 +74,6 @@ final class DropdownPanel: NSPanel {
     /// re-place it.
     private var anchor: NSRect?
     private var anchorScreen: NSScreen?
-    /// The status item's own window, whose clicks are the toggle's to handle.
-    private weak var statusWindow: NSWindow?
 
     private var localMonitor: Any?
     private var globalMonitor: Any?
@@ -94,8 +117,12 @@ final class DropdownPanel: NSPanel {
         if let window = button.window {
             anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
             anchorScreen = window.screen
-            statusWindow = window
+        } else {
+            // Better placed on the main screen than where the icon used to be.
+            anchor = nil
+            anchorScreen = nil
         }
+        closedAt = nil
         place()
         orderFront(nil)
         makeKey()
@@ -104,6 +131,10 @@ final class DropdownPanel: NSPanel {
 
     override func close() {
         stopWatching()
+        // Only a close that actually took the panel off screen stamps, so
+        // closing an already-closed panel can't extend the window and swallow
+        // a later click.
+        if isVisible { closedAt = Date() }
         super.close()
     }
 
@@ -153,11 +184,13 @@ final class DropdownPanel: NSPanel {
             self?.close()
         }
         // This application's own: its other windows, but never the status
-        // item's, whose click is the toggle — closing here as well would race
-        // the toggle into reopening the panel it just closed.
+        // item's, whose click belongs to the toggle. Closing on that
+        // mouse-down would leave the button's mouse-up action looking at a
+        // closed panel; `justClosed` is what makes the toggle right either
+        // way, and this keeps the panel from closing a step early at all.
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
             guard let self else { return event }
-            if event.window !== self && event.window !== self.statusWindow { self.close() }
+            if event.window !== self && event.window !== self.statusWindow() { self.close() }
             return event
         }
     }

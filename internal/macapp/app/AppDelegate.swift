@@ -82,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         // clicks.
         panel = DropdownPanel(size: size, content: [webView, offlineView, grip])
         panel.onCancel = { [weak self] in self?.escaped() }
+        panel.statusWindow = { [weak self] in self?.statusItem.button?.window }
         grip.panel = panel
 
         loadMini()
@@ -98,7 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func toggleDropdown() {
-        if panel.isShown {
+        // justClosed as well as isShown: this click may already have closed
+        // the panel on its own mouse-down, and a click that closes the
+        // dropdown must never reopen it.
+        if panel.isShown || panel.justClosed {
             panel.close()
             return
         }
