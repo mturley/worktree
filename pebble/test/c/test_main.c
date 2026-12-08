@@ -94,29 +94,39 @@ static void test_reltime(void) {
 static void test_filters(void) {
   const char *labels[] = {"Comments", "Reviews", "Commits", "CI"};
   char out[64];
+  Filters d0 = filters_default();
+  filters_summary(d0, labels, 4, out, sizeof(out));
+  CHECK(strcmp(out, "Unread") == 0);
+
   Filters f = {FB_UNREAD_ONLY | FB_HUMANS_ONLY, 1u << 3};
-  filters_header("Activity", f, labels, 4, out, sizeof(out));
-  CHECK(strcmp(out, "Activity \xC2\xB7 unread \xC2\xB7 humans \xC2\xB7 CI") == 0);
+  filters_summary(f, labels, 4, out, sizeof(out));
+  CHECK(strcmp(out, "Unread \xC2\xB7 Humans \xC2\xB7 CI") == 0);
 
   Filters none = {0, 0};
-  filters_header("Activity", none, labels, 4, out, sizeof(out));
-  CHECK(strcmp(out, "Activity") == 0);
+  filters_summary(none, labels, 4, out, sizeof(out));
+  CHECK(strcmp(out, "All activity") == 0);
 
-  Filters three = {0, 7};
-  filters_header("Activity", three, labels, 4, out, sizeof(out));
-  CHECK(strcmp(out, "Activity \xC2\xB7 3 types") == 0);
+  Filters two = {FB_UNREAD_ONLY | FB_HUMANS_ONLY, 3u << 1};
+  filters_summary(two, labels, 4, out, sizeof(out));
+  CHECK(strcmp(out, "Unread \xC2\xB7 Humans \xC2\xB7 Reviews \xC2\xB7 Commits") == 0);
 
-  Filters two = {FB_UNREAD_ONLY, 3};
-  filters_header("Tasks", two, labels, 4, out, sizeof(out));
-  CHECK(strcmp(out, "Tasks \xC2\xB7 unread \xC2\xB7 Comments \xC2\xB7 Reviews") == 0);
+  Filters three = {FB_UNREAD_ONLY | FB_HUMANS_ONLY, 7};
+  filters_summary(three, labels, 4, out, sizeof(out));
+  CHECK(strcmp(out, "Unread \xC2\xB7 Humans \xC2\xB7 3 types") == 0);
 
-  Filters stray = {0, 1u << 9};  // a bit past n_types is ignored
-  filters_header("Activity", stray, labels, 4, out, sizeof(out));
-  CHECK(strcmp(out, "Activity") == 0);
+  Filters types_only = {0, 3};
+  filters_summary(types_only, labels, 4, out, sizeof(out));
+  CHECK(strcmp(out, "Comments \xC2\xB7 Reviews") == 0);
+
+  Filters stray = {0, 1u << 9};  // a bit past n_types is ignored: nothing on
+  filters_summary(stray, labels, 4, out, sizeof(out));
+  CHECK(strcmp(out, "All activity") == 0);
 
   char small[10];
-  filters_header("Activity", f, labels, 4, small, sizeof(small));
+  filters_summary(f, labels, 4, small, sizeof(small));
   CHECK(strlen(small) < sizeof(small));
+  CHECK(strncmp(small, "Unread \xC2\xB7", 8) == 0);
+  filters_summary(f, labels, 4, small, 0);  // nothing to write into: no crash
 
   // First launch: unread only, nothing else.
   Filters d = filters_default();
@@ -300,6 +310,34 @@ static void test_task_view(void) {
   CHECK(strcmp(task_view_sort_label(5), "Priority") == 0);
 }
 
+static void test_task_view_summary(void) {
+  char out[96];
+  task_view_summary(task_view_default(), out, sizeof(out));
+  CHECK(strcmp(out, "Priority \xC2\xB7 Pinned: in progress, starred") == 0);
+
+  TaskView due = {.bits = TV_SHOW_COMPLETED | TV_INCLUDE_ARCHIVED, .sort = 2};
+  task_view_summary(due, out, sizeof(out));
+  CHECK(strcmp(out, "Due date \xC2\xB7 +completed, archived") == 0);
+
+  TaskView star = {.bits = TV_PIN_STARRED | TV_SHOW_COMPLETED, .sort = 1};
+  task_view_summary(star, out, sizeof(out));
+  CHECK(strcmp(out, "State \xC2\xB7 Pinned: starred \xC2\xB7 +completed") == 0);
+
+  TaskView plain = {.bits = 0, .sort = 4};
+  task_view_summary(plain, out, sizeof(out));
+  CHECK(strcmp(out, "Custom") == 0);
+
+  // Archived gates only done tasks: without completed it says nothing.
+  TaskView arch = {.bits = TV_PIN_IN_PROGRESS | TV_INCLUDE_ARCHIVED, .sort = 3};
+  task_view_summary(arch, out, sizeof(out));
+  CHECK(strcmp(out, "Updated \xC2\xB7 Pinned: in progress") == 0);
+
+  char small[8];
+  task_view_summary(task_view_default(), small, sizeof(small));
+  CHECK(strlen(small) < sizeof(small));
+  task_view_summary(task_view_default(), small, 0);
+}
+
 static void test_rowskip(void) {
   const char *k = "HTTHT";
   CHECK(rowskip_first(k, 5) == 1);
@@ -326,6 +364,7 @@ int main(void) {
   test_home_texts();
   test_task_box();
   test_task_view();
+  test_task_view_summary();
   test_rowskip();
   printf("%d checks, %d failed\n", s_checks, s_failures);
   return s_failures ? 1 : 0;

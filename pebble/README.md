@@ -7,7 +7,7 @@ the home network through the bearer-token `/api/smartwatch/*` API. Design:
 Home shows Activity, Tasks and Resources with their counts (cached on the watch, so it shows
 something at once, marked with its age). Each opens a list (paged, filtered for Activity); a row opens its
 event, task or resource's activity; you can mark events read, undo, mark everything read after a
-confirmation, open the item in the Mac's browser and switch cmux to its workspace. It keeps the connectivity spike's UUID and a higher version (1.2.0; the spike was 1.0.1), so an
+confirmation, open the item in the Mac's browser and switch cmux to its workspace. It keeps the connectivity spike's UUID and a higher version (1.3.0; the spike was 1.0.1), so an
 installed spike is upgraded in place.
 
 Before changing anything here, read
@@ -105,7 +105,7 @@ hand after each release. One line each, with what should happen.
 
 1. First launch, nothing configured: "Open worktree's Settings…" fills the screen.
 2. Settings with the `.local` name, port and password, then save: Home fills with counts.
-3. First install over the connectivity spike (1.0.1 to 1.2.0): upgrades in place, and then either goes straight to Home (the spike's token is reused) or shows "Logged out: open Settings in the Pebble app" (the server refuses a spike token issued before session scopes); both are right.
+3. First install over the connectivity spike (1.0.1 to 1.3.0): upgrades in place, and then either goes straight to Home (the spike's token is reused) or shows "Logged out: open Settings in the Pebble app" (the server refuses a spike token issued before session scopes); both are right.
 4. Activity shows unread rows only (Unread only is on at first launch).
 5. Hold Select, Humans only: CI and bot rows go away. Type… CI: only CI rows.
 6. The action menu's labels read "Unread only: On/Off" and end submenus with "…", and none shows a rectangle (the toast's dot is drawn, not a glyph).
@@ -145,6 +145,9 @@ hand after each release. One line each, with what should happen.
 34. Tasks → a task → Select opens that task's activity (the header is the task's title; its strip shows open). Hold Select → filters (Humans only, Type…) apply to it. Select on a row opens the event's detail.
 35. In a task's activity, hold Select → Mark its activity read…: the confirmation counts that task's unread events and the check marks them. Open task on desktop opens the task in the browser; Switch cmux to task appears only with cmux.
 36. A task's activity replaces the task's detail: Back from it returns straight to the Tasks list, which reloads (view and sort kept, selection kept). Select on an activity row opens that event's detail, and Back returns to the activity list.
+
+37. The settings bar (not yet seen on the watch, no emulator was available when it was built): a one-line bar at the bottom of Activity, a resource's activity, a task's activity and Tasks, left of the strip, in a small font. It is legible, black on white with a thin rule above it, and a long summary is cut with an ellipsis, not clipped. Activity reads "Unread" at first launch; toggling Humans only and a type changes it at once ("Unread · Humans · CI", "3 types" past two, "All activity" when nothing is on); a resource's and a task's activity show the same filters. Tasks reads "Priority · Pinned: in progress, starred" and follows View… and Sort… ("Due date · +completed, archived"). Resources has no bar.
+38. The headers name only the list: "Activity", "Tasks", "Resources", or the resource's or task's title, never the filters. "Loading…", "Nothing unread" and errors sit between the header and the bar and never cover it; the menu's last row is not hidden behind the bar. A toast (mark, undo offer) draws over the bar and leaves it again afterwards.
 
 ## Debugging
 

@@ -378,6 +378,28 @@ the text above, this wins.
   does; the toast spans the content width and its hint reads "Hold ● for Undo".
 - The app glance is gone (see above).
 
+### As built: 2026-12-08 (1.3.0)
+
+Design: `docs/superpowers/specs/2026-12-08-pebble-tasks-view-design.md`. Where it differs from
+the text above, this wins. Not yet seen on the watch: no emulator was available.
+
+- The Tasks list is grouped like the web UI's, with its view options; headings ("In progress",
+  "Starred", "Other tasks", "Completed") show only while a pin is on or completed is shown, and are
+  never selectable.
+- Hold-Select on Tasks has View… (Pin in progress, Pin starred, Show completed, Include archived
+  while completed is on) and Sort… (Priority, State, Due date, Updated, Custom); both persist.
+- Menu labels carry no glyphs: toggles read "<name>: On" / "<name>: Off" and submenus end in "…",
+  because the check and arrow glyphs render as rectangles.
+- A task's detail lists its subtasks, one `[x] ` / `[ ] ` line each.
+- Select on a task's detail opens its activity, which replaces the detail (Back returns to the
+  Tasks list).
+- The task activity list has the activity filters, Mark its activity read… and Open task on
+  desktop / Switch cmux to task.
+- A one-line settings bar at the bottom of Activity, resource activity, task activity and Tasks
+  summarises the filters ("Unread · Humans · CI", "All activity") or the sort and view
+  ("Priority · Pinned: in progress, starred · +completed"); headers name only the list. Resources
+  has none; the toast covers the bar while it shows.
+
 ## Settings and pairing
 
 The Pebble app's settings page (a `data:` URL, as in the spike) asks for the `.local` name, port

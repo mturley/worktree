@@ -13,11 +13,13 @@
 #include "rowstore.h"
 #include "status_layer.h"
 #include "strip.h"
+#include "task_view.h"
 #include "task_view_store.h"
 #include "toast.h"
 
 #define HEADER_H MENU_CELL_BASIC_HEADER_HEIGHT
-#define HEADER_MAX 96
+#define BAR_H 18  // the settings bar under the list
+#define BAR_MAX 96
 #define ROW_TITLE_MAX 256  // a row title's byte cap (255) and its NUL
 #define NOTE_MAX 256  // a status text's cap (255) and its NUL
 #define REPEAT_MS 100
@@ -32,12 +34,13 @@ typedef struct {
   Window *window;
   MenuLayer *menu;
   StatusLayer *status;
+  Layer *settings;          // the settings bar; NULL on Resources
   ActionBarLayer *bar;
   uint8_t kind;
   uint16_t resource_index;
   uint32_t resource_flags;  // an own list's resource or task: its row's flags
   bool acting;             // an open on desktop or switch cmux request is out
-  char header[HEADER_MAX];  // the filters header (not resource activity)
+  char summary[BAR_MAX];    // the settings bar's text
   char title[ROW_TITLE_MAX];  // an own list's header: the resource's or task's title
   uint16_t next_page;      // the page the next request asks for
   bool loading;            // a request is out
@@ -77,17 +80,49 @@ static const char *list_name(uint8_t kind) {
   }
 }
 
-static void update_header(ListWin *w) {
-  if (own_list(w)) {
-    return;  // the resource's or task's title
+// Whether the list shows a settings bar: every list that is filtered or
+// sorted, not Resources (no filters, fixed sort).
+static bool has_bar(const ListWin *w) {
+  return w->kind != LIST_RESOURCES;
+}
+
+// The bar's text: the activity filters, or the Tasks list's sort and view.
+// Called wherever the filters or the task view may have changed.
+static void update_bar(ListWin *w) {
+  if (!has_bar(w)) {
+    return;
   }
-  const char *labels[HOME_TYPES_MAX];
-  uint8_t n = home_window_type_count();
-  for (uint8_t i = 0; i < n; i++) {
-    labels[i] = home_window_type_label(i);
+  if (w->kind == LIST_TASKS) {
+    task_view_summary(task_view_store_get(), w->summary, sizeof(w->summary));
+  } else {
+    const char *labels[HOME_TYPES_MAX];
+    uint8_t n = home_window_type_count();
+    for (uint8_t i = 0; i < n; i++) {
+      labels[i] = home_window_type_label(i);
+    }
+    filters_summary(filters_store_get(), labels, n, w->summary, sizeof(w->summary));
   }
-  Filters f = filtered(w) ? filters_store_get() : (Filters){0, 0};
-  filters_header(list_name(w->kind), f, labels, n, w->header, sizeof(w->header));
+  if (w->settings) {
+    layer_mark_dirty(w->settings);
+  }
+}
+
+static void draw_bar(Layer *layer, GContext *ctx) {
+  ListWin *w = *(ListWin **)layer_get_data(layer);
+  GRect b = layer_get_bounds(layer);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_draw_line(ctx, GPoint(0, 0), GPoint(b.size.w - 1, 0));
+  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_draw_text(ctx, w->summary, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                     GRect(4, 0, b.size.w - 8, b.size.h), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentLeft, NULL);
+}
+
+// The content area's height: the window's, less the bar's when it has one.
+static int16_t content_h(const ListWin *w, GRect root) {
+  return root.size.h - (has_bar(w) ? BAR_H : 0);
 }
 
 static char flags_kind(uint32_t flags) {
@@ -155,8 +190,9 @@ static void show_status(ListWin *w, const char *text) {
     return;
   }
   GRect b = layer_get_bounds(window_get_root_layer(w->window));
+  // Between the header and the bar, never over the bar.
   status_layer_set_frame(w->status, GRect(0, HEADER_H, b.size.w - ACTION_BAR_WIDTH,
-                                          b.size.h - HEADER_H));
+                                          content_h(w, b) - HEADER_H));
   status_layer_set_text(w->status, text);
 }
 
@@ -185,7 +221,7 @@ static void load_first_page(ListWin *w) {
   }
   w->next_page = 0;
   w->more = false;
-  update_header(w);
+  update_bar(w);
   show_status(w, STATUS_LOADING);
   reload_menu(w);
   request_page(w);
@@ -462,8 +498,7 @@ static int16_t cell_height(MenuLayer *menu, MenuIndex *index, void *context) {
 
 static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void *context) {
   ListWin *w = context;
-  menu_cell_basic_header_draw(ctx, cell,
-                              own_list(w) ? w->title : w->header);
+  menu_cell_basic_header_draw(ctx, cell, own_list(w) ? w->title : list_name(w->kind));
 }
 
 static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *context) {
@@ -588,6 +623,7 @@ static void window_load(Window *window) {
   Layer *root = window_get_root_layer(window);
   GRect bounds = layer_get_bounds(root);
   bounds.size.w -= ACTION_BAR_WIDTH;  // the icon strip's
+  bounds.size.h = content_h(w, bounds);
 
   w->menu = menu_layer_create(bounds);
   if (w->menu) {
@@ -605,6 +641,16 @@ static void window_load(Window *window) {
   w->status = status_layer_create(bounds);
   if (w->status) {
     layer_add_child(root, status_layer_get_layer(w->status));
+  }
+  w->settings = NULL;
+  if (has_bar(w)) {
+    w->settings = layer_create_with_data(
+        GRect(0, bounds.size.h, bounds.size.w, BAR_H), sizeof(ListWin *));
+    if (w->settings) {
+      *(ListWin **)layer_get_data(w->settings) = w;
+      layer_set_update_proc(w->settings, draw_bar);
+      layer_add_child(root, w->settings);  // before the toast, which draws over it
+    }
   }
   // The window's own click config (on the strip), not the menu's: Up/Down
   // repeat (see docs/reverse-engineering/pebble-platform.md).
@@ -656,6 +702,10 @@ static void window_unload(Window *window) {
   }
   status_layer_destroy(w->status);
   w->status = NULL;
+  if (w->settings) {
+    layer_destroy(w->settings);
+    w->settings = NULL;
+  }
   if (w->menu) {
     menu_layer_destroy(w->menu);
     w->menu = NULL;

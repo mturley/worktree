@@ -29,12 +29,14 @@ glyphs show as rectangles: the watch's menu font lacks them.
    in progress before not started, then master; Due: dated first by date,
    then master; Updated: newest first; Custom: master order). The Priority
    and State sorts' sub-sections inside a group are not headed (the web UI
-   heads only groups). No group headings at all when no pin is on and
-   completed is hidden: the list is one unheaded run, as now.
+   heads only groups). Headings show only while a pin is on or completed is
+   shown, as in the web UI: with both pins off and completed hidden the list
+   is one unheaded run.
 3. **Subtasks in a task's detail**, read-only, after the description: one
    line each, `[x] text` or `[ ] text`, in their stored order.
-4. **A task's activity list**: Select on a task's detail opens it (the
-   detail's strip shows the open icon for Select; the menu stays on hold).
+4. **A task's activity list**: Select on a task's detail opens it, and it
+   replaces the detail (Back returns to the Tasks list, not to the detail);
+   the detail's strip shows the open icon for Select; the menu stays on hold.
    It lists what the web UI's task Activity tab shows under "Everything": the
    task's own events merged with its linked resources' events, newest first.
    It behaves like a resource's activity list: rows open event details,
@@ -137,7 +139,8 @@ glyphs show as rectangles: the watch's menu font lacks them.
   task row; Up/Down skip them (a list that starts with a heading selects the
   first task); Select on one does nothing; mark-all/open actions never
   target one.
-- Task detail: Select opens the task's activity list; strip Select icon
+- Task detail: Select opens the task's activity list in place of the detail
+  (Back returns to Tasks); strip Select icon
   `STRIP_OPEN`. Subtasks show in the body as sent.
 - Task activity list: header is the task's ref and title (like a resource
   activity list's resource), the activity filters apply, mark all read
@@ -146,7 +149,8 @@ glyphs show as rectangles: the watch's menu font lacks them.
 - Settings bar (goal 6): a layer under the list, inside the content width
   (left of the strip), ~18 px, `FONT_KEY_GOTHIC_14`, its text built by pure
   functions (`filters_summary`, `task_view_summary`, host-tested; the
-  current `filters_header` becomes the list-name header or is replaced).
+  `filters_header` is replaced by `filters_summary`; headers are the list
+  name, or the resource's or task's title).
   The list's MenuLayer shrinks by the bar's height on lists that have one.
 - Version 1.3.0.
 
