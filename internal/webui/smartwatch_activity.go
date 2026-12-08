@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -27,6 +28,27 @@ type swList struct {
 	APIVersion int     `json:"api_version"`
 	Rows       []swRow `json:"rows"`
 	Next       string  `json:"next"`
+}
+
+// MarshalJSON writes a heading row (Kind "H") as just {kind, title}; every
+// other row is marshalled as is.
+func (l swList) MarshalJSON() ([]byte, error) {
+	rows := make([]any, len(l.Rows))
+	for i, r := range l.Rows {
+		if r.Kind == "H" {
+			rows[i] = struct {
+				Kind  string `json:"kind"`
+				Title string `json:"title"`
+			}{r.Kind, r.Title}
+		} else {
+			rows[i] = r
+		}
+	}
+	return json.Marshal(struct {
+		APIVersion int    `json:"api_version"`
+		Rows       []any  `json:"rows"`
+		Next       string `json:"next"`
+	}{l.APIVersion, rows, l.Next})
 }
 
 // SmartwatchActivity is the body of GET /api/smartwatch/activity: one page of

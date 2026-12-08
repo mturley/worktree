@@ -37,6 +37,8 @@ type swMarkScope struct {
 	TaskID     int64    `json:"task_id"`
 	HumansOnly bool     `json:"humans_only"`
 	Types      []string `json:"types"` // type filter keys, see swTypeFilters
+	// View is the Tasks screen's view, for the tasks scope; nil is the default.
+	View *swTaskView `json:"view,omitempty"`
 }
 
 // swPreview is POST /mark-all/preview's answer.
@@ -263,9 +265,13 @@ func (s *Server) smartwatchPreview(handle string, sc swMarkScope) (swPreview, er
 		return out, err
 	}
 	if sc.Kind == "tasks" {
-		// The Tasks screen's tasks only, as SmartwatchTasks lists them: never
-		// events of a completed task the screen did not show.
-		ts, err := s.swListedTasks()
+		// The Tasks screen's tasks only, as SmartwatchTasks lists them for the
+		// scope's view: never events of a task the screen did not show.
+		view := swDefaultTaskView()
+		if sc.View != nil {
+			view = *sc.View
+		}
+		ts, err := s.swListedTasks(view)
 		if err != nil {
 			return out, err
 		}

@@ -40,10 +40,11 @@ func TestSwTasksOpenOnly(t *testing.T) {
 	if code := swTaskGet(t, srv, "/api/smartwatch/tasks", &out); code != http.StatusOK {
 		t.Fatalf("status %d", code)
 	}
-	if len(out.Rows) != 1 || out.Next != "" || out.APIVersion != smartwatchAPIVersion {
+	// A heading row, then the open task: the completed one is not listed.
+	if len(out.Rows) != 2 || out.Rows[0].Kind != "H" || out.Next != "" || out.APIVersion != smartwatchAPIVersion {
 		t.Fatalf("got %+v", out)
 	}
-	r := out.Rows[0]
+	r := out.Rows[1]
 	if r.Kind != "T" || !strings.HasPrefix(r.Title, "T") || !strings.HasSuffix(r.Title, "write docs") {
 		t.Errorf("row %+v", r)
 	}
@@ -62,7 +63,7 @@ func TestSwTasksSub(t *testing.T) {
 	if _, err := tasks.SetState(srv.DB, webUser, tk.ID, tasks.StateInProgress); err != nil {
 		t.Fatal(err)
 	}
-	out, err := srv.SmartwatchTasks()
+	out, err := srv.SmartwatchTasks(swTaskView{Sort: "priority"})
 	if err != nil || len(out.Rows) != 1 {
 		t.Fatalf("%v %+v", err, out)
 	}

@@ -56,26 +56,36 @@ func swTaskRow(d taskDTO, match func([]string) (cmux.Workspace, bool)) swRow {
 	}
 }
 
-// swListedTasks is the tasks the watch's Tasks screen lists: the open ones,
-// in master order. Mark all read from that screen covers these only.
-func (s *Server) swListedTasks() ([]tasks.Task, error) {
-	return tasks.List(s.DB, tasks.Filter{Scope: tasks.Scope{Kind: tasks.ScopeAll}})
+// swListedTasks is the tasks the watch's Tasks screen lists for a view, in
+// master order. Mark all read from that screen covers these only.
+func (s *Server) swListedTasks(v swTaskView) ([]tasks.Task, error) {
+	return tasks.List(s.DB, tasks.Filter{
+		Scope:            tasks.Scope{Kind: tasks.ScopeAll},
+		IncludeCompleted: v.ShowCompleted,
+		IncludeArchived:  v.IncludeArchived,
+	})
 }
 
-// SmartwatchTasks is the body of GET /api/smartwatch/tasks: the open tasks in
-// master order, unpaged. Read-only.
-func (s *Server) SmartwatchTasks() (swList, error) {
+// SmartwatchTasks is the body of GET /api/smartwatch/tasks: the tasks the view
+// lists, unpaged, each group behind a heading row (none for a single unheaded
+// group). Read-only.
+func (s *Server) SmartwatchTasks(v swTaskView) (swList, error) {
 	out := swList{APIVersion: smartwatchAPIVersion, Rows: []swRow{}}
-	ts, err := s.swListedTasks()
+	ts, err := s.swListedTasks(v)
 	if err != nil {
 		return out, err
 	}
 	ur := s.newTaskUnreadReader(s.newUnreadIndex())
 	match := s.swCmuxMatcher()
-	for _, t := range ts {
-		d := newTaskDTO(t)
-		ur.fill(&d, t)
-		out.Rows = append(out.Rows, swTaskRow(d, match))
+	for _, g := range swTaskGroups(ts, v) {
+		if g.Heading != "" {
+			out.Rows = append(out.Rows, swRow{Kind: "H", Title: g.Heading})
+		}
+		for _, t := range g.Tasks {
+			d := newTaskDTO(t)
+			ur.fill(&d, t)
+			out.Rows = append(out.Rows, swTaskRow(d, match))
+		}
 	}
 	return out, nil
 }
@@ -113,7 +123,12 @@ func (s *Server) SmartwatchTask(id int64) (swTaskDetail, error) {
 }
 
 func (s *Server) handleSmartwatchTasks(w http.ResponseWriter, r *http.Request) {
-	out, err := s.SmartwatchTasks()
+	v, err := swParseTaskView(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	out, err := s.SmartwatchTasks(v)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read tasks")
 		return
