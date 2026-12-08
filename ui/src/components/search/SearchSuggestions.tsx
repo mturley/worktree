@@ -62,7 +62,7 @@ export function SearchSuggestions({
   onViewAll: () => void
   /**
    * Fill the window below the bar, edge to edge and down to the bottom,
-   * rather than hanging off the bar at its own size: the menu bar app's
+   * rather than hanging off the bar at its own size: the mac app's
    * dropdown is too small for the list to be any less.
    */
   fillWindow?: boolean

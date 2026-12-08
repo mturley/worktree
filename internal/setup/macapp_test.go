@@ -134,8 +134,8 @@ func TestRunMacAppRebuildRestartMessage(t *testing.T) {
 		want  string
 		not   string
 	}{
-		{"quit", false, "Restarted the menu bar app", "still running"},
-		{"stuck", true, "old build of the menu bar app is still running", "Restarted"},
+		{"quit", false, "Restarted the mac app", "still running"},
+		{"stuck", true, "old build of the mac app is still running", "Restarted"},
 	} {
 		f := &macFake{running: true, stuck: c.stuck, answers: []bool{true}}
 		d, _ := newMacDeps(t, f)
@@ -208,7 +208,7 @@ func TestRunMacAppInstallAsksLogin(t *testing.T) {
 		if err := runMacAppStep(MacAppOfferInstall, d); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := f.prompts, []string{"Install the worktree menu bar app?", "Start it at login?"}; strings.Join(got, "|") != strings.Join(want, "|") {
+		if got, want := f.prompts, []string{"Install the worktree mac app?", "Start it at login?"}; strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("prompts = %v", got)
 		}
 		if len(f.ran("swiftc")) != 1 {
@@ -438,7 +438,7 @@ func TestUninstallMacAppNothingInstalled(t *testing.T) {
 
 func TestRunMacAppKeepAsks(t *testing.T) {
 	t.Parallel()
-	const prompt = "The worktree menu bar app is installed. Keep it?"
+	const prompt = "The worktree mac app is installed. Keep it?"
 	for _, a := range []MacAppAction{MacAppKeep, MacAppRebuild} {
 		t.Run(fmt.Sprintf("action %d, yes", a), func(t *testing.T) {
 			t.Parallel()
@@ -496,8 +496,8 @@ func TestHasWorkForMacAppKeep(t *testing.T) {
 // Serial: captureStdout.
 func TestMacAppPreviewAsksToKeep(t *testing.T) {
 	for a, want := range map[MacAppAction]string{
-		MacAppKeep:    "• Ask whether to keep the menu bar app (removes it if not)",
-		MacAppRebuild: "• Ask whether to keep the menu bar app, then rebuild it (its source changed)",
+		MacAppKeep:    "• Ask whether to keep the mac app (removes it if not)",
+		MacAppRebuild: "• Ask whether to keep the mac app, then rebuild it (its source changed)",
 	} {
 		if out := captureStdout(t, func() { Plan{MacApp: a}.Preview() }); !strings.Contains(out, want) {
 			t.Errorf("action %d: preview lacks %q:\n%s", a, want, out)

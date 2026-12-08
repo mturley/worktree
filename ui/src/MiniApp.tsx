@@ -8,7 +8,7 @@ import { SettingsProvider } from "./components/settings/SettingsContext"
 import { TaskModalProvider } from "./components/tasks/modal/TaskModalProvider"
 import { TaskDetailModal } from "./components/tasks/modal/TaskDetailModal"
 
-// The menu bar app's view. Deliberately without useTabPresence (this is not a
+// The mac app's view. Deliberately without useTabPresence (this is not a
 // browser tab, so it must never be picked to show a notification),
 // useUnreadFavicon, and the banners/followers that act on the full UI.
 export function MiniApp() {

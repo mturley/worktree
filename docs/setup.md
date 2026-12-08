@@ -14,7 +14,7 @@
 6. **Credentials.** Tests the credentials for each service that's on, and walks you through replacing any that are missing or rejected (see below).
 7. **Jira projects.** Optionally records your Jira project keys, which are used to spot issue keys in branch names and PR titles.
 8. **Web UI.** Generates the UI password, and optionally sets up access from other devices (see below).
-9. **Menu bar app.** On macOS, offers to install the [menu bar app](#macos-menu-bar-app).
+9. **Mac app.** On macOS, offers to install the [mac app](#the-mac-app).
 10. **Agent skills.** Offers to install [worktree's skills for AI agents](#agent-skills).
 
 An interactive run ends with getting-started tips, which `worktree --help` also shows.
@@ -59,7 +59,7 @@ By default the UI only listens on `http://127.0.0.1:8475`. Setup can also enable
 
 If your addresses change, or the certificate expires, run setup again and reinstall the new CA on your devices. `worktree ui` warns you when the certificate no longer covers this machine's addresses. Use **Settings → Devices** to log out a single browser, or `worktree ui --revoke-all-sessions` to log out all of them.
 
-## macOS menu bar app
+## The mac app
 
 On macOS with `swiftc` installed (Xcode Command Line Tools), an interactive `worktree setup` offers to install `~/Applications/Worktree Menu Bar.app`. Clicking its icon shows the web UI's Activity and Tasks views in a dropdown. That's the `/mini` page of `worktree ui`, which must be running.
 
@@ -81,4 +81,4 @@ Setup can install worktree's skills for AI agents. The main one teaches an agent
 
 ## Uninstalling
 
-`worktree setup --uninstall` removes the shell hook, the completions, the menu bar app, and the agent skills and their links. It leaves everything else in your skills directories alone. It keeps `~/.config/worktree/config.yaml`, because that holds your settings, and tells you how to delete it yourself.
+`worktree setup --uninstall` removes the shell hook, the completions, the mac app, and the agent skills and their links. It leaves everything else in your skills directories alone. It keeps `~/.config/worktree/config.yaml`, because that holds your settings, and tells you how to delete it yourself.

@@ -16,7 +16,7 @@ import { hasMacBridge } from "./macBridge"
  * only a connected tab can deliver.
  */
 export function streamsPauseWhenHidden(): boolean {
-  // The macOS menu bar app's web view is hidden whenever its dropdown is
+  // The mac app's web view is hidden whenever its dropdown is
   // closed, which is most of the time, and its icon must still blink. It
   // has its own connections, not the browser's, so the six-per-host limit
   // these pauses protect is not at stake there.

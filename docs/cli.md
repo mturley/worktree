@@ -219,7 +219,7 @@ worktree setup               # Interactive setup; safe to re-run
 worktree setup --yes         # Non-interactive: accept every default
 worktree setup slack         # Test Slack credentials, capturing new ones if needed (--force to always capture)
 worktree setup --uninstall   # Undo setup's changes (keeps the config file)
-worktree setup --uninstall-mac-app  # Remove only the macOS menu bar app
+worktree setup --uninstall-mac-app  # Remove only the mac app
 worktree update              # Self-update (only when installed with go install)
 worktree version
 worktree agent-help          # Print the main agent skill's text, for an agent without it installed

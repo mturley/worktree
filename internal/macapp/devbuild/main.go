@@ -1,4 +1,4 @@
-// Command devbuild builds the menu bar app from this checkout's source, for
+// Command devbuild builds the mac app from this checkout's source, for
 // development (`make macapp`). It does not install anything: the bundle goes
 // to bin/ unless -out says otherwise, and -url points it at a dev server.
 //

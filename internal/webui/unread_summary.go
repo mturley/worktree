@@ -81,7 +81,7 @@ type UnreadSummary struct {
 
 // AppUnread is what the web UI's unreadBadge folds out of /api/worktrees
 // (the tab's blinking favicon, the menu bar icon), computed straight from
-// the DB: `worktree unread` reports it to the macOS menu bar app without a
+// the DB: `worktree unread` reports it to the mac app without a
 // session or a running server. A worktree whose resources can't be read
 // counts as read, as on the worktree list.
 func (s *Server) AppUnread() (UnreadSummary, error) {

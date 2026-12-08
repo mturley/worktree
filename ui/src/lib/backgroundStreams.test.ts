@@ -11,7 +11,7 @@ describe("streamsPauseWhenHidden", () => {
     expect(streamsPauseWhenHidden()).toBe(true)
   })
 
-  it("never pauses in the macOS menu bar app, which is hidden while its dropdown is closed", () => {
+  it("never pauses in the mac app, which is hidden while its dropdown is closed", () => {
     window.webkit = { messageHandlers: { worktree: { postMessage: () => {} } } }
     expect(streamsPauseWhenHidden()).toBe(false)
   })

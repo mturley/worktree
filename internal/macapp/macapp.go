@@ -1,4 +1,4 @@
-// Package macapp embeds the macOS menu bar app's Swift source and builds it
+// Package macapp embeds the mac app's Swift source and builds it
 // into an .app bundle with swiftc. `worktree setup` uses it to install the
 // app into ~/Applications; `make macapp` uses it (via ./devbuild) to build a
 // development bundle into bin/.

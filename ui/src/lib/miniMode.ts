@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react"
 import { useBrowserLocation } from "wouter/use-browser-location"
 import { hasMacBridge, postToMac } from "./macBridge"
 
-/** The route the macOS menu bar app loads. */
+/** The route the mac app loads. */
 export const MINI_PATH = "/mini"
 
 export function isMiniRoute(pathname: string = window.location.pathname): boolean {

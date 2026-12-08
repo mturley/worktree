@@ -1131,7 +1131,7 @@ table), compared against `watcher_events.ts`. Unread is `ts > last_read_ts`,
 strictly greater.
 
 The CLI reads unread through the same code: `worktree unread` calls
-`Server.AppUnread` (also the menu bar app's backstop) and `--by` calls
+`Server.AppUnread` (also the mac app's backstop) and `--by` calls
 `Server.UnreadBy`; `worktree attention` and `worktree activity --unread` use
 the same `unreadIndex` and `selfid.NotMineSQL`. `worktree resources mark-read`
 moves the same `resource_read_cursor`, so marking read from the CLI clears it
@@ -4079,7 +4079,7 @@ with three icon buttons, left to right:
 - **Settings** (`SettingsButton`) — the Settings modal below.
 
 The mini view (`MiniPage`) shows refresh and logs before "Open full UI ↗",
-but not Settings (the menu bar app has its own), and opens the logs modal
+but not Settings (the mac app has its own), and opens the logs modal
 full-screen, since its popover is too small for a modal.
 
 ### Settings modal (`settings*.go`, `ui/src/components/settings/`)
@@ -4949,9 +4949,9 @@ per search keystroke.
 an emoji in the UI; notifications delivered outside it prefix a bot event's title
 with "🤖 ".
 
-## Mini view and menu bar app
+## Mini view and mac app
 
-A macOS menu bar app (`internal/macapp`) hosts the `/mini` page in a popover.
+A mac app (`internal/macapp`) hosts the `/mini` page in a popover.
 Design: `docs/superpowers/specs/2026-10-29-mac-menu-bar-design.md`.
 
 **The page.** `/mini` is `MiniApp` (`ui/src/MiniApp.tsx`), chosen in `App.tsx`

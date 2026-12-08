@@ -23,7 +23,7 @@ The CLI lets you and your AI agents create, manage and navigate worktrees and ev
 
 The UI gives each worktree a live inbox of its outside activity with configurable push notifications, an environment view (vars, listening ports and kubeconfig context), a code view (diff, PR comments and local comments for your AI), a lightweight embedded Slack thread client for quick replies, a hierarchy tree for Jira issues, a feature-rich to-do list and a notes field. Its home page gives you a combined view across all worktrees and a powerful search bar. It works great on your phone. It also has a ton of optional integrations with [cmux](https://cmux.com/), like a tab/pane manager and two-way focus sync so you can keep the worktree details for the active cmux workspace up on a second screen.
 
-### The macOS menu bar app
+### The macOS app
 
 A mini version of the web UI lives in your menu bar for a quick view of your tasks and unread activity.
 
@@ -53,7 +53,7 @@ cd worktree
 make install    # builds the UI and the binary, installs to /usr/local/bin, then runs setup
 ```
 
-**2. Set up.** `make install` runs `worktree setup` for you. It's a re-runnable wizard that sets up your directories and shell hook, generates the web UI password, connects GitHub, Jira and Slack, and on macOS offers to install the [menu bar app](#in-your-menu-bar-macos). Each service is optional. Run `worktree setup` again any time to fix or add something. See the [setup guide](docs/setup.md) for details.
+**2. Set up.** `make install` runs `worktree setup` for you. It's a re-runnable wizard that sets up your directories and shell hook, generates the web UI password, connects GitHub, Jira and Slack, and on macOS offers to install the [mac app](#as-a-mac-app-macos). Each service is optional. Run `worktree setup` again any time to fix or add something. See the [setup guide](docs/setup.md) for details.
 
 **3. Start the web UI**
 
@@ -193,12 +193,12 @@ When `worktree ui` runs inside [cmux](https://cmux.com/), the two work together:
 ![cmux tab](docs/images/cmux.png)
 <!-- SCREENSHOT TODO: cmux.png — dark mode. A worktree's cmux tab: pane diagram with a tab peek open. -->
 
-### In your menu bar (macOS)
+### As a mac app (macOS)
 
-![The menu bar app's dropdown showing Activity and Tasks](docs/images/menubar.png)
+![The mac app's dropdown showing Activity and Tasks](docs/images/menubar.png)
 <!-- SCREENSHOT TODO: menubar.png — dark mode. The menu bar icon with its dropdown open on the Activity tab (or Tasks). -->
 
-On a Mac, setup can install a small menu bar app. It keeps your activity feed and task list one click away, without a browser tab.
+On a Mac, setup can install a small mac app. It keeps your activity feed and task list one click away, without a browser tab.
 
 - **Unread at a glance.** The icon blinks blue while anything is unread.
 - **Activity and Tasks in a dropdown.** Click the icon for both, with search. Task and event details open right in the dropdown, and anything else opens the full UI in your browser.
@@ -206,7 +206,7 @@ On a Mac, setup can install a small menu bar app. It keeps your activity feed an
 - **Fits your screen.** Drag the dropdown's corner to resize it, and it remembers a size for each view.
 - **Optionally starts at login.** Right-click the icon for that and its other options.
 
-The app is built on your machine from source embedded in worktree, so it needs `swiftc` (Xcode Command Line Tools), and `worktree ui` must be running. Run `worktree setup` interactively to install it, and setup rebuilds it whenever an update changes it. See the [setup guide](docs/setup.md#macos-menu-bar-app) for details.
+The app is built on your machine from source embedded in worktree, so it needs `swiftc` (Xcode Command Line Tools), and `worktree ui` must be running. Run `worktree setup` interactively to install it, and setup rebuilds it whenever an update changes it. See the [setup guide](docs/setup.md#the-mac-app) for details.
 
 ### From your phone
 
@@ -315,10 +315,10 @@ worktree also works with [agent-handler](https://github.com/mturley/agent-handle
 make build    # build the UI (ui/) and the Go binary (bin/worktree), with the UI embedded
 make dev      # Go API + Vite dev server with hot reload (uses mprocs if installed)
 make test     # go test ./...
-make macapp   # build the macOS menu bar app into bin/
+make macapp   # build the mac app into bin/
 ```
 
-The frontend is React with [Mantine](https://mantine.dev/), built with Vite. The backend is Go with SQLite. The menu bar app is a small Swift app, built with plain `swiftc`, that hosts the UI's `/mini` page. GitHub, Jira and Slack polling comes from the [watcher](https://github.com/mturley/watcher) library. [`docs/web-ui-architecture.md`](docs/web-ui-architecture.md) maps the web UI's backend, API and frontend.
+The frontend is React with [Mantine](https://mantine.dev/), built with Vite. The backend is Go with SQLite. The mac app is a small Swift app, built with plain `swiftc`, that hosts the UI's `/mini` page. GitHub, Jira and Slack polling comes from the [watcher](https://github.com/mturley/watcher) library. [`docs/web-ui-architecture.md`](docs/web-ui-architecture.md) maps the web UI's backend, API and frontend.
 
 ## License
 

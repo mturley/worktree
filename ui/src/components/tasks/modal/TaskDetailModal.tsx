@@ -79,7 +79,7 @@ export function TaskDetailModal() {
         closeOnClickOutside={!dirty}
         size="xl"
         fullScreen={fullScreen}
-        // In the menu bar app, opening and closing may widen the dropdown and
+        // In the mac app, opening and closing may widen the dropdown and
         // back (see useMacDropdownView), and a transition on top of that looks
         // bad. Opened in a dropdown already wide enough, it keeps its transition.
         transitionProps={resizesDropdown ? { duration: 0 } : undefined}

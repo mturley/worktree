@@ -75,7 +75,7 @@ function MiniColumn({ header, controls, children }: { header: ReactNode; control
 }
 
 /**
- * The macOS menu bar app's view: a header with the search bar, then the
+ * The mac app's view: a header with the search bar, then the
  * Activity and Tasks tabs (Activity first, the default), whose bar carries
  * the active tab's controls.
  *
@@ -207,7 +207,7 @@ export function MiniPage() {
           </Box>
           <Group gap="sm" wrap="nowrap">
             {/* Unreads only is with the activity feed's other toggles. Settings
-                stays out: the menu bar app has its own. */}
+                stays out: the mac app has its own. */}
             <HeaderActions settings={false} fullScreenLogs />
             <Button size="compact-xs" variant="default" onClick={() => openExternal("/")}>
               Open full UI ↗

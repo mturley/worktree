@@ -26,7 +26,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [])
   const close = useCallback(() => setOpened(false), [])
   const value = useMemo(() => open, [open])
-  // A ?settings deep link (from the menu bar app's "More settings in web UI")
+  // A ?settings deep link (from the mac app's "More settings in web UI")
   // opens the modal once, then drops the param so a reload does not reopen it.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)

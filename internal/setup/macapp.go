@@ -14,7 +14,7 @@ import (
 	"github.com/mturley/worktree/internal/ui"
 )
 
-// MacAppAction is what the menu bar app step does this run.
+// MacAppAction is what the mac app step does this run.
 type MacAppAction int
 
 const (
@@ -26,7 +26,10 @@ const (
 	MacAppKeep                               // installed, nothing to rebuild (or no tools to): ask to keep
 )
 
-const macAppKeepPrompt = "The worktree menu bar app is installed. Keep it?"
+const macAppKeepPrompt = "The worktree mac app is installed. Keep it?"
+
+// macAppInstallPrompt is the question offering a first install.
+const macAppInstallPrompt = "Install the worktree mac app?"
 
 type macAppState struct {
 	GOOS string
@@ -123,7 +126,7 @@ func runMacAppStep(a MacAppAction, d macAppDeps) error {
 	agent := filepath.Clean(d.Paths.LaunchAgent)
 
 	if a == MacAppOfferInstall {
-		if !d.Confirm("Install the worktree menu bar app?", true) {
+		if !d.Confirm(macAppInstallPrompt, true) {
 			return nil
 		}
 		if err := buildMacApp(app, d); err != nil {
@@ -160,9 +163,9 @@ func runMacAppStep(a MacAppAction, d macAppDeps) error {
 			return fmt.Errorf("restarting the app: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 		if gone {
-			fmt.Printf("  %s Restarted the menu bar app\n", ui.Green("✓"))
+			fmt.Printf("  %s Restarted the mac app\n", ui.Green("✓"))
 		} else {
-			fmt.Printf("  %s The old build of the menu bar app is still running; quit it and reopen %s\n",
+			fmt.Printf("  %s The old build of the mac app is still running; quit it and reopen %s\n",
 				ui.Yellow("!"), ui.ShortPath(app))
 		}
 	}
@@ -243,7 +246,7 @@ func pathExists(p string) bool {
 // whether there is anything.
 func PreviewMacAppUninstall(p macapp.Paths) (any bool) {
 	if pathExists(p.App) {
-		fmt.Printf("  • Remove the menu bar app: %s\n", ui.ShortPath(p.App))
+		fmt.Printf("  • Remove the mac app: %s\n", ui.ShortPath(p.App))
 		any = true
 	}
 	if pathExists(p.LaunchAgent) {
@@ -260,7 +263,7 @@ func UninstallMacApp(d macAppDeps) error {
 	if pathExists(app) || pathExists(agent) {
 		if macAppRunning(d) {
 			if !quitMacApp(d) {
-				fmt.Printf("  %s The menu bar app is still running; quit it yourself\n", ui.Yellow("!"))
+				fmt.Printf("  %s The mac app is still running; quit it yourself\n", ui.Yellow("!"))
 			}
 		}
 		// The agent is usually not loaded, so a failure here is expected.
@@ -278,7 +281,7 @@ func UninstallMacApp(d macAppDeps) error {
 	return nil
 }
 
-// MacAppUninstallPreview previews the real machine's menu bar app removal,
+// MacAppUninstallPreview previews the real machine's mac app removal,
 // under its own heading. False on non-macOS or when nothing is installed.
 func MacAppUninstallPreview() bool {
 	if runtime.GOOS != "darwin" {
@@ -292,5 +295,5 @@ func MacAppUninstallPreview() bool {
 	return PreviewMacAppUninstall(p)
 }
 
-// MacAppUninstall removes the real machine's menu bar app.
+// MacAppUninstall removes the real machine's mac app.
 func MacAppUninstall() error { return UninstallMacApp(defaultMacAppDeps()) }

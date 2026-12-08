@@ -20,7 +20,7 @@ var unreadCmd = &cobra.Command{
 	Long: "Show whether any worktree has unread activity, and how many unread events in all:\n" +
 		"the web UI's blinking tab, from the database, with no server or login needed.\n" +
 		"New activity only arrives while `worktree ui` is running and polling.\n\n" +
-		"The macOS menu bar app runs `worktree unread --json` as a backstop to the page.\n\n" +
+		"The mac app runs `worktree unread --json` as a backstop to the page.\n\n" +
 		"--by worktree|resource adds the count per worktree path or per type:id. A resource\n" +
 		"followed by two worktrees counts in both under --by worktree.\n\n" +
 		"Always exits 0, including when nothing is unread.",

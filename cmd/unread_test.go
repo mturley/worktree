@@ -164,7 +164,7 @@ func TestMarkReadFlagsAreExclusive(t *testing.T) {
 	}
 }
 
-// The menu bar app parses this output (internal/macapp/app/UnreadWatch.swift).
+// The mac app parses this output (internal/macapp/app/UnreadWatch.swift).
 func TestUnreadJSONShape(t *testing.T) {
 	seedUnreadPRAndSlack(t)
 	out, err := runCLI(t, "unread", "--json")

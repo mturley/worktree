@@ -159,15 +159,15 @@ func (p Plan) Preview() {
 	}
 	switch p.MacApp {
 	case MacAppOfferInstall:
-		fmt.Println("  • Offer to install the menu bar app (~/Applications/Worktree Menu Bar.app)")
+		fmt.Println("  • Offer to install the mac app (~/Applications/Worktree Menu Bar.app)")
 	case MacAppKeep:
-		fmt.Println("  • Ask whether to keep the menu bar app (removes it if not)")
+		fmt.Println("  • Ask whether to keep the mac app (removes it if not)")
 	case MacAppRebuild:
-		fmt.Println("  • Ask whether to keep the menu bar app, then rebuild it (its source changed)")
+		fmt.Println("  • Ask whether to keep the mac app, then rebuild it (its source changed)")
 	case MacAppNoSwiftc:
-		fmt.Println(ui.Dim("  — Install the Xcode Command Line Tools (xcode-select --install) to add the menu bar app"))
+		fmt.Println(ui.Dim("  — Install the Xcode Command Line Tools (xcode-select --install) to add the mac app"))
 	case MacAppSkipUnattended:
-		fmt.Println(ui.Dim("  — Menu bar app not installed; run worktree setup interactively to install it"))
+		fmt.Println(ui.Dim("  — Mac app not installed; run worktree setup interactively to install it"))
 	}
 	p.AgentSkills.Preview()
 	if !hasWork {
@@ -238,7 +238,7 @@ func (p Plan) Execute() error {
 
 	if p.MacApp == MacAppOfferInstall || p.MacApp == MacAppRebuild || p.MacApp == MacAppKeep {
 		if err := runMacAppStep(p.MacApp, defaultMacAppDeps()); err != nil {
-			fmt.Printf("  %s Menu bar app: %v\n", ui.Yellow("!"), err)
+			fmt.Printf("  %s Mac app: %v\n", ui.Yellow("!"), err)
 		}
 	}
 
@@ -392,7 +392,7 @@ func PreviewUninstall(rc ShellRC, configPath string) {
 }
 
 // ExecuteUninstall undoes setup. It acts on this machine's real brew
-// completions and menu bar app whatever HOME says, so tests must not call it;
+// completions and mac app whatever HOME says, so tests must not call it;
 // they call runAgentUninstall and the other steps' own functions.
 func ExecuteUninstall(rc ShellRC, configPath string) error {
 	// First, because a shell RC failure below returns early.
@@ -415,7 +415,7 @@ func ExecuteUninstall(rc ShellRC, configPath string) error {
 
 	if runtime.GOOS == "darwin" {
 		if err := UninstallMacApp(defaultMacAppDeps()); err != nil {
-			fmt.Printf("  %s Removing the menu bar app: %v\n", ui.Yellow("!"), err)
+			fmt.Printf("  %s Removing the mac app: %v\n", ui.Yellow("!"), err)
 		}
 	}
 

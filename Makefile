@@ -60,7 +60,7 @@ install: build stop-running
 	@echo "Installed $(INSTALL_DIR)/$(BINARY_NAME) (also available as wt)"
 	@$(INSTALL_DIR)/$(BINARY_NAME) setup $(if $(NONINTERACTIVE),--yes,)
 
-# Builds the macOS menu bar app into bin/ for development, pointed at the
+# Builds the mac app into bin/ for development, pointed at the
 # default port. For a dev server: go run ./internal/macapp/devbuild -url URL.
 # `worktree setup` builds the installed copy in ~/Applications. The dev bundle
 # shares the installed app's bundle ID and executable name, so setup's

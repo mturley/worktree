@@ -18,7 +18,7 @@ make install   # installs to /usr/local/bin + runs setup
                # and so does a server still alive after its SIGTERM: SIGKILL is only
                # ever sent because somebody chose Force.
 make dev       # runs the Go API + Vite dev server concurrently (needs mprocs, else prints manual instructions)
-make macapp     # builds the macOS menu bar app into bin/ (go run ./internal/macapp/devbuild; -url/-out flags)
+make macapp     # builds the mac app into bin/ (go run ./internal/macapp/devbuild; -url/-out flags)
 make build-pebble # builds the Pebble watch app (pebble/) into pebble/build/pebble.pbw (needs the pebble tool; CI builds it too)
 make test-pebble  # runs the Pebble app's tests: the PKJS Node suite and the host C suite (pebble/test/c)
 make clean     # removes bin/, ui/dist contents (keeps ui/dist/.gitkeep), ui/node_modules, pebble/build
@@ -222,7 +222,7 @@ minutes serially; it now runs most tests in parallel.
     `peek.go` reads a tab for the cmux tab's hover peek (`ReadScreen`,
     `Screenshot`, `MarkdownPath`); screenshots are temp files that never
     outlive their request — see `docs/web-ui-architecture.md` "Tab peek".
-  - `macapp` — the macOS menu bar app: embedded Swift source (`app/`, built with plain `swiftc`, no Xcode project) hosting the web UI's `/mini` page in an `NSPopover` web view. `Build`/`BuildWithURL` stage a bundle and swap it in; `SourceHash` is recorded in `Info.plist` so `worktree setup` (`internal/setup/macapp.go`) rebuilds only when the source changed; `LaunchAgentPlist` must match `app/LoginItem.swift` (a test compares them). `devbuild` backs `make macapp`. The app's unread icon has a backstop besides the page: it runs `worktree unread --json` (`webui.Server.AppUnread`, sharing `worktreeUnreadTotals` with `/api/worktrees`) every 15s. See `docs/web-ui-architecture.md` "Mini view and menu bar app".
+  - `macapp` — the mac app: embedded Swift source (`app/`, built with plain `swiftc`, no Xcode project) hosting the web UI's `/mini` page in an `NSPopover` web view. `Build`/`BuildWithURL` stage a bundle and swap it in; `SourceHash` is recorded in `Info.plist` so `worktree setup` (`internal/setup/macapp.go`) rebuilds only when the source changed; `LaunchAgentPlist` must match `app/LoginItem.swift` (a test compares them). `devbuild` backs `make macapp`. The app's unread icon has a backstop besides the page: it runs `worktree unread --json` (`webui.Server.AppUnread`, sharing `worktreeUnreadTotals` with `/api/worktrees`) every 15s. See `docs/web-ui-architecture.md` "Mini view and mac app".
   - `resourceurl` — the single URL→(type, id) detector, shared by `cmd`,
     `webui`, and `worktreenew`. Replaces webui's `inferResource`, which
     hand-copied `cmd/root.go`'s PR pattern with a "kept in sync" comment.

@@ -25,7 +25,7 @@ function handler(): MacHandler | undefined {
   return h && typeof h.postMessage === "function" ? h : undefined
 }
 
-/** Whether the page is hosted by the macOS menu bar app. */
+/** Whether the page is hosted by the mac app. */
 export function hasMacBridge(): boolean {
   return handler() !== undefined
 }

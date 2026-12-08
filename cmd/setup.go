@@ -26,7 +26,7 @@ func init() {
 	setupCmd.Flags().BoolVarP(&setupYes, "yes", "y", false,
 		"Run without asking: skip confirmations and answer every other question with its default")
 	setupCmd.Flags().BoolVar(&setupUninstall, "uninstall", false, "Remove worktree configuration")
-	setupCmd.Flags().BoolVar(&setupUninstallMacApp, "uninstall-mac-app", false, "Remove only the macOS menu bar app")
+	setupCmd.Flags().BoolVar(&setupUninstallMacApp, "uninstall-mac-app", false, "Remove only the mac app")
 	setupCmd.MarkFlagsMutuallyExclusive("uninstall", "uninstall-mac-app")
 	rootCmd.AddCommand(setupCmd)
 	setupSlackCmd.Flags().BoolVar(&setupSlackForce, "force", false,
@@ -140,11 +140,11 @@ func runUninstall(cfg config.Config) error {
 
 func runUninstallMacApp() error {
 	if runtime.GOOS != "darwin" {
-		fmt.Println("The menu bar app is macOS only.")
+		fmt.Println("The mac app is macOS only.")
 		return nil
 	}
 	if !setup.MacAppUninstallPreview() {
-		fmt.Println("The menu bar app is not installed.")
+		fmt.Println("The mac app is not installed.")
 		return nil
 	}
 	fmt.Println()
