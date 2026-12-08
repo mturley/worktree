@@ -129,9 +129,22 @@ func runMacAppStep(a MacAppAction, d macAppDeps) error {
 			return UninstallMacApp(d)
 		}
 		if a == MacAppKeep {
-			// Nothing is built, so an old bundle left beside a current new
-			// one is swept unconditionally.
-			removeOldMacApps(d)
+			// Nothing is built, so only sweep when the new bundle is there:
+			// otherwise the old one is the user's only app (no Swift
+			// toolchain to migrate it with).
+			if pathExists(filepath.Clean(d.Paths.App)) {
+				if err := refreshLaunchAgent(filepath.Clean(d.Paths.App), filepath.Clean(d.Paths.LaunchAgent)); err != nil {
+					return err
+				}
+				removeOldMacApps(d)
+			} else {
+				for _, old := range d.Paths.OldApps {
+					if pathExists(old) {
+						fmt.Printf("  %s The old %s can only be migrated once a Swift toolchain is installed\n",
+							ui.Yellow("!"), ui.ShortPath(filepath.Clean(old)))
+					}
+				}
+			}
 			return nil
 		}
 	}
@@ -163,12 +176,8 @@ func runMacAppStep(a MacAppAction, d macAppDeps) error {
 		return err
 	}
 	// Keep the login choice: only refresh a plist that already exists.
-	if cur, err := os.ReadFile(agent); err == nil {
-		if want := macapp.LaunchAgentPlist(app); !bytes.Equal(cur, want) {
-			if err := writeLaunchAgent(app, agent); err != nil {
-				return err
-			}
-		}
+	if err := refreshLaunchAgent(app, agent); err != nil {
+		return err
 	}
 	// Only now, with the new bundle in place and the login item pointing at
 	// it, is the old bundle safe to remove: a failed build above leaves the
@@ -187,6 +196,19 @@ func runMacAppStep(a MacAppAction, d macAppDeps) error {
 		}
 	}
 	return nil
+}
+
+// refreshLaunchAgent points an existing login item at app. It never creates
+// one: the user's login choice is kept.
+func refreshLaunchAgent(app, agent string) error {
+	cur, err := os.ReadFile(agent)
+	if err != nil {
+		return nil
+	}
+	if bytes.Equal(cur, macapp.LaunchAgentPlist(app)) {
+		return nil
+	}
+	return writeLaunchAgent(app, agent)
 }
 
 // removeOldMacApps deletes bundles under the old names. A failure only warns:

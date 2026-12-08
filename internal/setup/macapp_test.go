@@ -611,8 +611,8 @@ func TestUninstallRemovesOldAndNewBundles(t *testing.T) {
 	}
 }
 
+// Serial: captureStdout swaps os.Stdout.
 func TestRunMacAppKeepRemovesOldBundle(t *testing.T) {
-	t.Parallel()
 	f := &macFake{answers: []bool{true}}
 	d, p := newMacDeps(t, f)
 	old := p.OldApps[0]
@@ -625,14 +625,23 @@ func TestRunMacAppKeepRemovesOldBundle(t *testing.T) {
 	if err := os.WriteFile(marker, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A partial earlier migration left the login item on the old path.
+	if err := os.MkdirAll(filepath.Dir(p.LaunchAgent), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.LaunchAgent, macapp.LaunchAgentPlist(filepath.Clean(old)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	s := macAppState{GOOS: "darwin", HaveSwiftc: true, SourceHash: "new", Installed: true, OldInstalled: true, InstalledHash: "new"}
 	a := decideMacApp(s)
 	if a != MacAppKeep {
 		t.Fatalf("action = %v, want MacAppKeep", a)
 	}
-	if err := runMacAppStep(a, d); err != nil {
-		t.Fatal(err)
-	}
+	captureStdout(t, func() {
+		if err := runMacAppStep(a, d); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if pathExists(old) {
 		t.Error("old bundle still exists after Keep")
 	}
@@ -640,6 +649,36 @@ func TestRunMacAppKeepRemovesOldBundle(t *testing.T) {
 		t.Error("new bundle was touched")
 	}
 	if len(f.ran("swiftc")) != 0 {
+		t.Errorf("Keep built something: %v", f.calls)
+	}
+	data, _ := os.ReadFile(p.LaunchAgent)
+	if !bytes.Equal(data, macapp.LaunchAgentPlist(filepath.Clean(p.App))) {
+		t.Errorf("login item = %q, want it pointed at the new bundle", data)
+	}
+}
+
+// Serial: captureStdout swaps os.Stdout.
+func TestRunMacAppKeepLeavesOnlyOldBundle(t *testing.T) {
+	f := &macFake{answers: []bool{true}}
+	d, p := newMacDeps(t, f)
+	old := p.OldApps[0]
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := macAppState{GOOS: "darwin", HaveSwiftc: false, SourceHash: "new", OldInstalled: true}
+	a := decideMacApp(s)
+	if a != MacAppKeep {
+		t.Fatalf("action = %v, want MacAppKeep", a)
+	}
+	captureStdout(t, func() {
+		if err := runMacAppStep(a, d); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !pathExists(old) {
+		t.Error("the only installed app was deleted")
+	}
+	if pathExists(p.App) || len(f.ran("swiftc")) != 0 {
 		t.Errorf("Keep built something: %v", f.calls)
 	}
 }
