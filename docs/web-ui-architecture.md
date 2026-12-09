@@ -5044,7 +5044,7 @@ arriving from the home page does.
 
 **Modifier clicks on rows.** `useModifierOpen` (`hooks/useModifierOpen.tsx`)
 gives clickable `EventRow`s and `TaskRow`s two extra clicks. Cmd+click, on
-`/mini` only, goes straight to the same `fullUiLink` URL via `openExternal`
+`/mini` only, goes straight to the same `fullUiLink` URL via `openFullUi`
 without opening the modal. Shift+click, in both UIs, switches cmux
 (`api.cmuxSelect`) to the first workspace matching the event's `worktree_paths`
 or the task's `taskWorktreePaths`, in order; with cmux unavailable or no
@@ -5057,8 +5057,8 @@ to say (a cut-off title, or a modifier hint).
 
 **Staying inside /mini.** The router uses `useMiniLocation`
 (`lib/miniMode.ts`): navigation to `/mini` itself (the task modal's `?task=`)
-happens in place, anything else calls `openExternal`, which posts `open` to the
-app (default browser) or, outside the app, `window.open`. So `/mini` also works
+happens in place, anything else calls `openFullUi`, which posts `open` to the
+app (a steer) or, outside the app, `window.open`. So `/mini` also works
 in an ordinary browser tab. The hook's returned tuple and `navigate` are
 referentially stable because the task modal lists `navigate` in effect deps.
 The app additionally sends link-activated navigations away from `/mini` to the
@@ -5075,12 +5075,26 @@ API, so skipping `useTabPresence` alone would not be enough.
 | Message | Sent by | Effect in the app |
 |---|---|---|
 | `unread {unread, count}` | `useMacUnreadBridge`, from `unreadBadge(useWorktrees().data)` | starts/stops the blue blink |
-| `open {url}` | `openExternal` | opens the URL in the default browser |
+| `open {url}` | `openFullUi` (`lib/miniMode.ts`) | "take me to the full UI": steers the front window there (see "Steering"). A URL **not** on the server origin goes to the browser instead |
 | `ready` | `MiniPage` on mount | clears the disconnected / needs-login icon |
 | `login` | `LoginPage` | needs-login icon |
 | `unreachable` | `ServerUnreachable` | disconnected icon |
 | `view {view, taskOpen}` | `useMacDropdownView`: `collapsed` or `expanded`, and whether a task is open | moves the dropdown to that mode's size, at least 768 wide while a task is open (see "Dropdown sizes") |
 | `close` | `MiniPage`'s `SearchBar` `onEscapeIdle`: Esc with no modal, menu or suggestions open and nothing to clear | closes the panel, unless "Close dropdown on Esc" is off |
+
+**Messages are routed per web view.** The same `worktree` handler name is
+registered on the dropdown's web view and on every full window's, so
+`AppDelegate.userContentController` dispatches on `message.webView` identity
+(against the dropdown's own web view):
+
+- **The dropdown's page only** — `view`, `close`, `unread`, `ready`. They size
+  the dropdown and move the status icon, and a window must be able to do
+  neither, so they are dropped from any other web view.
+- **Any web view** — `login` and `unreachable`. They are true statements about
+  the one shared server, and the full app renders both screens (`App.tsx` posts
+  `unreachable`, `LoginPage.tsx` posts `login`), so a window noticing the
+  server is down is news the icon should carry. Accepting them is deliberate.
+- **Any web view** — `open`. Either surface may ask for the full UI.
 
 When a load fails at the network level there is no page to count down, so
 the app shows its own native view (`OfflineView`), with no countdown. It loads
@@ -5183,6 +5197,54 @@ of spawning another near-identical browser tab.
 - **MRU order comes from `NSWindow.didBecomeKeyNotification`**, which the
   manager observes, not from creation order: `front` is the window Mike last
   used and is the steer target. Closing one drops it from the list.
+- **Steering** (`WindowManager.steer(toPath:)`) is the point of the app owning
+  windows: it takes the MRU head to a server-relative path **in place**, so the
+  React app, its `/api/stream` connection and its follow-cmux state all
+  survive. With no window open it opens one on that URL.
+  - The page side is `window.__worktreeNavigate(path)`, installed by
+    `useMacNavigateHook` inside the Router in the **full** app only (never
+    `MiniApp`) and **deleted** on unmount. It navigates through the router's
+    navigate — a `pushState`, which keeps the `home=` param and whose entry
+    lands in `WKWebView.backForwardList`, so the window's Back and Forward
+    cover a steer exactly as they cover a click. It returns true when the
+    window ends up at `path` (it navigated, or was already there) and false
+    when it raised its own prompt instead (see "A steer never destroys work"
+    below).
+  - **The hook is feature-detected, never inferred from the load state.**
+    `FullWindow.navigate(toPath:completion:)` evaluates one script that probes
+    `typeof window.__worktreeNavigate === "function"` **and** calls it, in a
+    single round trip — two would leave a gap in which the page could reload
+    out from under the answer. "Has finished loading the server origin" is also
+    true of the login page and of a window whose `OfflineView` is up over a
+    blanked web view (`LoginPage` and `ServerUnreachable` sit above `FullApp`
+    in `App.tsx`), and neither has the hook, so a steer aimed at the load state
+    would be silently swallowed there.
+  - The result is **three-valued** on purpose, so the page's "I am asking the
+    user" can never be read as "I could not steer": `navigated` (refresh the
+    toolbar; a same-document navigation fires no delegate callback),
+    `prompted` (**do nothing** — the steer is dropped, not queued and never
+    turned into a load, which would destroy the very work the prompt guards),
+    `noHook` (`webView.load` the URL, which covers a booting, logged-out or
+    offline window — each lands on the steered URL once it recovers). A JS
+    error, or no page at all, answers nil and counts as `noHook`.
+  - **The target is raised** — deminiaturized and `makeKeyAndOrderFront`,
+    before the navigate, since the page may answer with a prompt and a prompt
+    down in the Dock is no prompt. A steer is an explicit action and must land
+    visibly, so the MRU list is **never** filtered by visibility or Space: a
+    minimised window is still the window Mike last used, and a steer that
+    appeared to do nothing would be worse than a Space switch.
+  - Who steers: the status item's "Open full UI" (`/`) and "Settings"
+    (`/?settings`), and the `open` bridge message — whose URL the app
+    **re-checks against the server origin**, because the message is a
+    general-purpose channel and a future caller must not be able to put a
+    third-party URL inside an app window; anything else goes to `NSWorkspace`.
+    A server-origin `target=_blank` opens a new window instead, which is the
+    natural answer there.
+- **A steer never destroys work.** The navigate hook checks
+  `hasUnsavedChanges()` and `modalOpen()` (shared with `CmuxFollower`) before
+  navigating, and otherwise renders its own prompt offering to go anyway or
+  stay put. Declining leaves the window exactly where it was and, unlike the
+  follower's prompt, touches no setting.
 - **Activation policy.** Launch stays dockless (`LSUIElement`, `.accessory`,
   no window). The first window switches the app to `.regular` — Dock icon, app
   switcher, menu bar — and closing the last switches back to `.accessory`. An

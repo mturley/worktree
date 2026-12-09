@@ -83,20 +83,46 @@ final class WindowManager {
     /// carry a query), opening one if none is open, and raises it.
     ///
     /// Navigating the page in place keeps the React app, its stream and its
-    /// follow-cmux state alive; `FullWindow.navigate` says whether it could,
-    /// and a window that is still booting, logged out or offline falls back to
-    /// a plain load and lands on the steered URL once it recovers.
+    /// follow-cmux state alive. `FullWindow.navigate` says what the page did
+    /// with it: a window that is still booting, logged out or offline has no
+    /// navigate hook and falls back to a plain load, landing on the steered
+    /// URL once it recovers, while a page that raised a prompt instead keeps
+    /// the window exactly where it was.
+    ///
+    /// The MRU head is the target whatever it is showing and wherever it is:
+    /// the list is never filtered by visibility or Space, and a minimised
+    /// window is deminiaturized rather than skipped — it is the window the
+    /// user last used, and a steer that appeared to do nothing would be worse
+    /// than a Space switch.
+    ///
+    /// The target is raised **before** the navigate, not after: the page may
+    /// answer by putting up its unsaved-changes prompt, and a prompt behind
+    /// another app or down in the Dock is no prompt at all. It also lands the
+    /// window at once instead of after a round trip into the page.
     func steer(toPath path: String) {
         let url = resolve(path)
         guard let window = front else {
             open(url)
             return
         }
-        if !window.navigate(toPath: path) {
-            window.load(url)
-        }
-        window.refreshChromeSoon()
         raise(window)
+        window.navigate(toPath: path) { [weak window] result in
+            guard let window else { return } // closed while the page answered
+            switch result {
+            case .navigated:
+                // A same-document navigation fires no navigation callback, so
+                // back/forward enablement is refreshed by hand.
+                window.refreshChromeSoon()
+            case .prompted:
+                // The page is asking, and declining must leave the window
+                // exactly where it is: the steer is dropped, not queued and
+                // not turned into a load, which would destroy the work the
+                // prompt exists to protect.
+                break
+            case .noHook:
+                window.load(url)
+            }
+        }
     }
 
     /// The server came back: every offline window reloads where it was.

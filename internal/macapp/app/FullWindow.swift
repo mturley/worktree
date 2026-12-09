@@ -148,15 +148,67 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         NSWorkspace.shared.open(url)
     }
 
-    /// Navigates the page in place through the hook it installs
-    /// (`window.__worktreeNavigate`), returning whether it did. Task 10 fills
-    /// this in: it must feature-detect the hook rather than infer it from the
-    /// load state, which is also true of the login page and of an offline
-    /// window, neither of which has it. Until then every steer falls back to
-    /// `load`.
-    func navigate(toPath path: String) -> Bool {
-        _ = path
-        return false
+    /// What a steer did to the page.
+    enum NavigateResult {
+        /// The page navigated in place, or was already at the path.
+        case navigated
+        /// The page has the hook and raised its own prompt instead (unsaved
+        /// edits, or a modal open). The steer is **dropped**, never turned
+        /// into a load: a load would destroy exactly the work the prompt is
+        /// guarding, and the user is being asked rather than refused.
+        case prompted
+        /// This page has no hook, so it cannot be steered: it is still
+        /// booting, it is the login page, or it is the blank page under the
+        /// offline view. The caller loads the URL instead.
+        case noHook
+    }
+
+    /// Navigates the page in place through the hook the full app installs
+    /// (`window.__worktreeNavigate`), which is a `pushState` — the React app,
+    /// its `/api/stream` connection and its follow-cmux state all stay alive,
+    /// and the entry lands in the back-forward list, so the window's Back
+    /// covers a steer as well as an ordinary click.
+    ///
+    /// The hook is **feature-detected**, not inferred from the load state:
+    /// "has finished loading the server origin" is also true of the login page
+    /// and of a window whose offline view is up over a blanked web view
+    /// (`LoginPage` and `ServerUnreachable` sit above `FullApp` in the page's
+    /// `App.tsx`), and neither has the hook — a steer aimed at the load state
+    /// would be silently swallowed by those.
+    ///
+    /// The probe and the navigate are **one** `evaluateJavaScript`: two round
+    /// trips would leave a gap in which the page could reload out from under
+    /// the answer, and there is no decision to take between them. The result is
+    /// three-valued precisely so `prompted` cannot be mistaken for "could not
+    /// steer" and turned into a load.
+    func navigate(toPath path: String, completion: @escaping @MainActor (NavigateResult) -> Void) {
+        let script = """
+        (function() {
+          if (typeof window.__worktreeNavigate !== "function") return "noHook";
+          return window.__worktreeNavigate(\(FullWindow.jsString(path))) ? "navigated" : "prompted";
+        })()
+        """
+        webView.evaluateJavaScript(script) { value, _ in
+            // An error — no page, or no JS context yet — answers nil, which is
+            // a page that cannot be steered: the same as having no hook.
+            let result: NavigateResult
+            switch value as? String {
+            case "navigated": result = .navigated
+            case "prompted": result = .prompted
+            default: result = .noHook
+            }
+            Task { @MainActor in completion(result) }
+        }
+    }
+
+    /// `s` as a JavaScript string literal, so nothing inside a path can alter
+    /// the script around it. JSON escapes a slash as `\/`, which JavaScript
+    /// reads back as a plain `/`, so a path arrives at the hook unchanged.
+    private static func jsString(_ s: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: s,
+                                                     options: [.fragmentsAllowed]),
+              let json = String(data: data, encoding: .utf8) else { return "\"\"" }
+        return json
     }
 
     /// Brings the window to the front, out of the Dock if it was minimised.
@@ -285,8 +337,8 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     }
 
     /// Now and shortly after, as a backstop for the moves that produce no
-    /// navigation callback at all: walking a pushState entry and (once Task 10
-    /// lands) steering in place are same-document navigations. KVO on `url`
+    /// navigation callback at all: walking a pushState entry and steering in
+    /// place are both same-document navigations. KVO on `url`
     /// is what actually covers those; this only catches a quiet KVO, and
     /// cannot be relied on alone because a move that lands later than the
     /// delay would outrun it. The flags are read from the web view either way,

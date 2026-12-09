@@ -265,6 +265,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
         panel.close()
     }
 
+    /// The `open` bridge message: "take me to the full UI", in a window the
+    /// app owns rather than a new browser tab.
+    ///
+    /// The origin is **still checked**. Every caller today passes a
+    /// server-origin path (external PR/Jira/Slack links are plain links and go
+    /// to the browser through the navigation policy instead), but this message
+    /// is a general-purpose channel and a future caller must not be able to
+    /// put a third-party URL inside an app window. Anything not on the server
+    /// origin goes to the browser, as a link would; anything the app does not
+    /// hand to the system is dropped.
+    private func steer(to url: URL) {
+        guard isServerOrigin(url) else {
+            if opensExternally(url) { openInBrowser(url) }
+            return
+        }
+        panel.close()
+        windows.steer(toPath: serverPath(url))
+    }
+
     // MARK: - Loading
 
     /// Loads /mini, keeping the current /mini URL (such as ?task=…), or the
@@ -281,9 +300,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     /// Whether url is the server's /mini page (any query or fragment). Exactly
     /// the path /mini, as the page's own isMiniRoute accepts.
     private func isMini(_ url: URL) -> Bool {
-        guard url.scheme == serverURL.scheme, url.host == serverURL.host,
-              url.port == serverURL.port else { return false }
-        return url.path == "/mini"
+        isServerOrigin(url) && url.path == "/mini"
+    }
+
+    /// Whether url is on the web UI server: scheme, host and port all equal.
+    private func isServerOrigin(_ url: URL) -> Bool {
+        url.scheme == serverURL.scheme && url.host == serverURL.host && url.port == serverURL.port
+    }
+
+    /// url as the server-relative path a steer takes — path, query and
+    /// fragment, with nothing of the origin left in it.
+    private func serverPath(_ url: URL) -> String {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return "/" }
+        parts.scheme = nil
+        parts.host = nil
+        parts.port = nil
+        parts.user = nil
+        parts.password = nil
+        let path = parts.string ?? ""
+        // "?settings" with an empty path, and the empty string itself, must
+        // still name the server's home page.
+        return path.hasPrefix("/") ? path : "/" + path
     }
 
     /// The schemes the app hands to the system: everything else is dropped.
@@ -353,33 +390,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
 
     // MARK: - Bridge
 
+    /// The page's messages, routed on **which web view** sent them: the full
+    /// app shares most of its code with the dropdown's /mini page, so it does
+    /// send some of the same things.
+    ///
+    /// - **The dropdown's own page only** — `view`, `close`, `unread`, `ready`:
+    ///   they size the dropdown and move the status icon, and a window must be
+    ///   able to do neither, so they are dropped from any other web view.
+    /// - **Any web view** — `login` and `unreachable`: true statements about
+    ///   the one shared server (the page's `App.tsx` posts `unreachable` and
+    ///   `LoginPage.tsx` posts `login`, and the full app renders both), so a
+    ///   window noticing the server is down is news the icon should carry.
+    /// - **Any web view** — `open`: "take me to the full UI", from either
+    ///   surface.
     func userContentController(_ controller: WKUserContentController,
                                didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else {
             return
         }
+        // Identity, not kind: every surface registers the same handler name.
+        let fromDropdown = message.webView === webView
         switch type {
         case "unread":
-            guard let unread = body["unread"] as? Bool else { return }
+            guard fromDropdown, let unread = body["unread"] as? Bool else { return }
             lastUnread = unread
             icon.state = unread ? .unread : .resting
         case "ready":
+            guard fromDropdown else { return }
             // Restore what the page last said; with nothing said yet, leave
             // the icon alone until its first unread report arrives.
             if let unread = lastUnread { icon.state = unread ? .unread : .resting }
         case "close":
-            guard closeOnEsc else { return }
+            guard fromDropdown, closeOnEsc else { return }
             panel.close()
         case "view":
-            guard let name = body["view"] as? String, let view = DropdownView(rawValue: name) else { return }
+            guard fromDropdown, let name = body["view"] as? String,
+                  let view = DropdownView(rawValue: name) else { return }
             setView(view, taskOpen: body["taskOpen"] as? Bool ?? false)
         case "login":
             icon.state = .needsLogin
         case "open":
-            if let s = body["url"] as? String, let url = URL(string: s),
-               url.scheme == "http" || url.scheme == "https" {
-                openInBrowser(url)
-            }
+            guard let s = body["url"] as? String, let url = URL(string: s) else { return }
+            steer(to: url)
         case "unreachable":
             // The page shows its own countdown and reloads itself; if that
             // reload fails at the network level, didFailProvisionalNavigation
