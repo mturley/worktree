@@ -218,6 +218,85 @@ final class StatusIcon {
         return path
     }
 
+    /// Something went wrong drawing the app icon. Only --write-iconset can
+    /// hit this; the menu bar glyphs are drawn by AppKit's own handler.
+    enum IconError: Error, CustomStringConvertible {
+        case draw(String)
+
+        var description: String {
+            switch self {
+            case .draw(let name): "could not draw \(name)"
+            }
+        }
+    }
+
+    /// favicon.svg's corner radius, as a fraction of the tile's side
+    /// (rx="14" on a 64×64 viewBox).
+    private static let cornerFraction: CGFloat = 14 / 64
+
+    /// The app's own icon: favicon.svg at `size` points — the purple tile,
+    /// its corners rounded in the favicon's proportion, with the white
+    /// monogram drawn full-bleed exactly as the favicon places it.
+    ///
+    /// Drawn into a bitmap, not through a window, so it works from a plain
+    /// command-line run (see writeIconset).
+    static func appIcon(size: CGFloat) -> NSImage {
+        let pixels = max(1, Int(size.rounded()))
+        let image = NSImage(size: NSSize(width: CGFloat(pixels), height: CGFloat(pixels)))
+        if let rep = appIconRep(pixels: pixels) { image.addRepresentation(rep) }
+        return image
+    }
+
+    /// One pixel-exact representation of the app icon, or nil if AppKit
+    /// refuses the bitmap.
+    private static func appIconRep(pixels: Int) -> NSBitmapImageRep? {
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+            let ctx = NSGraphicsContext(bitmapImageRep: rep)
+        else { return nil }
+        // Points and pixels are one and the same here: every iconset entry is
+        // drawn at its own pixel count rather than scaled from one image.
+        rep.size = NSSize(width: CGFloat(pixels), height: CGFloat(pixels))
+        let saved = NSGraphicsContext.current
+        NSGraphicsContext.current = ctx
+        let rect = NSRect(x: 0, y: 0, width: CGFloat(pixels), height: CGFloat(pixels))
+        let radius = rect.width * cornerFraction
+        faviconPurple.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        NSColor.white.setFill()
+        monogram(in: rect).fill()
+        ctx.flushGraphics()
+        NSGraphicsContext.current = saved
+        return rep
+    }
+
+    /// The images `iconutil -c icns` expects, by iconset filename and the
+    /// pixel count each is drawn at.
+    private static let iconsetEntries: [(name: String, pixels: Int)] = [
+        ("icon_16x16", 16), ("icon_16x16@2x", 32),
+        ("icon_32x32", 32), ("icon_32x32@2x", 64),
+        ("icon_128x128", 128), ("icon_128x128@2x", 256),
+        ("icon_256x256", 256), ("icon_256x256@2x", 512),
+        ("icon_512x512", 512), ("icon_512x512@2x", 1024),
+    ]
+
+    /// Writes an .iconset directory for `iconutil -c icns`. This is what the
+    /// build runs the executable for (`--write-iconset`): it draws offscreen
+    /// and touches no NSApplication, so a build never puts anything on the
+    /// user's screen.
+    static func writeIconset(to dir: String) throws {
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let base = URL(fileURLWithPath: dir, isDirectory: true)
+        for entry in iconsetEntries {
+            guard let rep = appIcon(size: CGFloat(entry.pixels)).representations.first as? NSBitmapImageRep,
+                  let png = rep.representation(using: .png, properties: [:])
+            else { throw IconError.draw(entry.name) }
+            try png.write(to: base.appendingPathComponent(entry.name + ".png"))
+        }
+    }
+
     private enum Tile {
         /// A stroked frame around the monogram.
         case outline

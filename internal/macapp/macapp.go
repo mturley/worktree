@@ -41,6 +41,9 @@ const (
 	AppName = "Worktree.app"
 	// ExecName is the executable inside Contents/MacOS.
 	ExecName = "WorktreeMenuBar"
+	// iconFile is the .icns build.go packs into Contents/Resources, named by
+	// the bundle's CFBundleIconFile.
+	iconFile = "Worktree.icns"
 	// ServerURL is the web UI's loopback address, from config.DefaultHTTPPort
 	// (a test holds the two together; Go cannot format an int into a const).
 	ServerURL = "http://127.0.0.1:8475"

@@ -72,6 +72,9 @@ func BuildWithURL(fsys fs.FS, appPath, serverURL string, run Runner) error {
 	if out, err := run("swiftc", args...); err != nil {
 		return fmt.Errorf("swiftc: %w\n%s", err, strings.TrimSpace(string(out)))
 	}
+	if err := buildIcon(filepath.Join(macOS, ExecName), staging, run); err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(staging, "Contents", "Info.plist"), plist, 0o644); err != nil {
 		return err
 	}
@@ -85,6 +88,42 @@ func BuildWithURL(fsys fs.FS, appPath, serverURL string, run Runner) error {
 		return err
 	}
 	return swapIn(staging, appPath)
+}
+
+// buildIcon gives the staged bundle its icon. The app draws it itself, from
+// the same favicon monogram as the menu bar glyph, so the icon can never
+// drift from the favicon and no SVG rasteriser is needed: exec is the
+// executable swiftc has just written, and `--write-iconset` makes it draw the
+// ten sizes offscreen and exit without starting an app. iconutil then packs
+// them into Contents/Resources.
+//
+// Any failure here fails the whole build. A bundle that shipped without its
+// icon would have the same SourceHash as one with it, so `worktree setup`
+// would never rebuild it.
+func buildIcon(exec, staging string, run Runner) error {
+	// iconutil only accepts a directory named *.iconset.
+	iconset, err := os.MkdirTemp("", "worktree-menubar-*.iconset")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(iconset)
+	if out, err := run(exec, "--write-iconset", iconset); err != nil {
+		return fmt.Errorf("drawing the app icon: %w\n%s", err, strings.TrimSpace(string(out)))
+	}
+	resources := filepath.Join(staging, "Contents", "Resources")
+	if err := os.MkdirAll(resources, 0o755); err != nil {
+		return err
+	}
+	icns := filepath.Join(resources, iconFile)
+	if out, err := run("iconutil", "-c", "icns", "-o", icns, iconset); err != nil {
+		return fmt.Errorf("iconutil: %w\n%s", err, strings.TrimSpace(string(out)))
+	}
+	// iconutil has been known to exit 0 having written nothing usable, which
+	// would leave CFBundleIconFile pointing at an empty file.
+	if info, err := os.Stat(icns); err != nil || info.Size() == 0 {
+		return fmt.Errorf("iconutil exited 0 but wrote no %s", iconFile)
+	}
+	return nil
 }
 
 func renderPlist(fsys fs.FS, serverURL, hash string) ([]byte, error) {

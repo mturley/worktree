@@ -56,17 +56,19 @@ func (f *macFake) run(name string, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, append([]string{name}, args...))
+	// The build draws the bundle's icon by running the executable it has just
+	// compiled; stand in for that rather than exec a fake binary.
+	if len(args) == 2 && args[0] == "--write-iconset" {
+		return nil, os.WriteFile(filepath.Join(args[1], "icon_16x16.png"), []byte("png"), 0o644)
+	}
 	switch name {
 	case "swiftc":
 		if f.buildErr != nil {
 			return []byte("boom"), f.buildErr
 		}
-		for i, a := range args {
-			if a == "-o" && i+1 < len(args) {
-				return nil, os.WriteFile(args[i+1], []byte("binary"), 0o755)
-			}
-		}
-		return nil, errors.New("no -o")
+		return nil, writeDashO(args, "binary")
+	case "iconutil":
+		return nil, writeDashO(args, "icns")
 	case "pgrep":
 		if f.running {
 			return []byte("123\n"), nil
@@ -78,6 +80,18 @@ func (f *macFake) run(name string, args ...string) ([]byte, error) {
 		}
 	}
 	return nil, nil
+}
+
+// writeDashO creates the file the -o flag in args names, as swiftc and
+// iconutil both do. 0o755 because swiftc's output is an executable; nothing
+// here cares about the mode of iconutil's.
+func writeDashO(args []string, content string) error {
+	for i, a := range args {
+		if a == "-o" && i+1 < len(args) {
+			return os.WriteFile(args[i+1], []byte(content), 0o755)
+		}
+	}
+	return errors.New("no -o")
 }
 
 func (f *macFake) confirm(p string, def bool) bool {

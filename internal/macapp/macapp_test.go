@@ -130,12 +130,18 @@ func TestInstalledHash(t *testing.T) {
 	}
 }
 
-// fakeSwiftc records its arguments and creates the file named after -o.
+// fakeSwiftc records its arguments and stands in for every command Build
+// runs: swiftc and iconutil write the file named after -o, the built
+// executable's --write-iconset run fills the iconset directory, and codesign
+// does nothing.
 func fakeSwiftc(calls *[][]string) Runner {
 	return func(name string, args ...string) ([]byte, error) {
 		*calls = append(*calls, append([]string{name}, args...))
 		if name == "codesign" {
 			return nil, nil
+		}
+		if len(args) == 2 && args[0] == "--write-iconset" {
+			return nil, os.WriteFile(filepath.Join(args[1], "icon_16x16.png"), []byte("png"), 0o644)
 		}
 		for i, a := range args {
 			if a == "-o" && i+1 < len(args) {
@@ -146,6 +152,19 @@ func fakeSwiftc(calls *[][]string) Runner {
 	}
 }
 
+// commandNames is the runner's calls reduced to the command each ran.
+func commandNames(calls [][]string) []string {
+	var out []string
+	for _, c := range calls {
+		out = append(out, filepath.Base(c[0]))
+	}
+	return out
+}
+
+// buildCommands is what a successful Build runs, in order: compile, draw the
+// icon with what was just compiled, pack it, then sign the finished bundle.
+var buildCommands = []string{"swiftc", ExecName, "iconutil", "codesign"}
+
 func TestBuildRunsSwiftcAndWritesPlist(t *testing.T) {
 	t.Parallel()
 	fsys := sampleFS()
@@ -154,8 +173,8 @@ func TestBuildRunsSwiftcAndWritesPlist(t *testing.T) {
 	if err := Build(fsys, app, fakeSwiftc(&calls)); err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if len(calls) != 2 || calls[1][0] != "codesign" {
-		t.Fatalf("runner called %d times, want swiftc then codesign: %v", len(calls), calls)
+	if got := commandNames(calls); !slices.Equal(got, buildCommands) {
+		t.Fatalf("commands = %v, want %v", got, buildCommands)
 	}
 	args := calls[0]
 	if len(args) < 4 || !slices.Equal(args[:3], []string{"swiftc", "-O", "-o"}) {
@@ -346,10 +365,10 @@ func TestBuildSignsBundleWithBundleID(t *testing.T) {
 	if err := Build(sampleFS(), app, fakeSwiftc(&calls)); err != nil {
 		t.Fatal(err)
 	}
-	if len(calls) != 2 || calls[0][0] != "swiftc" || calls[1][0] != "codesign" {
-		t.Fatalf("calls = %v, want swiftc then codesign", calls)
+	if got := commandNames(calls); !slices.Equal(got, buildCommands) {
+		t.Fatalf("commands = %v, want %v", got, buildCommands)
 	}
-	got := calls[1][1:]
+	got := calls[3][1:]
 	if len(got) != 6 || strings.Join(got[:5], " ") != "--force -s - -i "+BundleID {
 		t.Fatalf("codesign args = %v", got)
 	}
@@ -421,9 +440,150 @@ func TestEmbeddedPlistNames(t *testing.T) {
 		// executable name is what setup's pgrep -x matches.
 		"CFBundleIdentifier": "me.turley.worktree.menubar",
 		"CFBundleExecutable": "WorktreeMenuBar",
+		// What build.go names the .icns it packs into Contents/Resources.
+		"CFBundleIconFile": iconFile,
 	} {
 		if got := plistString(t, plist, key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+// The bundle gets an icon drawn by the app itself: build.go runs the
+// executable swiftc just produced with --write-iconset and packs the result
+// with iconutil, before the bundle is signed so the signature covers it.
+func TestBuildWritesAnAppIcon(t *testing.T) {
+	t.Parallel()
+	app := filepath.Join(t.TempDir(), AppName)
+	var calls [][]string
+	if err := Build(sampleFS(), app, fakeSwiftc(&calls)); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if got := commandNames(calls); !slices.Equal(got, buildCommands) {
+		t.Fatalf("commands = %v, want %v", got, buildCommands)
+	}
+
+	// The icon is drawn by the executable swiftc wrote, not by some other copy.
+	icon := calls[1]
+	wantExec := filepath.Join(filepath.Dir(calls[0][3]), ExecName)
+	if icon[0] != wantExec {
+		t.Errorf("icon drawn by %q, want the freshly built %q", icon[0], wantExec)
+	}
+	if len(icon) != 3 || icon[1] != "--write-iconset" {
+		t.Fatalf("icon args = %v, want --write-iconset <dir>", icon)
+	}
+	iconset := icon[2]
+	if filepath.Ext(iconset) != ".iconset" {
+		t.Errorf("iconset dir = %q, want a *.iconset directory (iconutil requires it)", iconset)
+	}
+
+	// iconutil packs that directory into the bundle's Resources.
+	icns := filepath.Join(app, "Contents", "Resources", iconFile)
+	wantArgs := []string{"iconutil", "-c", "icns", "-o"}
+	if !slices.Equal(calls[2][:4], wantArgs) || calls[2][5] != iconset {
+		t.Fatalf("iconutil args = %v, want %v <icns> %s", calls[2], wantArgs, iconset)
+	}
+	if _, err := os.Stat(icns); err != nil {
+		t.Errorf("%s not in the bundle: %v", iconFile, err)
+	}
+	// Nothing is left in the staged bundle but the icon's final home.
+	if _, err := os.Stat(iconset); !os.IsNotExist(err) {
+		t.Errorf("the temporary iconset survived the build: %v", err)
+	}
+}
+
+// A bundle whose icon could not be built must not ship: the source hash would
+// be unchanged, so setup would never rebuild it.
+func TestBuildFailsWhenTheIconFails(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, breaks, want string
+	}{
+		{"drawing", ExecName, "--write-iconset"},
+		{"iconutil", "iconutil", "iconutil"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			app := filepath.Join(t.TempDir(), AppName)
+			if err := os.MkdirAll(app, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			marker := filepath.Join(app, "marker")
+			if err := os.WriteFile(marker, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var calls [][]string
+			ok := fakeSwiftc(&calls)
+			run := func(name string, args ...string) ([]byte, error) {
+				if filepath.Base(name) == tc.breaks {
+					return []byte("icon boom"), errors.New("exit 1")
+				}
+				return ok(name, args...)
+			}
+			err := Build(sampleFS(), app, run)
+			if err == nil || !strings.Contains(err.Error(), "icon boom") {
+				t.Fatalf("err = %v, want a failure carrying the command's output", err)
+			}
+			if names := commandNames(calls); slices.Contains(names, "codesign") {
+				t.Errorf("the bundle was signed anyway: %v", names)
+			}
+			if _, err := os.Stat(marker); err != nil {
+				t.Errorf("old app was touched: %v", err)
+			}
+			if entries, _ := os.ReadDir(filepath.Dir(app)); len(entries) != 1 {
+				t.Errorf("staging left behind: %v", entries)
+			}
+		})
+	}
+}
+
+// iconutil can exit 0 without writing anything readable; that must fail too,
+// rather than ship a bundle whose CFBundleIconFile points at nothing.
+func TestBuildFailsWhenIconutilWritesNothing(t *testing.T) {
+	t.Parallel()
+	app := filepath.Join(t.TempDir(), AppName)
+	var calls [][]string
+	ok := fakeSwiftc(&calls)
+	run := func(name string, args ...string) ([]byte, error) {
+		if name == "iconutil" {
+			return nil, nil // exits 0, writes no .icns
+		}
+		return ok(name, args...)
+	}
+	err := Build(sampleFS(), app, run)
+	if err == nil || !strings.Contains(err.Error(), iconFile) {
+		t.Fatalf("err = %v, want a complaint about the missing %s", err, iconFile)
+	}
+	if _, err := os.Stat(app); !os.IsNotExist(err) {
+		t.Errorf("a bundle was installed without an icon: %v", err)
+	}
+}
+
+// The app icon is the favicon's tile, so its colour and corner radius are
+// read off ui/public/favicon.svg here the way TestMonogramMatchesFavicon
+// reads its path: the icon cannot drift from the favicon without this failing.
+func TestAppIconTileMatchesFavicon(t *testing.T) {
+	t.Parallel()
+	svg, err := os.ReadFile(filepath.Join("..", "..", "ui", "public", "favicon.svg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rect := regexp.MustCompile(`<rect width="(\d+)"[^>]*\brx="(\d+)"[^>]*\bfill="#([0-9a-f]{6})"`).FindSubmatch(svg)
+	if rect == nil {
+		t.Fatal("favicon.svg has no tile <rect> with a width, rx and fill")
+	}
+	swift, err := fs.ReadFile(Source, "StatusIcon.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	radius := "CGFloat = " + string(rect[2]) + " / " + string(rect[1])
+	if !strings.Contains(string(swift), radius) {
+		t.Errorf("StatusIcon.swift's cornerFraction is not %q; favicon.svg's tile changed", radius)
+	}
+	hex := string(rect[3])
+	for _, channel := range []string{hex[0:2], hex[2:4], hex[4:6]} {
+		if !strings.Contains(string(swift), "0x"+channel+" / 255.0") {
+			t.Errorf("StatusIcon.swift's faviconPurple has no 0x%s channel; favicon.svg's tile is #%s", channel, hex)
 		}
 	}
 }
