@@ -1,20 +1,22 @@
 import AppKit
 import WebKit
 
-/// The status item, the dropdown panel, and the web view inside it.
+/// The status item, the dropdown panel and the web view inside it, plus the
+/// full windows (WindowManager) and the app menu (AppMenu).
 ///
 /// The web view loads the web UI's /mini page once at launch and stays alive
 /// while the dropdown is closed, so the page's event stream keeps running and
 /// the icon stays current. The page talks back through the `worktree` script
 /// message handler (ui/src/lib/macBridge.ts).
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
-    WKNavigationDelegate, WKUIDelegate
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
+    WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate
 {
     private var statusItem: NSStatusItem!
     private var icon: StatusIcon!
     private var panel: DropdownPanel!
     private var webView: WKWebView!
+    private var windows: WindowManager!
     private let offlineView = OfflineView(frame: .zero)
     /// The last unread report, from the page or the CLI (whichever spoke
     /// last), nil until one has. Survives reloads, so `ready` can restore it
@@ -68,7 +70,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             view.autoresizingMask = [.width, .height]
         }
         offlineView.isHidden = true
-        serverWatch.onUp = { [weak self] in self?.loadMini() }
+        // One watch for every surface: the dropdown and each window reload
+        // when the server answers again.
+        serverWatch.onUp = { [weak self] in self?.serverCameUp() }
+
+        windows = WindowManager(serverURL: serverURL, bridge: self)
+        windows.onLostServer = { [weak self] in self?.serverWatch.start() }
+        windows.onServerBack = { [weak self] in self?.stopWatchIfEverythingIsBack() }
+        // Built now rather than with the first window: the menu bar only
+        // shows while the app is .regular anyway, which is while a window is
+        // open.
+        AppMenu.install(target: self)
         unreadWatch.onResult = { [weak self] unread, _ in self?.cliUnread(unread) }
         unreadWatch.start()
 
@@ -118,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func showMenu() {
         let menu = NSMenu()
         menu.addItem(item("Open full UI", #selector(openFullUI)))
+        menu.addItem(item("New window", #selector(newWindowFromMenu)))
         menu.addItem(item("Reload", #selector(reloadPage)))
         menu.addItem(item("Reset dropdown to default size", #selector(resetSize)))
         let login = item("Open at login", #selector(toggleLoginItem))
@@ -132,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let closeEsc = item("Close dropdown on Esc", #selector(toggleCloseOnEsc))
         closeEsc.state = closeOnEsc ? .on : .off
         menu.addItem(closeEsc)
-        menu.addItem(item("More settings in web UI", #selector(openSettings)))
+        menu.addItem(item("Settings", #selector(openSettings)))
         menu.addItem(.separator())
         menu.addItem(item("Quit", #selector(quit)))
 
@@ -150,15 +163,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         return item
     }
 
-    @objc private func openFullUI() { openInBrowser(serverURL) }
+    /// The full UI in a window the app owns — the front one if there is one,
+    /// which is what keeps a click here from multiplying near-identical
+    /// surfaces.
+    @objc private func openFullUI() {
+        panel.close()
+        windows.steer(toPath: "/")
+    }
 
+    /// Another window, however many are already open.
+    @objc func newWindowFromMenu() {
+        panel.close()
+        windows.newWindow()
+    }
+
+    /// The Settings modal, in the front window or a new one. No longer "in
+    /// web UI": it opens in the app.
     @objc private func openSettings() {
-        if var c = URLComponents(url: serverURL, resolvingAgainstBaseURL: false) {
-            c.path = "/"
-            c.query = "settings"
-            if let url = c.url { openInBrowser(url) }
+        panel.close()
+        windows.steer(toPath: "/?settings")
+    }
+
+    // MARK: - The front window's menu items
+
+    @objc func reloadFrontWindow() { windows.front?.reload() }
+
+    @objc func goBackFrontWindow() { windows.front?.goBack() }
+
+    @objc func goForwardFrontWindow() { windows.front?.goForward() }
+
+    /// The View menu acts on the front window, so its items are off with no
+    /// window open and back/forward follow its history.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(reloadFrontWindow):
+            return windows.front != nil
+        case #selector(goBackFrontWindow):
+            return windows.front?.canGoBack ?? false
+        case #selector(goForwardFrontWindow):
+            return windows.front?.canGoForward ?? false
+        default:
+            return true
         }
     }
+
+    /// The status item is the app's centre, so the app outlives its windows.
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 
     @objc private func reloadPage() { loadMini() }
 
@@ -252,9 +302,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func hideOffline() {
-        serverWatch.stop()
         offlineView.isHidden = true
         webView.isHidden = false
+        stopWatchIfEverythingIsBack()
+    }
+
+    /// ServerWatch's one answer, fanned out: the dropdown and every window
+    /// showing its offline view reload where they were.
+    private func serverCameUp() {
+        loadMini()
+        windows.serverCameUp()
+    }
+
+    /// The watch stops once no surface is offline. It stops itself after
+    /// calling onUp, so this only matters when one surface came back and
+    /// another is still down.
+    private func stopWatchIfEverythingIsBack() {
+        guard offlineView.isHidden, !windows.anyOffline else { return }
+        serverWatch.stop()
     }
 
     /// UnreadWatch's backstop report. It moves the icon only while the icon

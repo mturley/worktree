@@ -5093,7 +5093,7 @@ shows first when a loaded page loses the server.
 
 **`?settings` deep link.** `SettingsProvider` opens the Settings modal when the
 page loads with `?settings` (optionally `?settings=<tab>`), then strips the
-parameter. The app's "More settings in web UI" opens `/?settings`.
+parameter. The app's "Settings" opens `/?settings` in a full window.
 
 **Switch-cmux buttons.** Hover cards that show a cmux workspace (colour bar and
 name) carry `CmuxSwitchButton` (`components/CmuxSwitchButton.tsx`), which calls
@@ -5128,7 +5128,9 @@ that same click already closed it. `collectionBehavior` is `[.moveToActiveSpace,
 full-screen app's included.
 
 **The app** (`internal/macapp`, Swift in `app/`, embedded with `go:embed`) is
-an accessory-policy AppKit app: `NSStatusItem` + `DropdownPanel` + `WKWebView`
+an AppKit app that launches with the accessory policy (and takes the regular
+one while a full window is open — see "Full window"): `NSStatusItem` +
+`DropdownPanel` + `WKWebView`
 loading `macapp.ServerURL` (`http://127.0.0.1:8475`, fixed). The web view stays
 loaded while the dropdown is closed so the icon keeps current. The dropdown has
 no resize handle of its own, so `ResizeGrip.swift` draws one in its
@@ -5142,6 +5144,77 @@ embedded files) is stored in the bundle's `Info.plist` as `WorktreeSourceHash`;
 them equal); the plist's existence is the only record of "Open at login".
 `make macapp` builds a development bundle into `bin/` (`devbuild`, with `-url`
 and `-out`) pointing at a dev server.
+
+**Full window.** The app also owns full-UI windows: `FullWindow.swift`
+(`NSWindowController` + `WKWebView` + an `NSToolbar` of Back, Forward, Reload
+and Open in browser) and `WindowManager.swift`, which holds them in
+most-recently-focused order. The point of the app owning them is that an
+"Open in full UI" can be **steered** into the window Mike already has instead
+of spawning another near-identical browser tab.
+
+- **The data store is the default (persistent) one** —
+  `WKWebViewConfiguration()`'s, the same store the dropdown uses, under
+  `~/Library/WebKit/<bundle id>`. That is what shares the login cookie, so a
+  window never asks to log in again. A non-persistent store compiles and fails
+  only at runtime, with exactly that prompt.
+- **The `worktree` script message handler is registered on a window's web view
+  too**, which is what makes `hasMacBridge()` true in the full app. One
+  consequence is reached indirectly and is deliberate: `streamsPauseWhenHidden`
+  (`ui/src/lib/backgroundStreams.ts`) returns false under the bridge, so a
+  window's `/api/stream` and thread streams **stay open while it is hidden or
+  minimised**. A minimised follow-cmux window therefore keeps following and its
+  unread state stays current. The six-connections-per-host limit those pauses
+  protect against is a browser's; a `WKWebView` has its own connections.
+  `ui/src/lib/backgroundStreams.test.ts` pins it.
+- **Navigation policy is the inverse of the dropdown's**, which pins it to
+  `/mini`: same-origin is allowed (this is the full app; it navigates), other
+  `http`/`https`/`mailto` go to `NSWorkspace` and are cancelled, and anything
+  else is cancelled. `createWebViewWith` (a `target=_blank`) opens a
+  server-origin URL in **another app window** and anything external in the
+  browser.
+- **Back/forward enablement** comes from `canGoBack`/`canGoForward`, refreshed
+  by KVO *and* again after every navigation delegate callback and every steer.
+  The spike proved `pushState` entries reach `WKWebView.backForwardList` but
+  **not** that KVO fires for them, so the toolbar never depends on KVO alone.
+  Walking a pushState entry (and steering in place) is a same-document
+  navigation that fires no delegate callback either, so those paths refresh
+  again 150ms later (`refreshChromeSoon`). The two items set
+  `autovalidates = false` and are enabled explicitly.
+- **MRU order comes from `NSWindow.didBecomeKeyNotification`**, which the
+  manager observes, not from creation order: `front` is the window Mike last
+  used and is the steer target. Closing one drops it from the list.
+- **Activation policy.** Launch stays dockless (`LSUIElement`, `.accessory`,
+  no window). The first window switches the app to `.regular` — Dock icon, app
+  switcher, menu bar — and closing the last switches back to `.accessory`. An
+  `LSUIElement` app may do this at runtime; it is the supported way to launch
+  dockless and show a window later. The app does **not** quit with its last
+  window (`applicationShouldTerminateAfterLastWindowClosed` is false): the
+  status item is still its centre.
+- **Raising a window may activate the app; opening the dropdown may not.**
+  `WindowManager` calls `NSApp.activate(ignoringOtherApps:)` when it opens or
+  steers a window, because an explicit action must land visibly. That call
+  appears nowhere on the dropdown's path (see "The dropdown's host").
+- **Geometry.** The first window carries `setFrameAutosaveName`
+  (`WorktreeFullWindow`), so its size and position persist; later ones
+  `cascadeTopLeft` from the front one.
+- **Offline.** A window reuses `OfflineView` exactly as the dropdown does,
+  blanking the web view first so the dead page's retries stop. There is one
+  `ServerWatch`, owned by `AppDelegate`: any surface that loses the server
+  starts it, its single `onUp` fans out to the dropdown *and* every window
+  (each reloading where it was), and it stops only once no surface is offline.
+- **The app menu is built in code** (`AppMenu.swift`), because there is no nib
+  and so no menu at all otherwise — without one, a window answers to neither
+  ⌘C/⌘V/⌘A nor ⌘W, and not even ⌘Q. App (About, Quit), File (New Window ⌘N,
+  Close Window ⌘W), Edit (Undo/Redo/Cut/Copy/Paste/Select All), View (Reload
+  ⌘R, Back ⌘[, Forward ⌘]) and Window. The Edit items use the **standard
+  first-responder selectors with a nil target**, so AppKit routes them into the
+  web view; hand-rolling copy and paste breaks text fields subtly. The View
+  items act on `WindowManager.front` and `validateMenuItem` turns them off with
+  no window open or no history to walk. It is installed once at launch; the
+  menu bar only shows while the app is `.regular`.
+- **The status item's menu** opens the full UI in the front window ("Open full
+  UI"), makes another ("New window"), and opens Settings in a window
+  ("Settings" — it was "More settings in web UI", which stopped being true).
 
 ## Known deferred items / extension notes
 

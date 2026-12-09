@@ -201,10 +201,15 @@ When `worktree ui` runs inside [cmux](https://cmux.com/), the two work together:
 On a Mac, setup can install a small mac app. It keeps your activity feed and task list one click away, without a browser tab.
 
 - **Unread at a glance.** The icon blinks blue while anything is unread.
-- **Activity and Tasks in a dropdown.** Click the icon for both, with search. Task and event details open right in the dropdown, and anything else opens the full UI in your browser.
+- **Activity and Tasks in a dropdown.** Click the icon for both, with search. Task and event details open right in the dropdown.
 - **Side by side or tabbed.** Show Activity and Tasks as two columns, or one at a time.
 - **Fits your screen.** Drag the dropdown's corner to resize it, and it remembers a size for each view.
+- **The full UI in its own window.** "Open full UI" opens the whole web UI in a window the app owns, signed in already, with Back, Forward, Reload and **Open in browser** in its toolbar. Cmd+N gives another window, Cmd+W closes one, and closing the last leaves the icon where it is.
+- **No new tab every time.** Opening the full UI from the menu bar goes to the window you used last rather than piling up near-identical browser tabs. Links to a PR, Jira issue or Slack thread still open in your real browser.
 - **Optionally starts at login.** Right-click the icon for that and its other options.
+
+![The mac app's full window](docs/images/mac-window.png)
+<!-- SCREENSHOT TODO: mac-window.png — dark mode. The app's full window on a worktree page, its toolbar (Back, Forward, Reload, Open in browser) visible, with the Dock icon present. -->
 
 The app is built on your machine from source embedded in worktree, so it needs `swiftc` (Xcode Command Line Tools), and `worktree ui` must be running. Run `worktree setup` interactively to install it, and setup rebuilds it whenever an update changes it. See the [setup guide](docs/setup.md#the-mac-app) for details.
 

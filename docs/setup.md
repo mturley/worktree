@@ -67,7 +67,7 @@ On macOS with `swiftc` installed (Xcode Command Line Tools), an interactive `wor
 - **Interactive only.** `worktree setup --yes` never installs the app. Run `worktree setup` interactively once.
 - **Logging in.** The dropdown is its own browser, so it shows the login page once and then keeps its session.
 - **Start at login.** Answering yes to "Start it at login?" writes `~/Library/LaunchAgents/me.turley.worktree.menubar.plist`. After that, the right-click menu's "Open at login" item turns it on and off.
-- **Right-click menu.** Open full UI, Reload, Reset dropdown to default size, Open at login, Use purple wt icon, Flash icon on unread activity, More settings in web UI, and Quit.
+- **Right-click menu.** Open full UI, New window, Reload, Reset dropdown to default size, Open at login, Use purple wt icon, Flash icon on unread activity, Settings, and Quit.
 - **Keeping it.** Once the app is installed, each interactive setup run asks whether to keep it.
 - **Removing it.** `worktree setup --uninstall-mac-app` removes only the app, its login item and its web view data.
 

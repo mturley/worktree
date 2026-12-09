@@ -1,0 +1,373 @@
+import AppKit
+import WebKit
+
+/// One full-UI window: a `WKWebView` on the server origin under a toolbar of
+/// Back, Forward, Reload and Open in browser.
+///
+/// The web view uses `WKWebViewConfiguration()`'s **default** website data
+/// store, which is the one the dropdown uses, so the login cookie is shared
+/// and a window never asks to log in again. A non-persistent store would
+/// compile and fail only at runtime, with exactly that prompt.
+///
+/// The `worktree` script message handler is registered here too, so the page's
+/// `hasMacBridge()` is true in the full app. One consequence is reached
+/// indirectly and is intended: `ui/src/lib/backgroundStreams.ts` then keeps
+/// this window's streams open while it is hidden or minimised, so a
+/// follow-cmux window keeps following and its unread state stays current. The
+/// six-connections-per-host limit that pause protects against is a browser's,
+/// not a `WKWebView`'s.
+///
+/// WindowManager owns these; AppDelegate handles their bridge messages
+/// (routing on `message.webView`) and their offline state.
+@MainActor
+final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
+    WKNavigationDelegate, WKUIDelegate
+{
+    let webView: WKWebView
+
+    /// A server-origin `target=_blank`: the natural answer is another window,
+    /// which only the manager can make.
+    var onNewWindow: ((URL) -> Void)?
+    /// This window is closing and the manager should let it go.
+    var onClose: (() -> Void)?
+    /// A load failed at the network level, so somebody must watch for the
+    /// server to come back (AppDelegate owns the one ServerWatch).
+    var onLostServer: (() -> Void)?
+    /// The page loaded again, so the watch can stop if nothing else is
+    /// offline.
+    var onServerBack: (() -> Void)?
+
+    /// Whether the offline view is up over the web view.
+    var isOffline: Bool { !offlineView.isHidden }
+
+    private let serverURL: URL
+    private let offlineView = OfflineView(frame: .zero)
+    /// The last server-origin URL that loaded, so coming back from offline
+    /// returns to where the window was rather than to the home page.
+    private var lastURL: URL?
+    private var observations: [NSKeyValueObservation] = []
+    private var backItem: NSToolbarItem?
+    private var forwardItem: NSToolbarItem?
+
+    private static let defaultSize = NSSize(width: 1200, height: 800)
+
+    /// `bridge` receives the page's `worktree` messages. `handler` is kept by
+    /// the user content controller, so it must outlive the window — AppDelegate
+    /// does.
+    init(serverURL: URL, bridge: WKScriptMessageHandler) {
+        self.serverURL = serverURL
+
+        let config = WKWebViewConfiguration()
+        // Deliberately the default (persistent) data store: see the note above.
+        config.userContentController.add(bridge, name: "worktree")
+        webView = WKWebView(frame: .zero, configuration: config)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: FullWindow.defaultSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered, defer: false)
+        window.title = "Worktree"
+        window.minSize = NSSize(width: 640, height: 420)
+        // WindowManager holds the controller; closing a window must not
+        // release the window under it.
+        window.isReleasedWhenClosed = false
+        // Windows stay windows: the system's "prefer tabs" setting would
+        // otherwise fold a new one into the front window as a tab.
+        window.tabbingMode = .disallowed
+        window.center()
+        super.init(window: window)
+
+        window.delegate = self
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+
+        let content = NSView(frame: NSRect(origin: .zero, size: FullWindow.defaultSize))
+        for view in [webView, offlineView] as [NSView] {
+            view.frame = content.bounds
+            view.autoresizingMask = [.width, .height]
+            content.addSubview(view)
+        }
+        offlineView.isHidden = true
+        window.contentView = content
+
+        let toolbar = NSToolbar(identifier: "FullWindowToolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+
+        // KVO on canGoBack/canGoForward. The spike proved pushState entries
+        // reach the back-forward list but not that KVO fires for them, so
+        // refreshChrome() also runs after every navigation callback.
+        for keyPath in [\WKWebView.canGoBack, \WKWebView.canGoForward] as [KeyPath<WKWebView, Bool>] {
+            observations.append(webView.observe(keyPath, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.refreshChrome() }
+            })
+        }
+        // The Window menu lists windows by title, so identical titles would
+        // make it useless.
+        observations.append(webView.observe(\.title, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.applyTitle() }
+        })
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    // MARK: - Loading
+
+    func load(_ url: URL) {
+        hideOffline()
+        webView.load(URLRequest(url: url))
+    }
+
+    /// Reloads the current location, or the last one that loaded if the
+    /// offline view blanked the web view.
+    func reload() {
+        if let url = webView.url, isServerOrigin(url) {
+            webView.load(URLRequest(url: url))
+        } else {
+            load(lastURL ?? serverURL)
+        }
+    }
+
+    /// Hands the window's current location to the browser, leaving the window
+    /// as it is.
+    func openInBrowser() {
+        let url = webView.url.flatMap { isServerOrigin($0) ? $0 : nil } ?? lastURL ?? serverURL
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Navigates the page in place through the hook it installs
+    /// (`window.__worktreeNavigate`), returning whether it did. Task 10 fills
+    /// this in: it must feature-detect the hook rather than infer it from the
+    /// load state, which is also true of the login page and of an offline
+    /// window, neither of which has it. Until then every steer falls back to
+    /// `load`.
+    func navigate(toPath path: String) -> Bool {
+        _ = path
+        return false
+    }
+
+    /// Brings the window to the front, out of the Dock if it was minimised.
+    /// A steer is an explicit action, so it must land visibly.
+    func raise() {
+        if window?.isMiniaturized ?? false { window?.deminiaturize(nil) }
+        showWindow(nil)
+    }
+
+    func goBack() {
+        webView.goBack()
+        refreshChromeSoon()
+    }
+
+    func goForward() {
+        webView.goForward()
+        refreshChromeSoon()
+    }
+
+    var canGoBack: Bool { webView.canGoBack }
+    var canGoForward: Bool { webView.canGoForward }
+
+    /// The server came back: reload whatever this window was showing.
+    func serverCameUp() {
+        guard isOffline else { return }
+        reload()
+    }
+
+    private func applyTitle() {
+        let title = webView.title ?? ""
+        window?.title = title.isEmpty ? "Worktree" : title
+    }
+
+    // MARK: - Offline
+
+    private func showOffline() {
+        if let url = webView.url, isServerOrigin(url) { lastURL = url }
+        webView.isHidden = true
+        offlineView.isHidden = false
+        // A failed load leaves the previous page in place with its scripts
+        // running: its own retries would keep failing behind this view.
+        webView.stopLoading()
+        webView.loadHTMLString("", baseURL: nil)
+        onLostServer?()
+    }
+
+    private func hideOffline() {
+        guard isOffline else { return }
+        offlineView.isHidden = true
+        webView.isHidden = false
+        onServerBack?()
+    }
+
+    // MARK: - Origin
+
+    /// Whether url is on the web UI server: scheme, host and port all equal.
+    private func isServerOrigin(_ url: URL) -> Bool {
+        url.scheme == serverURL.scheme && url.host == serverURL.host && url.port == serverURL.port
+    }
+
+    /// The schemes the app hands to the system; everything else is dropped.
+    private func opensExternally(_ url: URL) -> Bool {
+        url.scheme == "http" || url.scheme == "https" || url.scheme == "mailto"
+    }
+
+    // MARK: - Toolbar
+
+    private enum Item {
+        static let back = NSToolbarItem.Identifier("back")
+        static let forward = NSToolbarItem.Identifier("forward")
+        static let reload = NSToolbarItem.Identifier("reload")
+        static let openInBrowser = NSToolbarItem.Identifier("openInBrowser")
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Item.back, Item.forward, Item.reload, .flexibleSpace, Item.openInBrowser]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        switch identifier {
+        case Item.back:
+            let item = button(identifier, "Back", "chevron.left", #selector(toolbarBack))
+            backItem = item
+            item.isEnabled = webView.canGoBack
+            return item
+        case Item.forward:
+            let item = button(identifier, "Forward", "chevron.right", #selector(toolbarForward))
+            forwardItem = item
+            item.isEnabled = webView.canGoForward
+            return item
+        case Item.reload:
+            return button(identifier, "Reload", "arrow.clockwise", #selector(toolbarReload))
+        case Item.openInBrowser:
+            return button(identifier, "Open in browser", "safari", #selector(toolbarOpenInBrowser))
+        default:
+            return nil
+        }
+    }
+
+    /// A toolbar button that validates nothing of its own: back and forward
+    /// are enabled by refreshChrome(), the other two always are.
+    private func button(_ identifier: NSToolbarItem.Identifier, _ label: String,
+                        _ symbol: String, _ action: Selector) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = label
+        item.toolTip = label
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.target = self
+        item.action = action
+        item.autovalidates = false
+        item.isBordered = true
+        return item
+    }
+
+    /// Back and forward enablement, from `canGoBack`/`canGoForward`. Called by
+    /// KVO and again after every navigation callback, because the spike did
+    /// not prove KVO fires for a pushState entry.
+    func refreshChrome() {
+        backItem?.isEnabled = webView.canGoBack
+        forwardItem?.isEnabled = webView.canGoForward
+    }
+
+    /// Now and again shortly after, for the moves that produce no navigation
+    /// callback at all: walking a pushState entry and (once Task 10 lands)
+    /// steering in place are same-document navigations, so if KVO stays quiet
+    /// nothing else would correct the toolbar. The flags are read from the
+    /// web view either way, so a redundant refresh costs nothing.
+    func refreshChromeSoon() {
+        refreshChrome()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.refreshChrome()
+        }
+    }
+
+    @objc private func toolbarBack() { goBack() }
+    @objc private func toolbarForward() { goForward() }
+    @objc private func toolbarReload() { reload() }
+    @objc private func toolbarOpenInBrowser() { openInBrowser() }
+
+    // MARK: - Window
+
+    func windowWillClose(_ notification: Notification) {
+        // Not synchronously: the manager holds the last reference to this
+        // controller, and deallocating it inside AppKit's own close is asking
+        // for trouble.
+        let onClose = self.onClose
+        Task { @MainActor in onClose?() }
+    }
+
+    // MARK: - Navigation
+
+    /// The inverse of the dropdown's rule, which pins it to /mini: this is the
+    /// full app, so it navigates. Other http/https/mailto go to the browser;
+    /// anything else is dropped.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { return decisionHandler(.allow) }
+        if isServerOrigin(url) || url.scheme == "about" {
+            decisionHandler(.allow)
+        } else if opensExternally(url) {
+            NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+        } else {
+            decisionHandler(.cancel)
+        }
+    }
+
+    /// A target=_blank: the full UI in another app window, anything else in
+    /// the browser.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url {
+            if isServerOrigin(url) {
+                onNewWindow?(url)
+            } else if opensExternally(url) {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // The blank page showOffline loads finishes too, and is not the page
+        // coming back.
+        if let url = webView.url, isServerOrigin(url) {
+            lastURL = url
+            hideOffline()
+        }
+        applyTitle()
+        refreshChrome()
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        refreshChrome()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: Error) {
+        failed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        failed(error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        reload()
+    }
+
+    private func failed(_ error: Error) {
+        refreshChrome()
+        let e = error as NSError
+        // A navigation we cancelled (sent to the browser) or replaced with
+        // another load is not the server being down.
+        if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
+        if e.domain == "WebKitErrorDomain" && e.code == 102 { return } // frame load interrupted
+        showOffline()
+    }
+}
