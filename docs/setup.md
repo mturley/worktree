@@ -61,7 +61,7 @@ If your addresses change, or the certificate expires, run setup again and reinst
 
 ## The mac app
 
-On macOS with `swiftc` installed (Xcode Command Line Tools), an interactive `worktree setup` offers to install `~/Applications/Worktree Menu Bar.app`. Clicking its icon shows the web UI's Activity and Tasks views in a dropdown. That's the `/mini` page of `worktree ui`, which must be running.
+On macOS with `swiftc` installed (Xcode Command Line Tools), an interactive `worktree setup` offers to install `~/Applications/Worktree.app`. Clicking its icon shows the web UI's Activity and Tasks views in a dropdown. That's the `/mini` page of `worktree ui`, which must be running.
 
 - **Building.** The app is compiled locally from source embedded in worktree. The first build takes about 16 seconds, and later ones about 3. Setup rebuilds the app only when that source has changed, and restarts it if it was running.
 - **Interactive only.** `worktree setup --yes` never installs the app. Run `worktree setup` interactively once.

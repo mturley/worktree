@@ -113,7 +113,9 @@ final class WindowManager {
                 // A same-document navigation fires no navigation callback, so
                 // back/forward enablement is refreshed by hand.
                 window.refreshChromeSoon()
-            case .prompted:
+            case .prompted, .failed:
+                // (`failed`: the hook threw or answered something unknown;
+                // the page may hold unsaved work, so it is left alone.)
                 // The page is asking, and declining must leave the window
                 // exactly where it is: the steer is dropped, not queued and
                 // not turned into a load, which would destroy the work the

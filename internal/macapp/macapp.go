@@ -3,8 +3,9 @@
 // app into ~/Applications; `make macapp` uses it (via ./devbuild) to build a
 // development bundle into bin/.
 //
-// The app is an AppKit status item whose popover hosts a WKWebView showing
-// the web UI's /mini page. See docs/superpowers/specs/2026-10-29-mac-menu-bar-design.md.
+// The app is an AppKit status item whose dropdown (a nonactivating NSPanel)
+// hosts a WKWebView showing the web UI's /mini page, plus dedicated windows
+// hosting the full web UI that the dropdown steers in place. See docs/superpowers/specs/2026-10-29-mac-menu-bar-design.md.
 package macapp
 
 import (

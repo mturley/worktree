@@ -169,6 +169,10 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         /// booting, it is the login page, or it is the blank page under the
         /// offline view. The caller loads the URL instead.
         case noHook
+        /// The hook exists but threw, or the page's answer was not one we
+        /// know. The page may hold unsaved work, so like `prompted` this must
+        /// never turn into a load.
+        case failed
     }
 
     /// Navigates the page in place through the hook the full app installs
@@ -187,23 +191,30 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     /// The probe and the navigate are **one** `evaluateJavaScript`: two round
     /// trips would leave a gap in which the page could reload out from under
     /// the answer, and there is no decision to take between them. The result is
-    /// three-valued precisely so `prompted` cannot be mistaken for "could not
+    /// four-valued precisely so `prompted` cannot be mistaken for "could not
     /// steer" and turned into a load.
     func navigate(toPath path: String, completion: @escaping @MainActor (NavigateResult) -> Void) {
         let script = """
         (function() {
           if (typeof window.__worktreeNavigate !== "function") return "noHook";
-          return window.__worktreeNavigate(\(FullWindow.jsString(path))) ? "navigated" : "prompted";
+          try {
+            return window.__worktreeNavigate(\(FullWindow.jsString(path))) ? "navigated" : "prompted";
+          } catch (e) {
+            return "failed";
+          }
         })()
         """
         webView.evaluateJavaScript(script) { value, _ in
-            // An error — no page, or no JS context yet — answers nil, which is
-            // a page that cannot be steered: the same as having no hook.
+            // Loading is destructive and doing nothing is merely inert, so
+            // `noHook` is only ever the probe positively saying the hook is
+            // absent. An error (no page, no JS context) or an answer we do
+            // not recognise is `failed`: no load.
             let result: NavigateResult
             switch value as? String {
             case "navigated": result = .navigated
             case "prompted": result = .prompted
-            default: result = .noHook
+            case "noHook": result = .noHook
+            default: result = .failed
             }
             Task { @MainActor in completion(result) }
         }

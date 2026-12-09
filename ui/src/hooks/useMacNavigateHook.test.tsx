@@ -114,6 +114,53 @@ describe("useMacNavigateHook", () => {
     expect(screen.queryByText("Unsaved changes")).toBeNull()
   })
 
+  it("steering to the identical path with a query pushes nothing and never prompts", () => {
+    window.history.replaceState({}, "", "/?task=7")
+    mount(<Dirty />)
+    const before = window.history.length
+    let result: boolean | undefined
+    act(() => {
+      result = window.__worktreeNavigate?.("/?task=7")
+    })
+    expect(result).toBe(true)
+    expect(window.history.length).toBe(before)
+    expect(screen.queryByText("Unsaved changes")).toBeNull()
+  })
+
+  it("ignores the home param the window carries and the steer does not", () => {
+    window.history.replaceState({}, "", "/?resource=r1&event=e1&home=%2Fhome%2Fa")
+    mount(<Dirty />)
+    const before = window.history.length
+    let result: boolean | undefined
+    act(() => {
+      result = window.__worktreeNavigate?.("/?resource=r1&event=e1")
+    })
+    expect(result).toBe(true)
+    expect(window.history.length).toBe(before)
+    expect(screen.queryByText("Unsaved changes")).toBeNull()
+  })
+
+  it("does not care about query parameter order", () => {
+    window.history.replaceState({}, "", "/?event=e1&resource=r1&home=%2Fhome%2Fa")
+    mount()
+    const before = window.history.length
+    act(() => {
+      window.__worktreeNavigate?.("/?resource=r1&event=e1")
+    })
+    expect(window.history.length).toBe(before)
+  })
+
+  it("navigates when only the query differs", () => {
+    window.history.replaceState({}, "", "/?task=7&home=%2Fhome%2Fa")
+    mount()
+    let result: boolean | undefined
+    act(() => {
+      result = window.__worktreeNavigate?.("/?task=8")
+    })
+    expect(result).toBe(true)
+    expect(new URLSearchParams(window.location.search).get("task")).toBe("8")
+  })
+
   it("navigates in place: the mounted app is not torn down", () => {
     let mounts = 0
     function Probe() {

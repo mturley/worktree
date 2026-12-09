@@ -247,8 +247,6 @@ export function useSSE() {
         timer = setTimeout(() => {
           timer = null
           if (!(pauses && pageHidden())) connect()
-    // The mac app calls this when a notification it showed is clicked.
-    window.__worktreeNotificationClicked = clickNotification
         }, 3000)
       }
     }

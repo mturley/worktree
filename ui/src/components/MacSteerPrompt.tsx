@@ -31,8 +31,8 @@ export function MacSteerPrompt({
       <Stack gap="md">
         <Text size="sm">
           {pending?.reason === "modal"
-            ? "The menu bar app asked to open another page, but a modal is open here, so this window stayed put."
-            : "The menu bar app asked to open another page, but this one has unsaved changes. Going there will discard them."}
+            ? "The mac app asked to open another page, but a modal is open here, so this window stayed put."
+            : "The mac app asked to open another page, but this one has unsaved changes. Going there will discard them."}
         </Text>
         <Group justify="flex-end" gap="xs">
           <Button variant="default" onClick={onStay}>Stay here</Button>

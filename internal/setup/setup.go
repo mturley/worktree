@@ -12,6 +12,7 @@ import (
 	wconfig "github.com/mturley/watcher/config"
 	"github.com/mturley/watcher/credsetup"
 	"github.com/mturley/worktree/internal/config"
+	"github.com/mturley/worktree/internal/macapp"
 	"github.com/mturley/worktree/internal/ui"
 )
 
@@ -159,7 +160,7 @@ func (p Plan) Preview() {
 	}
 	switch p.MacApp {
 	case MacAppOfferInstall:
-		fmt.Println("  • Offer to install the mac app (~/Applications/Worktree Menu Bar.app)")
+		fmt.Printf("  • Offer to install the mac app (~/Applications/%s)\n", macapp.AppName)
 	case MacAppKeep:
 		fmt.Println("  • Ask whether to keep the mac app (removes it if not)")
 	case MacAppRebuild:

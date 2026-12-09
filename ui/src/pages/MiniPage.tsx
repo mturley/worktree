@@ -97,7 +97,7 @@ function MiniColumn({ header, controls, children }: { header: ReactNode; control
  * task's or an event's details fill a narrow dropdown and open windowed in a
  * wide one (see useMiniModalFullScreen).
  *
- * Sized by the popover, so no fixed width.
+ * Sized by the dropdown, so no fixed width.
  */
 export function MiniPage() {
   const [, navigate] = useLocation()

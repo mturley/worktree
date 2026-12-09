@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useLocation } from "wouter"
 import { hasUnsavedChanges } from "../lib/unsavedChanges"
+import { HOME_PARAM } from "../lib/homeWorktree"
 import { modalOpen } from "../components/CmuxFollower"
 
 /** A steer held back, waiting for the user to answer the prompt. */
@@ -15,6 +16,26 @@ export interface MacNavigate {
   go: () => void
   /** Answer "Stay here": drop the held steer. */
   stay: () => void
+}
+
+/**
+ * The place a URL points at, for "is the window already there": path, query
+ * and hash, with `home` dropped and the remaining parameters sorted.
+ *
+ * `home` is dropped because the router's navigate appends it to every target
+ * (see withHomeParam), so the live URL carries one a steer path never has.
+ * Sorting makes parameter order irrelevant. Repeated parameters survive as
+ * repeated entries.
+ */
+function destination(url: string): string {
+  const u = new URL(url, window.location.origin)
+  u.searchParams.delete(HOME_PARAM)
+  u.searchParams.sort()
+  return u.pathname + u.search + u.hash
+}
+
+function sameDestination(a: string, b: string): boolean {
+  return destination(a) === destination(b)
 }
 
 /**
@@ -52,9 +73,7 @@ export function useMacNavigateHook(): MacNavigate {
 
   useEffect(() => {
     const fn = (path: string): boolean => {
-      const [wanted, query] = path.split("?")
-      const here = window.location.pathname
-      if (query === undefined ? wanted === here : path === here + window.location.search) {
+      if (sameDestination(path, window.location.href)) {
         setPending(null)
         return true
       }
