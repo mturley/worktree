@@ -18,7 +18,16 @@ import (
 // Template), so it runs no git commands after the first.
 func Worktree(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(Template(t, "worktree", buildWorktree), "wt")
+	p := filepath.Join(Template(t, "worktree", buildWorktree), "wt")
+	// Canonicalised, because production is: db.Subscriber resolves symlinks so
+	// one worktree always maps to one subscriber. On macOS t.TempDir() hands
+	// back a path under /var, which is a symlink to /private/var, so a test
+	// comparing this path against one that has been through a canonical form
+	// would otherwise see /var/… against /private/var/… and fail.
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return resolved
+	}
+	return p
 }
 
 func buildWorktree(t *testing.T, base string) {
