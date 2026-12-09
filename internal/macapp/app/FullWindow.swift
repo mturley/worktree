@@ -51,15 +51,23 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
 
     private static let defaultSize = NSSize(width: 1200, height: 800)
 
-    /// `bridge` receives the page's `worktree` messages. `handler` is kept by
-    /// the user content controller, so it must outlive the window — AppDelegate
+    /// `bridge` receives the page's messages on both channels, the one-way
+    /// `worktree` and the `worktreeAsk` one that replies. It is kept by the
+    /// user content controller, so it must outlive the window — AppDelegate
     /// does.
-    init(serverURL: URL, bridge: WKScriptMessageHandler) {
+    init(serverURL: URL, bridge: PageBridge) {
         self.serverURL = serverURL
 
         let config = WKWebViewConfiguration()
         // Deliberately the default (persistent) data store: see the note above.
         config.userContentController.add(bridge, name: "worktree")
+        // The reply channel too, which is what lets this window's page show a
+        // notification (a WKWebView has no Notification API) and read the
+        // app's authorization. Without it `askMac` resolves undefined, the
+        // page acks `shown: false`, and every notification goes somewhere
+        // else — see Notifications.swift.
+        config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page,
+                                                             name: "worktreeAsk")
         webView = WKWebView(frame: .zero, configuration: config)
 
         let window = NSWindow(
@@ -202,14 +210,9 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     }
 
     /// `s` as a JavaScript string literal, so nothing inside a path can alter
-    /// the script around it. JSON escapes a slash as `\/`, which JavaScript
-    /// reads back as a plain `/`, so a path arrives at the hook unchanged.
-    private static func jsString(_ s: String) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: s,
-                                                     options: [.fragmentsAllowed]),
-              let json = String(data: data, encoding: .utf8) else { return "\"\"" }
-        return json
-    }
+    /// the script around it. See `JS.string`, which the app's other page
+    /// scripts quote with too.
+    private static func jsString(_ s: String) -> String { JS.string(s) }
 
     /// Brings the window to the front, out of the Dock if it was minimised.
     /// A steer is an explicit action, so it must land visibly.

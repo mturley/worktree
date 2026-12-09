@@ -28,4 +28,13 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("Built %s (server %s)\n", *out, *url)
+	// Notifications are the one thing this bundle cannot do, and it is where
+	// it lives that decides that, not the code: macOS refuses them for a
+	// bundle Launch Services does not know about, instantly and with no
+	// permission prompt (UNErrorDomain 1). devbuild registers nothing on
+	// purpose — it installs nothing — so this is true however the bundle is
+	// launched and whatever -out points at.
+	fmt.Println("Note: this build cannot show notifications. devbuild does not register the bundle")
+	fmt.Println("with Launch Services, and macOS refuses notifications for an unregistered bundle")
+	fmt.Println("with no prompt at all. Check notifications against `worktree setup`'s install.")
 }

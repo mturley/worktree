@@ -1,6 +1,11 @@
 import AppKit
 import WebKit
 
+/// The app side of both page channels: the one-way `worktree` handler and the
+/// `worktreeAsk` reply handler. AppDelegate is both, and every surface — the
+/// dropdown and each window — registers it under both names.
+typealias PageBridge = WKScriptMessageHandler & WKScriptMessageHandlerWithReply
+
 /// The status item, the dropdown panel and the web view inside it, plus the
 /// full windows (WindowManager) and the app menu (AppMenu).
 ///
@@ -10,7 +15,7 @@ import WebKit
 /// message handler (ui/src/lib/macBridge.ts).
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
-    WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate
+    WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate
 {
     private var statusItem: NSStatusItem!
     private var icon: StatusIcon!
@@ -31,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     /// back from offline returns to it rather than to plain /mini.
     private var lastMiniURL: URL?
     private lazy var serverWatch = ServerWatch(url: serverURL)
+    private let notifications = Notifications()
 
     /// The app's full windows. Non-optional and built on first use, so no
     /// AppKit callback can reach it before it exists.
@@ -58,6 +64,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     private var miniURL: URL { serverURL.appendingPathComponent("mini") }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Before anything else: a click on a notification that *launched* the
+        // app is delivered as soon as launching finishes, and would find no
+        // delegate if this came later.
+        notifications.onClick = { [weak self] id, view in self?.notificationClicked(id, from: view) }
+        notifications.start()
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = statusItem.button else { return }
         icon = StatusIcon(button: button)
@@ -67,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
 
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "worktree")
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page,
+                                                             name: "worktreeAsk")
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -440,6 +454,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
         default:
             break
         }
+    }
+
+    // MARK: - Ask bridge
+
+    /// The page's **questions**, which need an answer: the `worktreeAsk`
+    /// channel, a `WKScriptMessageHandlerWithReply`, so the page's
+    /// `askMac()` gets an awaitable result straight back from `postMessage`.
+    /// The reply is the bare JSON value; nil resolves `undefined`, which
+    /// every caller reads as "the app could not answer".
+    ///
+    /// Unlike the one-way `worktree` messages these are **not** routed on
+    /// which web view sent them. They say nothing about the dropdown or the
+    /// status icon — they ask the app to do something on behalf of whichever
+    /// page asked — and the asking view is carried through instead, so a
+    /// click on a notification comes back to the page that showed it. (The
+    /// dropdown's `/mini` is deliberately not a notification candidate: it
+    /// has no `useTabPresence`, so the server never offers it one. It still
+    /// gets the handler, because the Notifications settings panel must be
+    /// able to read the app's authorization wherever it renders.)
+    ///
+    /// Every path replies exactly once: WebKit requires it, and a page
+    /// awaiting an answer that never comes would hang its ack.
+    func userContentController(_ controller: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String else {
+            return replyHandler(nil, nil)
+        }
+        let view = message.webView
+        switch type {
+        case "notify":
+            guard let raw = body["msg"] as? [String: Any],
+                  let msg = Notifications.Message(raw) else { return replyHandler(nil, nil) }
+            Task { replyHandler(await notifications.show(msg, from: view), nil) }
+        case "notifyPermission":
+            Task { replyHandler(await notifications.permission(), nil) }
+        case "notifyRequest":
+            Task { replyHandler(await notifications.request(), nil) }
+        default:
+            replyHandler(nil, nil)
+        }
+    }
+
+    /// A click on a notification the app showed. The app's whole job is to
+    /// put the right page in front and hand the id back: the page decides
+    /// what the click opens (`openNotificationTarget` merges the URL params
+    /// carefully, and reimplementing that here is explicitly not the design).
+    ///
+    /// `view` is the web view that asked for the notification.
+    ///
+    /// - A **window's** page: raise that window — out of the Dock if it was
+    ///   minimised, and the app forward with it, because a click is as
+    ///   explicit an action as a steer — and tell it.
+    /// - The **dropdown's** page: nothing to raise. Its router sends any
+    ///   target outside `/mini` through `openFullUi`, which posts `open` and
+    ///   so steers a window; the steer raises it. (Unreachable today — the
+    ///   server never offers the dropdown a notification — but the channel
+    ///   is open to it.)
+    /// - **Gone, or an id the app has no record of** (shown by an earlier run
+    ///   of the app, or aged out of its map): the front window gets it
+    ///   instead. That window's own map will not know the id, which the page
+    ///   contract makes a harmless no-op, but it is the window Mike last used
+    ///   and bringing it forward beats a click that does nothing at all.
+    ///   With no window open there is nothing to raise and nobody to tell, and
+    ///   the app does **not** open one: it has no idea what the notification
+    ///   was about, and a blank home window is not an answer.
+    private func notificationClicked(_ id: String, from view: WKWebView?) {
+        if view === webView {
+            tellAboutClick(id, webView)
+            return
+        }
+        guard let window = windows.window(for: view) ?? windows.front else { return }
+        windows.raise(window)
+        tellAboutClick(id, window.webView)
+    }
+
+    private func tellAboutClick(_ id: String, _ view: WKWebView) {
+        view.evaluateJavaScript(Notifications.clickScript(for: id))
     }
 
     // MARK: - Navigation

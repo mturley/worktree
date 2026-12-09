@@ -17,7 +17,7 @@ final class WindowManager {
     /// Most-recently-focused first.
     private var windows: [FullWindow] = []
     private let serverURL: URL
-    private let bridge: WKScriptMessageHandler
+    private let bridge: PageBridge
 
     /// A window lost the server, so the one ServerWatch should start.
     var onLostServer: (() -> Void)?
@@ -33,7 +33,7 @@ final class WindowManager {
     /// inside their close when the manager lets them go (see forget).
     private var closing: [FullWindow] = []
 
-    init(serverURL: URL, bridge: WKScriptMessageHandler) {
+    init(serverURL: URL, bridge: PageBridge) {
         self.serverURL = serverURL
         self.bridge = bridge
         NotificationCenter.default.addObserver(
@@ -137,7 +137,18 @@ final class WindowManager {
         URL(string: path, relativeTo: serverURL)?.absoluteURL ?? serverURL
     }
 
-    private func raise(_ window: FullWindow) {
+    /// The window hosting `view`, if `view` is one of this app's windows'
+    /// web views. Read-only: it is how AppDelegate finds the window a page
+    /// asked a notification from, since the manager is the only thing that
+    /// knows which windows exist.
+    func window(for view: WKWebView?) -> FullWindow? {
+        guard let view else { return nil }
+        return windows.first { $0.webView === view }
+    }
+
+    /// Internal, not private: a click on a notification is raised the same
+    /// way a steer is — see "Raising a window may activate the app".
+    func raise(_ window: FullWindow) {
         // Opening or steering a window may bring the app forward — unlike
         // opening the dropdown, which never activates the app.
         NSApp.activate(ignoringOtherApps: true)

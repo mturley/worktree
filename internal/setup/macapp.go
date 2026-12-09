@@ -227,12 +227,36 @@ func removeOldMacApps(d macAppDeps) {
 	}
 }
 
+// lsregisterPath is Launch Services' private registration tool.
+const lsregisterPath = "/System/Library/Frameworks/CoreServices.framework/" +
+	"Frameworks/LaunchServices.framework/Support/lsregister"
+
 func buildMacApp(app string, d macAppDeps) error {
 	if err := macapp.Build(macapp.Source, app, d.Run); err != nil {
 		return fmt.Errorf("building the app: %w", err)
 	}
 	fmt.Printf("  %s Built %s\n", ui.Green("✓"), ui.ShortPath(app))
+	registerMacApp(app, d)
 	return nil
+}
+
+// registerMacApp tells Launch Services about the bundle that was just built.
+//
+// This is what notifications need, and it is the location that decides it, not
+// the code: the identical bundle in an unregistered place is refused instantly
+// with UNErrorDomain 1 ("Notifications are not allowed for this application")
+// and shows no permission prompt at all. Registering it is what turns that
+// into a real prompt. Build swaps a new bundle in behind the same path on
+// every rebuild, so this runs every time rather than once at first install.
+//
+// A failure only warns. Everything else about the app still works, and losing
+// notifications is not a reason to abort setup.
+func registerMacApp(app string, d macAppDeps) {
+	if out, err := d.Run(lsregisterPath, "-f", app); err != nil {
+		fmt.Printf("  %s Could not register %s with Launch Services, so it may not be able to "+
+			"show notifications: %v: %s\n",
+			ui.Yellow("!"), ui.ShortPath(app), err, strings.TrimSpace(string(out)))
+	}
 }
 
 func writeLaunchAgent(app, agent string) error {

@@ -682,3 +682,64 @@ func TestRunMacAppKeepLeavesOnlyOldBundle(t *testing.T) {
 		t.Errorf("Keep built something: %v", f.calls)
 	}
 }
+
+func TestRunMacAppRegistersBundleWithLaunchServices(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		action  MacAppAction
+		answers []bool
+	}{
+		// Install answers the install prompt and declines the login item;
+		// rebuild answers only the keep prompt.
+		{"install", MacAppOfferInstall, []bool{true, false}},
+		{"rebuild", MacAppRebuild, []bool{true}},
+	} {
+		f := &macFake{answers: c.answers}
+		d, p := newMacDeps(t, f)
+		if err := runMacAppStep(c.action, d); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		calls := f.ran(lsregisterPath)
+		if len(calls) != 1 || strings.Join(calls[0][1:], " ") != "-f "+filepath.Clean(p.App) {
+			t.Errorf("%s: lsregister calls = %v", c.name, calls)
+		}
+		// After the build: there is nothing to register until the bundle is
+		// on disk, and a bundle Launch Services does not know about cannot
+		// show notifications at all.
+		if bi, li := callIndex(f, "swiftc"), callIndex(f, lsregisterPath); bi < 0 || li < bi {
+			t.Errorf("%s: swiftc (#%d) must come before lsregister (#%d): %v", c.name, bi, li, f.calls)
+		}
+	}
+	t.Run("a failed build registers nothing", func(t *testing.T) {
+		f := &macFake{answers: []bool{true}, buildErr: errors.New("fail")}
+		d, _ := newMacDeps(t, f)
+		if err := runMacAppStep(MacAppOfferInstall, d); err == nil {
+			t.Error("want error")
+		}
+		if len(f.ran(lsregisterPath)) != 0 {
+			t.Errorf("registered after a failed build: %v", f.ran(lsregisterPath))
+		}
+	})
+}
+
+// Serial: captureStdout swaps os.Stdout.
+func TestRunMacAppRegisterFailureOnlyWarns(t *testing.T) {
+	f := &macFake{answers: []bool{true, false}}
+	d, _ := newMacDeps(t, f)
+	base := d.Run
+	d.Run = func(name string, args ...string) ([]byte, error) {
+		if name == lsregisterPath {
+			return []byte("boom"), errors.New("exit 1")
+		}
+		return base(name, args...)
+	}
+	var err error
+	out := captureStdout(t, func() { err = runMacAppStep(MacAppOfferInstall, d) })
+	if err != nil {
+		t.Fatalf("a failed registration must not abort setup: %v", err)
+	}
+	if !strings.Contains(out, "notifications") {
+		t.Errorf("output does not explain what is lost: %q", out)
+	}
+}

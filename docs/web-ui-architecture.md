@@ -2521,7 +2521,10 @@ New events for a notifying resource become a desktop notification: through
 integration"), otherwise from exactly one browser tab per login session. The
 mode is decided per delivery, not once per process, so the Settings toggle
 switches it immediately; tabs learn it from `GET /api/session`'s
-`notify_mode`, which the toggle invalidates.
+`notify_mode`, which the toggle invalidates. A page the **mac app** hosts is a
+browser-mode candidate like any other, but it cannot show a notification
+itself: the app shows it on the page's behalf, over a reply channel, and hands
+back the click (see "Native notifications" under "Mini view and mac app").
 
 **Storage — `internal/notifyprefs`, table `worktree_notify`.** A row means
 on; the row with an empty `resource_type`/`resource_id` is the worktree-wide
@@ -5277,6 +5280,105 @@ of spawning another near-identical browser tab.
 - **The status item's menu** opens the full UI in the front window ("Open full
   UI"), makes another ("New window"), and opens Settings in a window
   ("Settings" — it was "More settings in web UI", which stopped being true).
+
+**Native notifications.** A `WKWebView` has **no `Notification` API**, so without
+this a window could not replace the pinned browser tab: it would ack
+`shown: false` for every notification, and clicking one to land in the window
+— the headline use case — would presuppose a notification that never arrived
+there. `Notifications.swift` delivers them through
+`UNUserNotificationCenter` instead.
+
+- **It rides the existing delivery path**, rather than adding a second one.
+  The server still pushes one `notification` SSE event to one chosen tab and
+  waits for `api.tabAck({ notification_id, shown })`, falling through to the
+  next candidate — another tab, or cmux — on a false ack
+  (`internal/webui/tabs.go`, "Notifications"). Only the *showing* changes.
+- **The channel is a second script message handler, `worktreeAsk`**, a
+  `WKScriptMessageHandlerWithReply`, because the page needs an answer and a
+  one-way `postMessage` cannot give one. The page side is `askMac`
+  (`ui/src/lib/macBridge.ts`), whose reply is the **bare JSON value**; it
+  resolves `undefined` when there is no bridge or the call fails, which every
+  caller reads as "the app could not answer". So `showBrowserNotification` is
+  a `Promise<boolean>`, and a surface with no handler registered acks
+  `shown: false` — the designed denial path, not a failure. Three asks:
+  `notify` (carries the `NotificationMsg`), `notifyPermission`
+  (`"granted"`/`"denied"`/`"default"`) and `notifyRequest`, which the page
+  sends only when permission is `"default"`.
+- **The handler is registered on every surface** — the dropdown's web view
+  (`AppDelegate`) and each window's (`FullWindow`). The dropdown is
+  deliberately **not** a notification candidate (`MiniApp` has no
+  `useTabPresence`, so the server never offers it one), but it gets the
+  handler anyway so the Notifications settings panel can read the app's
+  authorization wherever it renders. Unlike the one-way `worktree` messages,
+  the asks are **not** routed on which web view sent them (see "Messages are
+  routed per web view"): they ask the app to act for whichever page asked,
+  and the asking view is carried through so a click comes back to it.
+- **Claiming must mean delivering.** A false ack costs nothing — the server
+  finds another surface. A false *true* loses the notification outright,
+  because the server stops looking. So `notify` replies true only after
+  `UNUserNotificationCenter.add` has accepted the request, and
+  `willPresent` returns `[.banner, .list, .sound]` so a notification that
+  arrives while the app is **active** still shows a banner rather than going
+  silently to Notification Center — the app is active often, since its own
+  windows are what Mike works in.
+- **Authorization is requested lazily, on the first attempt**, not at launch:
+  no permission prompt for a feature a given session may not use. An
+  undecided first attempt puts the prompt up but answers **false** without
+  waiting for it. Either reason alone settles that: the server gives a tab 5s
+  to ack (`tabRegistry.ackTimeout`) and a prompt outlasts it, and once the
+  server had moved on, showing it here too would duplicate it. False is also
+  simply true — nothing was delivered. One request per run, so a burst cannot
+  queue one each.
+- **The page's `tag` is the request identifier.** A browser `Notification`
+  tag *replaces* the earlier notification with the same tag; UN replaces by
+  request identifier, so the tag is the identifier (and the
+  `threadIdentifier`, which groups them). An untagged notification collapses
+  with nothing and takes its own id, which the server generates per offer.
+- **Clicks route back into the page, not the app.**
+  `openNotificationTarget` (`ui/src/lib/browserNotify.ts`) merges URL params
+  carefully — a resource notification must not close an open task modal, a
+  task notification must not drop the selected resource — and **none of that
+  is reimplemented in Swift**. The app carries the notification id in the
+  request's `userInfo`, and on click hands it to the page that asked through
+  `window.__worktreeNotificationClicked?.(id)`, which `useSSE` installs; the
+  page keeps its own id → message map (1h TTL, 100 entries) and opens the
+  target itself. The hook returns **void**, so the app cannot tell a handled
+  click from one whose id the page has dropped, and that is fine: an unknown
+  or expired id is a documented no-op.
+  - The app keeps the same map, weakly, to find the **originating** window,
+    and raises it first (deminiaturize, `showWindow`, and the app forward with
+    it — a click is as explicit an action as a steer). If that view has gone,
+    or the id predates this run of the app, the **front** window gets the
+    click instead: its map will not know the id, but bringing the window Mike
+    last used forward beats a click that does nothing. With no window open the
+    app does **not** open one — it has no idea what the notification was
+    about. A click from the dropdown's own page needs no raise: its router
+    turns any target outside `/mini` into an `open`, which steers a window.
+- **Gotcha: a `make macapp` build in `bin/` cannot show notifications at
+  all**, and it is where the bundle lives that decides that, not the code.
+  The spike (2026-12-07) ran the *identical* ad-hoc-signed bundle from
+  `/private/tmp` and it failed instantly with `UNErrorDomain Code=1`,
+  "Notifications are not allowed for this application", and **no prompt**;
+  copying it to `~/Applications` and registering it with `lsregister` was what
+  produced a real permission prompt. So `worktree setup` runs
+  `lsregister -f` on the bundle after every build (`registerMacApp` in
+  `internal/setup/macapp.go`; a failure only warns), and `devbuild` prints
+  that its build cannot show notifications. Check notifications **only**
+  against an app `worktree setup` installed into `~/Applications`.
+- **Gotcha: the authorization prompt comes back when the signature changes.**
+  Distribution stays ad-hoc-signed — no certificate, no notarization, Mike's
+  call. macOS keys notification authorization to the signing identity, and an
+  ad-hoc signature's designated requirement is pinned to the binary's
+  `cdhash`, which moves on every rebuild. `worktree setup` rebuilds whenever
+  `SourceHash` moves, which is many `make install` runs, so the real
+  frequency may be **per rebuild** rather than per install; it was not
+  measured. Mike accepted prompting "once per new install". If it nags more
+  than he expects, the fix is a stable signing identity (a self-signed
+  certificate at minimum), not a change here. This is a second reason
+  `macapp.BundleID` must never change: doing so resets the authorization by
+  definition. `build.go` ad-hoc signs with the bundle ID as the signing
+  identifier for the same reason (`swiftc` would otherwise derive it from the
+  executable's filename).
 
 ## Known deferred items / extension notes
 
