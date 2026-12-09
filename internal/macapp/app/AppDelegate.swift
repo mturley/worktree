@@ -16,7 +16,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     private var icon: StatusIcon!
     private var panel: DropdownPanel!
     private var webView: WKWebView!
-    private var windows: WindowManager!
     private let offlineView = OfflineView(frame: .zero)
     /// The last unread report, from the page or the CLI (whichever spoke
     /// last), nil until one has. Survives reloads, so `ready` can restore it
@@ -32,6 +31,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     /// back from offline returns to it rather than to plain /mini.
     private var lastMiniURL: URL?
     private lazy var serverWatch = ServerWatch(url: serverURL)
+
+    /// The app's full windows. Non-optional and built on first use, so no
+    /// AppKit callback can reach it before it exists.
+    private lazy var windows: WindowManager = {
+        let manager = WindowManager(serverURL: serverURL, bridge: self)
+        manager.onLostServer = { [weak self] in self?.serverWatch.start() }
+        manager.onServerBack = { [weak self] in self?.stopWatchIfEverythingIsBack() }
+        return manager
+    }()
 
     private static let closeOnEscKey = "closeDropdownOnEsc"
 
@@ -74,9 +82,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
         // when the server answers again.
         serverWatch.onUp = { [weak self] in self?.serverCameUp() }
 
-        windows = WindowManager(serverURL: serverURL, bridge: self)
-        windows.onLostServer = { [weak self] in self?.serverWatch.start() }
-        windows.onServerBack = { [weak self] in self?.stopWatchIfEverythingIsBack() }
         // Built now rather than with the first window: the menu bar only
         // shows while the app is .regular anyway, which is while a window is
         // open.
@@ -308,9 +313,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     }
 
     /// ServerWatch's one answer, fanned out: the dropdown and every window
-    /// showing its offline view reload where they were.
+    /// showing its offline view reload where they were. Each surface reloads
+    /// only if it is the one that was offline — a window losing the server
+    /// also starts the watch now, and that must not disturb the dropdown's
+    /// web view, which keeps running untouched while windows come and go.
     private func serverCameUp() {
-        loadMini()
+        if !offlineView.isHidden { loadMini() }
         windows.serverCameUp()
     }
 

@@ -105,6 +105,14 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
                 Task { @MainActor in self?.refreshChrome() }
             })
         }
+        // And on url, which is KVO-compliant and does change for a
+        // same-document navigation — a pushState, a popstate from goBack(), a
+        // steer in place — none of which fires a navigation delegate callback
+        // at all. This is the deterministic signal for those; the short timer
+        // in refreshChromeSoon() is only a backstop behind it.
+        observations.append(webView.observe(\.url, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.refreshChrome() }
+        })
         // The Window menu lists windows by title, so identical titles would
         // make it useless.
         observations.append(webView.observe(\.title, options: [.new]) { [weak self] _, _ in
@@ -121,11 +129,13 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         webView.load(URLRequest(url: url))
     }
 
-    /// Reloads the current location, or the last one that loaded if the
+    /// Reloads the current location, or loads the last one that loaded if the
     /// offline view blanked the web view.
     func reload() {
         if let url = webView.url, isServerOrigin(url) {
-            webView.load(URLRequest(url: url))
+            // reload(), not load(): a load would push a back-forward entry,
+            // and Back after a reload would then look like it did nothing.
+            webView.reload()
         } else {
             load(lastURL ?? serverURL)
         }
@@ -274,11 +284,13 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         forwardItem?.isEnabled = webView.canGoForward
     }
 
-    /// Now and again shortly after, for the moves that produce no navigation
-    /// callback at all: walking a pushState entry and (once Task 10 lands)
-    /// steering in place are same-document navigations, so if KVO stays quiet
-    /// nothing else would correct the toolbar. The flags are read from the
-    /// web view either way, so a redundant refresh costs nothing.
+    /// Now and shortly after, as a backstop for the moves that produce no
+    /// navigation callback at all: walking a pushState entry and (once Task 10
+    /// lands) steering in place are same-document navigations. KVO on `url`
+    /// is what actually covers those; this only catches a quiet KVO, and
+    /// cannot be relied on alone because a move that lands later than the
+    /// delay would outrun it. The flags are read from the web view either way,
+    /// so a redundant refresh costs nothing.
     func refreshChromeSoon() {
         refreshChrome()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
@@ -294,11 +306,11 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     // MARK: - Window
 
     func windowWillClose(_ notification: Notification) {
-        // Not synchronously: the manager holds the last reference to this
-        // controller, and deallocating it inside AppKit's own close is asking
-        // for trouble.
-        let onClose = self.onClose
-        Task { @MainActor in onClose?() }
+        // Synchronously, so a closing window is never still the manager's
+        // `front` and so can never be steered back on screen after it has
+        // gone. The manager holds the controller for the rest of this turn
+        // rather than deallocating it inside AppKit's own close.
+        onClose?()
     }
 
     // MARK: - Navigation

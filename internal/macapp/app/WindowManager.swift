@@ -29,6 +29,10 @@ final class WindowManager {
     /// windows cascade from the front one instead.
     private static let autosaveName = "WorktreeFullWindow"
 
+    /// Windows that have closed but are not yet released: AppKit is still
+    /// inside their close when the manager lets them go (see forget).
+    private var closing: [FullWindow] = []
+
     init(serverURL: URL, bridge: WKScriptMessageHandler) {
         self.serverURL = serverURL
         self.bridge = bridge
@@ -118,10 +122,21 @@ final class WindowManager {
     /// the front one so a new window never lands exactly on top of it.
     private func place(_ window: FullWindow) {
         guard let w = window.window else { return }
+        // Every window is placed here, so the controller must not also shift
+        // it on showWindow(nil).
+        window.shouldCascadeWindows = false
         if let top = front?.window {
             w.cascadeTopLeft(from: NSPoint(x: top.frame.minX, y: top.frame.maxY))
         } else {
-            _ = w.setFrameAutosaveName(WindowManager.autosaveName)
+            // NSWindow.setFrameAutosaveName only *saves* the frame under the
+            // name; restoring it is setFrameUsingName, which is what was
+            // missing. Restore first and name the window second, so that if
+            // naming it writes the current frame it writes the restored one.
+            // The name also goes on the controller, not the window: that is
+            // what makes NSWindowController stop cascading on top of the
+            // placement done here.
+            _ = w.setFrameUsingName(WindowManager.autosaveName)
+            window.windowFrameAutosaveName = WindowManager.autosaveName
         }
     }
 
@@ -137,8 +152,17 @@ final class WindowManager {
         windows.insert(window, at: 0)
     }
 
+    /// Called from `windowWillClose`, so the window leaves the MRU list at
+    /// once — it must never be handed out as `front` and steered back on
+    /// screen after it has gone — while the controller itself is held to the
+    /// end of this turn, because AppKit is still inside the window's close
+    /// and releasing it there is asking for trouble.
     private func forget(_ window: FullWindow) {
         windows.removeAll { $0 === window }
+        closing.append(window)
+        Task { @MainActor [weak self] in
+            self?.closing.removeAll { $0 === window }
+        }
         applyActivationPolicy()
         // The window that just went may have been the offline one, so the
         // server watch gets to reconsider.
