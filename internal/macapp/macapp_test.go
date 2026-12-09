@@ -318,6 +318,18 @@ func TestLaunchAgentPlist(t *testing.T) {
 	}
 }
 
+// The LaunchAgent passes --at-login, which is how the app tells a login start
+// (silent and dockless) from a manual one (a window and a Dock icon).
+func TestLaunchAgentPassesAtLogin(t *testing.T) {
+	t.Parallel()
+	app := "/Users/me/Applications/" + AppName
+	got := string(LaunchAgentPlist(app))
+	want := "<string>" + app + "/Contents/MacOS/" + ExecName + "</string>\n\t\t<string>--at-login</string>"
+	if !strings.Contains(got, want) {
+		t.Errorf("plist does not pass --at-login after the executable:\n%s", got)
+	}
+}
+
 // LoginItem.swift writes the same plist as LaunchAgentPlist, so setup and the
 // app's "Open at login" item never fight over its bytes.
 func TestLoginItemSwiftMatchesLaunchAgentPlist(t *testing.T) {

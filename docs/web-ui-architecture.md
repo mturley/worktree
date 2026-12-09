@@ -5145,8 +5145,9 @@ that same click already closed it. `collectionBehavior` is `[.moveToActiveSpace,
 full-screen app's included.
 
 **The app** (`internal/macapp`, Swift in `app/`, embedded with `go:embed`) is
-an AppKit app that launches with the accessory policy (and takes the regular
-one while a full window is open — see "Full window"): `NSStatusItem` +
+an AppKit app that launches with the accessory policy at login and with the
+regular one when launched by hand (see "Activation policy" under "Full
+window"): `NSStatusItem` +
 `DropdownPanel` + `WKWebView`
 loading `macapp.ServerURL` (`http://127.0.0.1:8475`, fixed). The web view stays
 loaded while the dropdown is closed so the icon keeps current. The dropdown has
@@ -5248,13 +5249,47 @@ of spawning another near-identical browser tab.
   navigating, and otherwise renders its own prompt offering to go anyway or
   stay put. Declining leaves the window exactly where it was and, unlike the
   follower's prompt, touches no setting.
-- **Activation policy.** Launch stays dockless (`LSUIElement`, `.accessory`,
-  no window). The first window switches the app to `.regular` — Dock icon, app
-  switcher, menu bar — and closing the last switches back to `.accessory`. An
-  `LSUIElement` app may do this at runtime; it is the supported way to launch
-  dockless and show a window later. The app does **not** quit with its last
-  window (`applicationShouldTerminateAfterLastWindowClosed` is false): the
-  status item is still its centre.
+- **Activation policy, and which launch it came from.** The app is
+  `LSUIElement`, so it *can* run dockless, but whether it does depends on how
+  it started. The LaunchAgent passes **`--at-login`**
+  (`macapp.AtLoginArg`, emitted by both `LaunchAgentPlist` and
+  `app/LoginItem.swift`, which must keep writing identical bytes); nothing
+  else does. `main.swift` reads it before `app.run()`:
+  - **At login** (`--at-login` present): `.accessory`, no window, no Dock
+    icon, no app menu — just the status item. A login start must be silent.
+  - **By hand** (Finder, Spotlight, `open`): `.regular` from the start, and
+    `applicationDidFinishLaunching` opens one window. A launch the user asked
+    for that put nothing on screen would look like it had failed. The policy
+    is set in `main.swift` rather than left to the first window so the icon is
+    in the Dock immediately instead of flicking in behind the window.
+  - **The Dock icon, once earned, stays for the session.**
+    `WindowManager.applyActivationPolicy` sets `.regular` on the first window
+    and then **never lowers it again** — `hasShownWindow` is one-way, so
+    closing the last window leaves the app `.regular` with no window open.
+    This reverses the earlier behaviour (which returned to `.accessory`) and
+    is the whole point: the Dock icon is what the user clicks to get a window
+    back, and an icon that vanished with the last window would leave nothing
+    to click. An instance that has *never* shown a window — the login case —
+    is still never `.regular`, so launch-at-login is as dockless as it ever
+    was. Only quitting resets this; it is per-process state.
+  - **A Dock click is answered** by
+    `applicationShouldHandleReopen(_:hasVisibleWindows:)`: it raises the MRU
+    front window, or opens one when there is none. It consults
+    `WindowManager.front`, not `hasVisibleWindows`, because a minimised window
+    must be deminiaturized rather than duplicated and the dropdown panel must
+    not count as a window. The same handler covers launching the app again
+    while it is already running, which macOS delivers as a reopen.
+  - Changing the policy at runtime is supported for an `LSUIElement` app; it
+    is the documented way to launch dockless and show a window later.
+  - The app does **not** quit with its last window
+    (`applicationShouldTerminateAfterLastWindowClosed` is false): the status
+    item is still its centre.
+  - **Installed LaunchAgents written before `--at-login` existed** do not pass
+    it, so a login start from a stale plist looks manual and will open a
+    window. `refreshLaunchAgent` rewrites an existing plist whenever its bytes
+    differ (on both the keep and the rebuild path, never creating one), so the
+    next `worktree setup` fixes it, and launchd reads the new arguments at the
+    login after that.
 - **Raising a window may activate the app; opening the dropdown may not.**
   `WindowManager` calls `NSApp.activate(ignoringOtherApps:)` when it opens or
   steers a window, because an explicit action must land visibly. That call

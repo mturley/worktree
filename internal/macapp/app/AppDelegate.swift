@@ -63,6 +63,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
 
     private var miniURL: URL { serverURL.appendingPathComponent("mini") }
 
+    /// Whether the LaunchAgent started this instance (`--at-login`, parsed in
+    /// main.swift). A login start is silent and dockless; a manual one opens a
+    /// window. Nothing else reads it: it is only the launch decision.
+    private let atLogin: Bool
+
+    init(atLogin: Bool) {
+        self.atLogin = atLogin
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before anything else: a click on a notification that *launched* the
         // app is delivered as soon as launching finishes, and would find no
@@ -117,6 +127,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
         grip.panel = panel
 
         loadMini()
+
+        // A manual launch (Finder, Spotlight, `open`) gets a window; a login
+        // start gets only the status item, as it always has. Last, so the
+        // status item, the menu and the dropdown all exist before a window
+        // can call back into them.
+        if !atLogin {
+            windows.newWindow()
+        }
     }
 
     // MARK: - Status item
@@ -228,6 +246,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
 
     /// The status item is the app's centre, so the app outlives its windows.
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
+
+    /// A click on the Dock icon, or an `open` of an already-running app:
+    /// raise a window, opening one if none is open. Without this a Dock click
+    /// with every window closed would do nothing at all — and the icon is
+    /// there precisely because WindowManager keeps the app `.regular` once a
+    /// window has existed.
+    ///
+    /// The decision comes from the manager's MRU list, not from
+    /// `hasVisibleWindows`: a
+    /// minimised window is not visible but must be deminiaturized rather than
+    /// duplicated, and the dropdown panel, which is not a window the user can
+    /// mean here, would otherwise count as one.
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if let front = windows.front {
+            windows.raise(front)
+        } else {
+            windows.newWindow()
+        }
+        return true
+    }
 
     @objc private func reloadPage() { loadMini() }
 

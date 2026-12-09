@@ -23,13 +23,31 @@ if let flag = CommandLine.arguments.firstIndex(of: "--write-iconset") {
     exit(0)
 }
 
-// Entry point. A dock-less accessory app: no Dock icon and no app menu, just
-// the status item AppDelegate creates. Top-level code is not main-actor
-// isolated under Swift 6, but this is the main thread, so say so.
+// Entry point.
+//
+// `--at-login` is passed only by the LaunchAgent (internal/macapp/launchagent.go's
+// AtLoginArg, and LoginItem.swift, which write the same bytes). It is how the
+// app tells the two launches apart:
+//
+//   - at login: a dock-less accessory app, silent — no Dock icon, no app menu
+//     and no window, just the status item AppDelegate creates. As before.
+//   - by hand (Finder, Spotlight, `open`): a regular app with a Dock icon,
+//     which opens one window, because a launch the user asked for that put
+//     nothing on screen would look like it had failed.
+//
+// The policy is chosen here rather than left to the first window so a manual
+// launch is in the Dock from the start instead of flicking in once the window
+// appears. WindowManager.applyActivationPolicy is idempotent against
+// NSApp.activationPolicy(), so it leaves this alone.
+//
+// Top-level code is not main-actor isolated under Swift 6, but this is the
+// main thread, so say so.
+let atLogin = CommandLine.arguments.contains("--at-login")
 MainActor.assumeIsolated {
     let app = NSApplication.shared
-    let delegate = AppDelegate() // app.delegate is weak; run() never returns
+    // app.delegate is weak; run() never returns
+    let delegate = AppDelegate(atLogin: atLogin)
     app.delegate = delegate
-    app.setActivationPolicy(.accessory)
+    app.setActivationPolicy(atLogin ? .accessory : .regular)
     app.run()
 }

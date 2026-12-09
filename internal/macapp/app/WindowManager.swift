@@ -9,8 +9,13 @@ import WebKit
 /// window is the one Mike last used, which is the window a steer belongs in.
 ///
 /// The first window switches the app to `.regular` — Dock icon, app switcher
-/// and the app menu — and closing the last switches back to `.accessory`. The
-/// app does **not** quit with its last window: the status item is still its
+/// and the app menu — and it stays `.regular` for the rest of the session,
+/// even with every window closed. That is deliberate: the Dock icon is what
+/// the user clicks to get a window back
+/// (`applicationShouldHandleReopen`), and an icon that vanished with the last
+/// window would leave nothing to click. A login-started instance that has
+/// never shown a window is never `.regular` and so stays dockless. The app
+/// does **not** quit with its last window: the status item is still its
 /// centre.
 @MainActor
 final class WindowManager {
@@ -28,6 +33,12 @@ final class WindowManager {
     /// Where the first window's size and position are remembered. Later
     /// windows cascade from the front one instead.
     private static let autosaveName = "WorktreeFullWindow"
+
+    /// Whether a window has existed in this session, which is what makes the
+    /// app `.regular`. One-way: closing the last window does not clear it, so
+    /// the Dock icon survives to be clicked. Only quitting resets it, since it
+    /// is per-process state.
+    private var hasShownWindow = false
 
     /// Windows that have closed but are not yet released: AppKit is still
     /// inside their close when the manager lets them go (see forget).
@@ -208,11 +219,16 @@ final class WindowManager {
         onServerBack?()
     }
 
-    /// `.regular` while any window is open, `.accessory` with none. An
+    /// `.regular` from the first window onwards, `.accessory` until then. An
     /// LSUIElement app may do this at runtime; it is the supported way to
     /// launch dockless and show a window later.
+    ///
+    /// Idempotent against `NSApp.activationPolicy()`, so a manual launch that
+    /// started `.regular` (main.swift) is left exactly as it is — including
+    /// before its first window, which is why this never *lowers* the policy.
     private func applyActivationPolicy() {
-        let wanted: NSApplication.ActivationPolicy = windows.isEmpty ? .accessory : .regular
+        if !windows.isEmpty { hasShownWindow = true }
+        let wanted: NSApplication.ActivationPolicy = hasShownWindow ? .regular : .accessory
         guard NSApp.activationPolicy() != wanted else { return }
         NSApp.setActivationPolicy(wanted)
     }

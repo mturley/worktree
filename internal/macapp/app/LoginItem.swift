@@ -42,6 +42,7 @@ enum LoginItem {
 	<key>ProgramArguments</key>
 	<array>
 		<string>\(executable)</string>
+		<string>--at-login</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>

@@ -7,6 +7,12 @@ import (
 
 var plistEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
+// AtLoginArg marks a start by the LaunchAgent, as opposed to a manual launch
+// from Finder, Spotlight or `open`. With it the app launches the way it always
+// has — silent, dockless, status item only; without it it opens a window and
+// takes a Dock icon. Hard-coded again in app/main.swift, which reads it.
+const AtLoginArg = "--at-login"
+
 // LaunchAgentPlist is the ~/Library/LaunchAgents plist that starts the app at
 // login. Its presence is the only record that the user wants that.
 //
@@ -24,6 +30,7 @@ func LaunchAgentPlist(appPath string) []byte {
 	<key>ProgramArguments</key>
 	<array>
 		<string>` + executable + `</string>
+		<string>` + AtLoginArg + `</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
