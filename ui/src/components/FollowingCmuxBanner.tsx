@@ -3,6 +3,7 @@ import { Alert, Button, Group, Text } from "@mantine/core"
 import { IconAlertTriangle, IconArrowsExchange } from "@tabler/icons-react"
 import { useLocation } from "wouter"
 import { api } from "../api/client"
+import { hasMacBridge } from "../lib/macBridge"
 import { useFollowCmux } from "../hooks/useFollowCmux"
 import { useCmuxTwoWaySync } from "../hooks/useCmuxTwoWaySync"
 import { lastCmuxFocus, recordCmuxFocus, useLastCmuxFocus } from "../lib/cmuxFocusBus"
@@ -74,9 +75,15 @@ export function FollowingCmuxBanner() {
             tooltip="Opening a worktree here also switches cmux to its workspace"
             style={{ flex: "none" }}
           />
-          <Button size="compact-xs" variant="default" style={{ flex: "none" }} onClick={() => setFollow(false)}>
-            Stop following
-          </Button>
+          {/* The macOS window's toolbar carries this; two controls for one
+              boolean only invite them to disagree. Two-way sync and the
+              yellow state above stay, since a toolbar holds controls but not
+              a sentence. */}
+          {!hasMacBridge() && (
+            <Button size="compact-xs" variant="default" style={{ flex: "none" }} onClick={() => setFollow(false)}>
+              Stop following
+            </Button>
+          )}
         </Group>
       </Group>
     </Alert>

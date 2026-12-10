@@ -578,3 +578,55 @@ describe("catching up after being away", () => {
     expect(window.location.pathname).toBe(pageOf(A))
   })
 })
+
+describe("under the mac bridge", () => {
+  const macBridge = () => vi.stubGlobal("webkit", { messageHandlers: { worktree: { postMessage: vi.fn() } } })
+  afterEach(() => vi.unstubAllGlobals())
+
+  // Seeds the cmux query rather than mocking the fetch: without data the
+  // toggle hides anyway, and a test that cannot tell "hidden by the bridge"
+  // from "hidden because cmux is unknown" proves nothing.
+  const wrapWithCmux = (children: React.ReactNode) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+    qc.setQueryData(["cmux"], { available: true })
+    return render(
+      <MantineProvider>
+        <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+      </MantineProvider>,
+    )
+  }
+
+  it("still renders the Follow cmux toggle in a browser", () => {
+    wrapWithCmux(<FollowCmuxToggle />)
+    expect(screen.getByLabelText("Follow cmux")).toBeInTheDocument()
+  })
+
+  it("hides the page's Follow cmux toggle under the mac bridge", () => {
+    macBridge()
+    wrapWithCmux(<FollowCmuxToggle />)
+    expect(screen.queryByLabelText("Follow cmux")).not.toBeInTheDocument()
+  })
+
+  it("keeps the banner's Stop following in a browser", () => {
+    act(() => setFollowCmux(true))
+    wrapWithCmux(<FollowingCmuxBanner />)
+    expect(screen.getByRole("button", { name: "Stop following" })).toBeInTheDocument()
+  })
+
+  it("hides the banner's Stop following under the mac bridge, keeping two-way sync", () => {
+    macBridge()
+    act(() => setFollowCmux(true))
+    wrapWithCmux(<FollowingCmuxBanner />)
+    expect(screen.getByLabelText("Two-way sync")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Stop following" })).not.toBeInTheDocument()
+  })
+
+  it("keeps the banner's yellow no-worktree state under the mac bridge", async () => {
+    macBridge()
+    act(() => setFollowCmux(true))
+    wrapWithCmux(<FollowingCmuxBanner />)
+    act(() => emitCmuxFocus({ workspace_id: "W", path: "" }))
+    await waitFor(() =>
+      expect(document.querySelector("[data-following-cmux-banner][data-no-worktree]")).not.toBeNull())
+  })
+})

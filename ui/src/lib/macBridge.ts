@@ -9,6 +9,10 @@ export type MacMessage =
   | { type: "view"; view: "collapsed" | "expanded"; taskOpen: boolean }
   // Esc with nothing else to do: close the dropdown, if the app's setting allows (see MiniPage).
   | { type: "close" }
+  // The window-level "Follow cmux" state, for the toolbar's toggle. The page
+  // owns it (sessionStorage, per document = per window), so the app's copy is
+  // a view: reported on mount and on every change.
+  | { type: "cmuxFollow"; available: boolean; following: boolean }
 
 import type { NotificationMsg } from "../api/types"
 
@@ -39,6 +43,8 @@ declare global {
     // Installed by useMacNavigateHook while the full UI is mounted; the app
     // calls it to steer the window. True when it navigated.
     __worktreeNavigate?: (path: string) => boolean
+    /** Set by useMacFollowBridge while mounted; the toolbar's toggle calls it. */
+    __worktreeSetFollowCmux?: (on: boolean) => void
     // Installed by useSSE beside the notification listener; the app calls it
     // with the id of a notification it showed when the user clicks it.
     __worktreeNotificationClicked?: (id: string) => void

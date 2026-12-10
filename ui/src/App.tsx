@@ -7,6 +7,7 @@ import { useMacNavigateHook } from "./hooks/useMacNavigateHook"
 import { useTabPresence } from "./hooks/useTabPresence"
 import { useUnreadFavicon } from "./hooks/useUnreadFavicon"
 import { useTooltipLayer } from "./hooks/useTooltipLayer"
+import { useMacFollowBridge } from "./hooks/useMacFollowBridge"
 import { CmuxFollower } from "./components/CmuxFollower"
 import { MacSteerPrompt } from "./components/MacSteerPrompt"
 import { HomeWorktreeBanner } from "./components/HomeWorktreeBanner"
@@ -90,6 +91,9 @@ function FullApp() {
   // Tooltips in scrolling content open under the pinned headers and cards
   // while those are stuck over it.
   useTooltipLayer()
+  // Keeps the macOS window's toolbar toggle in step with this window's
+  // "Follow cmux" state; a no-op in a browser.
+  useMacFollowBridge()
   return (
     // The custom hook keeps this tab's home worktree in the URL across every
     // navigation — the only carrier that survives a cmux pane restore.

@@ -1,4 +1,5 @@
 import { useCmux } from "../api/cmux"
+import { hasMacBridge } from "../lib/macBridge"
 import { api } from "../api/client"
 import { emitCmuxFocus } from "../lib/cmuxFocusBus"
 import { useFollowCmux } from "../hooks/useFollowCmux"
@@ -13,6 +14,9 @@ import { Toggle } from "./Toggle"
 export function FollowCmuxToggle() {
   const cmux = useCmux()
   const [follow, setFollow] = useFollowCmux()
+  // In the macOS window this lives in the toolbar instead: following is a
+  // property of the window, so its control belongs in the window's chrome.
+  if (hasMacBridge()) return null
   if (!cmux.data?.available) return null
   return (
     <Toggle
