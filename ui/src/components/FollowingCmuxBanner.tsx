@@ -3,6 +3,7 @@ import { Alert, Button, Group, Text } from "@mantine/core"
 import { IconAlertTriangle, IconArrowsExchange } from "@tabler/icons-react"
 import { useLocation } from "wouter"
 import { api } from "../api/client"
+import { useCmux } from "../api/cmux"
 import { hasMacBridge } from "../lib/macBridge"
 import { useFollowCmux } from "../hooks/useFollowCmux"
 import { useCmuxTwoWaySync } from "../hooks/useCmuxTwoWaySync"
@@ -28,6 +29,7 @@ import { WorktreeGlyph } from "./WorktreeGlyph"
  */
 export function FollowingCmuxBanner() {
   const [follow, setFollow] = useFollowCmux()
+  const cmuxAvailable = useCmux().data?.available ?? false
   const [twoWay, setTwoWay] = useCmuxTwoWaySync()
   const [location] = useLocation()
   const focus = useLastCmuxFocus()
@@ -78,8 +80,13 @@ export function FollowingCmuxBanner() {
           {/* The macOS window's toolbar carries this; two controls for one
               boolean only invite them to disagree. Two-way sync and the
               yellow state above stay, since a toolbar holds controls but not
-              a sentence. */}
-          {!hasMacBridge() && (
+              a sentence.
+
+              It comes back when cmux goes away, because the toolbar item
+              hides in exactly that case (FullWindow.applyFollowCmux) - and
+              following is in sessionStorage, which survives a reload, so
+              without this there would be no way at all to stop. */}
+          {(!hasMacBridge() || !cmuxAvailable) && (
             <Button size="compact-xs" variant="default" style={{ flex: "none" }} onClick={() => setFollow(false)}>
               Stop following
             </Button>

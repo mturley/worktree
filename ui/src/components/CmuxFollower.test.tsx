@@ -586,9 +586,9 @@ describe("under the mac bridge", () => {
   // Seeds the cmux query rather than mocking the fetch: without data the
   // toggle hides anyway, and a test that cannot tell "hidden by the bridge"
   // from "hidden because cmux is unknown" proves nothing.
-  const wrapWithCmux = (children: React.ReactNode) => {
+  const wrapWithCmux = (children: React.ReactNode, available = true) => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
-    qc.setQueryData(["cmux"], { available: true })
+    qc.setQueryData(["cmux"], { available })
     return render(
       <MantineProvider>
         <QueryClientProvider client={qc}>{children}</QueryClientProvider>
@@ -619,6 +619,16 @@ describe("under the mac bridge", () => {
     wrapWithCmux(<FollowingCmuxBanner />)
     expect(screen.getByLabelText("Two-way sync")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Stop following" })).not.toBeInTheDocument()
+  })
+
+  it("brings Stop following back when cmux goes away under the mac bridge", () => {
+    // The toolbar toggle hides when cmux is unavailable, so if the banner's
+    // button stayed hidden too there would be no way at all to stop
+    // following - and sessionStorage survives a reload, so it would stick.
+    macBridge()
+    act(() => setFollowCmux(true))
+    wrapWithCmux(<FollowingCmuxBanner />, false)
+    expect(screen.getByRole("button", { name: "Stop following" })).toBeInTheDocument()
   })
 
   it("keeps the banner's yellow no-worktree state under the mac bridge", async () => {
