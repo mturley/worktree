@@ -48,6 +48,21 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     private var observations: [NSKeyValueObservation] = []
     private var backItem: NSToolbarItem?
     private var forwardItem: NSToolbarItem?
+    private var titleItem: NSToolbarItem?
+
+    /// The centred title, standing in for the chrome's hidden window title.
+    /// Truncates in the middle: a worktree page's title ends in the part that
+    /// distinguishes it, so clipping the tail would lose the useful half.
+    private lazy var titleLabel: NSTextField = {
+        let label = NSTextField(labelWithString: "Worktree")
+        label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        label.textColor = .labelColor
+        label.alignment = .center
+        label.lineBreakMode = .byTruncatingMiddle
+        label.cell?.truncatesLastVisibleLine = true
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }()
 
     private static let defaultSize = NSSize(width: 1200, height: 800)
 
@@ -104,6 +119,13 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
         window.toolbarStyle = .unified
+        // The controls sit at the leading edge, so the title cannot: in
+        // .unified style AppKit draws window.title there and pushes the items
+        // right of it. Hiding it frees that edge, and titleItem puts the text
+        // back in the centre. window.title itself stays set either way — the
+        // Window menu reads it, not the chrome (see applyTitle).
+        window.titleVisibility = .hidden
+        toolbar.centeredItemIdentifier = Item.title
 
         // KVO on canGoBack/canGoForward. The spike proved pushState entries
         // reach the back-forward list but not that KVO fires for them, so
@@ -253,7 +275,12 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
 
     private func applyTitle() {
         let title = webView.title ?? ""
-        window?.title = title.isEmpty ? "Worktree" : title
+        let shown = title.isEmpty ? "Worktree" : title
+        // window.title still carries it even though the chrome hides it: the
+        // Window menu lists windows by title.
+        window?.title = shown
+        titleLabel.stringValue = shown
+        titleLabel.toolTip = shown
     }
 
     // MARK: - Offline
@@ -295,10 +322,11 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         static let forward = NSToolbarItem.Identifier("forward")
         static let reload = NSToolbarItem.Identifier("reload")
         static let openInBrowser = NSToolbarItem.Identifier("openInBrowser")
+        static let title = NSToolbarItem.Identifier("title")
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.back, Item.forward, Item.reload, .flexibleSpace, Item.openInBrowser]
+        [Item.back, Item.forward, Item.reload, Item.openInBrowser, Item.title]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -322,6 +350,15 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
             return button(identifier, "Reload", "arrow.clockwise", #selector(toolbarReload))
         case Item.openInBrowser:
             return button(identifier, "Open in browser", "safari", #selector(toolbarOpenInBrowser))
+        case Item.title:
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.view = titleLabel
+            // Never the item dropped when the toolbar runs out of room: a
+            // window with no title reads as broken, while a control that
+            // overflows into the chevron does not.
+            item.visibilityPriority = .high
+            titleItem = item
+            return item
         default:
             return nil
         }
