@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MantineProvider, Modal } from "@mantine/core"
 import { useState } from "react"
-import { CmuxFollower, TWO_WAY_GUARD_MS, worktreeAt } from "./CmuxFollower"
+import { CATCH_UP_DEBOUNCE_MS, CmuxFollower, TWO_WAY_GUARD_MS, worktreeAt } from "./CmuxFollower"
 import { FollowCmuxToggle } from "./FollowCmuxToggle"
 import { FollowingCmuxBanner } from "./FollowingCmuxBanner"
 import { emitCmuxFocus } from "../lib/cmuxFocusBus"
@@ -496,5 +496,85 @@ describe("FollowingCmuxBanner", () => {
     await userEvent.click(screen.getByRole("button", { name: /stop following/i }))
     expect(screen.queryByRole("switch", { name: "Two-way sync" })).toBeNull()
     expect(isCmuxTwoWaySync()).toBe(true)
+  })
+})
+
+describe("catching up after being away", () => {
+  const regainFocus = async () => {
+    await act(async () => { window.dispatchEvent(new Event("focus")) })
+  }
+
+  it("goes to cmux's worktree when the window regains focus", async () => {
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    await waitFor(() => expect(window.location.pathname).toBe(pageOf(B)))
+    expect(asked).toHaveBeenCalled()
+  })
+
+  it("does not ask cmux at all while following is off", async () => {
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    expect(asked).not.toHaveBeenCalled()
+    expect(window.location.pathname).toBe(pageOf(A))
+  })
+
+  it("stays put when cmux is already on this worktree", async () => {
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: A })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    expect(window.location.pathname).toBe(pageOf(A))
+  })
+
+  it("stays put when cmux's workspace has no worktree", async () => {
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: "" })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    expect(window.location.pathname).toBe(pageOf(A))
+  })
+
+  it("asks before discarding unsaved changes rather than catching up", async () => {
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    act(() => setFollowCmux(true))
+    wrap(<><Dirty /><CmuxFollower /></>)
+    await regainFocus()
+    expect(await screen.findByText("Unsaved changes")).toBeInTheDocument()
+    expect(window.location.pathname).toBe(pageOf(A))
+  })
+
+  it("asks cmux once when focus and visibilitychange both fire", async () => {
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: A })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"))
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    expect(asked).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks again once the debounce window has passed", async () => {
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: A })
+    const now = vi.spyOn(Date, "now")
+    now.mockReturnValue(1_000)
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    now.mockReturnValue(1_000 + CATCH_UP_DEBOUNCE_MS + 1)
+    await regainFocus()
+    expect(asked).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not catch up merely on mount, so a deep link is not yanked away", async () => {
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await act(async () => {})
+    expect(asked).not.toHaveBeenCalled()
+    expect(window.location.pathname).toBe(pageOf(A))
   })
 })

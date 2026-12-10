@@ -3,7 +3,7 @@ import { Button, Group, Modal, Stack, Text } from "@mantine/core"
 import { useLocation } from "wouter"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { api } from "../api/client"
-import { onCmuxFocus } from "../lib/cmuxFocusBus"
+import { emitCmuxFocus, onCmuxFocus } from "../lib/cmuxFocusBus"
 import { hasUnsavedChanges } from "../lib/unsavedChanges"
 import { worktreeName } from "../lib/homeWorktree"
 import { WorktreeGlyph } from "./WorktreeGlyph"
@@ -19,6 +19,13 @@ const PREFIX = "/worktree/"
  * left would drag it straight back.
  */
 export const TWO_WAY_GUARD_MS = 2000
+
+/**
+ * How long a catch-up check suppresses the next one. Regaining focus often
+ * fires `focus` and `visibilitychange` together, and both mean the same
+ * thing; one request per wake is enough.
+ */
+export const CATCH_UP_DEBOUNCE_MS = 1000
 
 interface Guard {
   path: string
@@ -186,6 +193,38 @@ export function CmuxFollower() {
       }
       go(msg.path)
     })
+  }, [follow])
+
+  /*
+   * Catches up on a switch missed while this window was away. A sleeping
+   * browser tab and an unfocused window both hear no cmux_focus event, so
+   * following could sit silently on the wrong worktree until the next switch.
+   * On regaining focus it asks cmux where it is and feeds the answer in as an
+   * ordinary focus message, so every rule a live event gets applies here too:
+   * the two-way guard window, the no-op when already there, and the prompts
+   * over unsaved edits or an open modal.
+   *
+   * Deliberately not on mount. A page loaded already following has missed
+   * everything, but moving it on load would yank a deep link away from where
+   * it was pointed; FollowingCmuxBanner's own check records cmux's position
+   * without moving for that reason, and this keeps to it.
+   */
+  useEffect(() => {
+    if (!follow) return
+    let checkedAt = 0
+    const catchUp = () => {
+      if (document.visibilityState !== "visible") return
+      const now = Date.now()
+      if (now - checkedAt < CATCH_UP_DEBOUNCE_MS) return
+      checkedAt = now
+      api.cmuxFocused().then(emitCmuxFocus, () => {})
+    }
+    window.addEventListener("focus", catchUp)
+    document.addEventListener("visibilitychange", catchUp)
+    return () => {
+      window.removeEventListener("focus", catchUp)
+      document.removeEventListener("visibilitychange", catchUp)
+    }
   }, [follow])
 
   useEffect(() => {
