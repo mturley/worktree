@@ -484,6 +484,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
         case "open":
             guard let s = body["url"] as? String, let url = URL(string: s) else { return }
             steer(to: url)
+        case "cmuxFollow":
+            // Per window: following is a window property, and each window is
+            // one page. The dropdown never sends this.
+            guard let target = windows.window(for: message.webView) else { return }
+            target.setCmuxFollow(available: body["available"] as? Bool ?? false,
+                                 following: body["following"] as? Bool ?? false)
         case "unreachable":
             // The page shows its own countdown and reloads itself; if that
             // reload fails at the network level, didFailProvisionalNavigation

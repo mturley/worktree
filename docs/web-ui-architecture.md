@@ -5198,6 +5198,48 @@ of spawning another near-identical browser tab.
   navigation that fires no delegate callback either, so those paths refresh
   again 150ms later (`refreshChromeSoon`). The two items set
   `autovalidates = false` and are enabled explicitly.
+- **Chrome layout.** The four controls (back, forward, reload, open in
+  browser) sit at the **leading** edge, and the window title is drawn as a
+  **centred** toolbar item instead of by AppKit: in `.unified` style AppKit
+  puts `window.title` at the leading edge and pushes the items right of it, so
+  `titleVisibility` is `.hidden` and `titleItem` puts the text back in the
+  middle, Safari-style. `window.title` is still set from the page's `<title>`
+  because the Window menu lists windows by it — only the chrome's copy is
+  hidden. The centred item truncates in the **middle** (a worktree page's title
+  ends in the part that distinguishes it) and takes a high visibility priority,
+  so a narrow window overflows a control into the chevron rather than dropping
+  the title.
+- **Follow cmux lives in the toolbar** (trailing edge), because following is a
+  property of the *window* and each window is one page. The **page owns the
+  state**: it is in `sessionStorage` (`useFollowCmux`), which the app cannot
+  read, and sessionStorage is per document — which is per window, exactly the
+  granularity following is defined at. So `useMacFollowBridge`
+  (`ui/src/hooks/useMacFollowBridge.ts`) posts `cmuxFollow`
+  `{available, following}` on mount **and** on every change, and installs
+  `window.__worktreeSetFollowCmux(on)` for the toolbar to call. Reporting on
+  mount matters: the app's copy is a cache, and a window reloaded by ⌘R or by
+  recovering from the offline view would otherwise leave the toggle asserting
+  the old value. `AppDelegate` routes `cmuxFollow` to the **sending** window
+  (`windows.window(for:)`); the dropdown never sends it. The toolbar item is a
+  push-on/push-off `NSButton` because `NSToolbarItem` carries no on/off state,
+  and it is **hidden rather than disabled** when cmux is unavailable, as the
+  page's own toggle is — a greyed control invites a hunt for why. The toggle
+  calls the setter through a feature-detected `evaluateJavaScript`, since a
+  window on the login or offline screen has no hook.
+  Under the bridge the page hides its own `FollowCmuxToggle` and the banner's
+  "Stop following" button; **two-way sync and the yellow no-worktree state stay
+  in the banner**, because a toolbar holds controls but not a sentence. Nothing
+  about a browser tab changes.
+- **A missed cmux switch is caught up on focus.** A sleeping browser tab and an
+  unfocused window hear no `cmux_focus` event, so a following window could sit
+  silently on the wrong worktree. `CmuxFollower` asks cmux where it is when the
+  document regains focus (debounced, `CATCH_UP_DEBOUNCE_MS`) and feeds the
+  answer in through `emitCmuxFocus`, so every rule a live event gets applies:
+  the two-way guard window, the no-op when already there, and the prompts over
+  unsaved edits or an open modal. Deliberately **not** on mount — moving a
+  freshly loaded page would yank a deep link away from where it was pointed,
+  which is why `FollowingCmuxBanner`'s own check records cmux's position
+  without moving.
 - **MRU order comes from `NSWindow.didBecomeKeyNotification`**, which the
   manager observes, not from creation order: `front` is the window Mike last
   used and is the steer target. Closing one drops it from the list.

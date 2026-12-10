@@ -49,6 +49,15 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     private var backItem: NSToolbarItem?
     private var forwardItem: NSToolbarItem?
     private var titleItem: NSToolbarItem?
+    private var followItem: NSToolbarItem?
+    private var followButton: NSButton?
+
+    /// The page's last report. The page owns this state (sessionStorage, which
+    /// is per document and so per window); this is a view of it, refreshed on
+    /// the page's mount as well as on change, so a reload cannot leave the
+    /// toggle asserting a stale value.
+    private var cmuxAvailable = false
+    private var followingCmux = false
 
     /// The centred title, standing in for the chrome's hidden window title.
     /// Truncates in the middle: a worktree page's title ends in the part that
@@ -323,10 +332,11 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         static let reload = NSToolbarItem.Identifier("reload")
         static let openInBrowser = NSToolbarItem.Identifier("openInBrowser")
         static let title = NSToolbarItem.Identifier("title")
+        static let followCmux = NSToolbarItem.Identifier("followCmux")
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.back, Item.forward, Item.reload, Item.openInBrowser, Item.title]
+        [Item.back, Item.forward, Item.reload, Item.openInBrowser, Item.title, .flexibleSpace, Item.followCmux]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -350,6 +360,30 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
             return button(identifier, "Reload", "arrow.clockwise", #selector(toolbarReload))
         case Item.openInBrowser:
             return button(identifier, "Open in browser", "safari", #selector(toolbarOpenInBrowser))
+        case Item.followCmux:
+            // A push-on/push-off button rather than the plain `button` helper:
+            // NSToolbarItem carries no on/off state of its own, so the state
+            // has to live on a control, and a latching button shows it without
+            // needing a label beside it.
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            let label = "Follow cmux"
+            let toggle = NSButton(frame: .zero)
+            toggle.setButtonType(.pushOnPushOff)
+            toggle.bezelStyle = .texturedRounded
+            toggle.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath",
+                                   accessibilityDescription: label)
+            toggle.imagePosition = toggle.image == nil ? .noImage : .imageOnly
+            if toggle.image == nil { toggle.title = label }
+            toggle.target = self
+            toggle.action = #selector(toolbarToggleFollowCmux)
+            toggle.sizeToFit()
+            item.view = toggle
+            item.label = label
+            item.toolTip = "Switching workspaces in cmux opens the matching worktree in this window"
+            followButton = toggle
+            followItem = item
+            applyFollowCmux()
+            return item
         case Item.title:
             let item = NSToolbarItem(itemIdentifier: identifier)
             item.view = titleLabel
@@ -399,6 +433,31 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             self?.refreshChrome()
         }
+    }
+
+    /// Called by AppDelegate when this window's page reports its state.
+    func setCmuxFollow(available: Bool, following: Bool) {
+        cmuxAvailable = available
+        followingCmux = following
+        applyFollowCmux()
+    }
+
+    /// Hidden rather than disabled when the server is not running inside cmux:
+    /// the page's own toggle hides for the same reason, and a greyed control
+    /// invites a hunt for why.
+    private func applyFollowCmux() {
+        followItem?.isHidden = !cmuxAvailable
+        followButton?.state = followingCmux ? .on : .off
+    }
+
+    @objc private func toolbarToggleFollowCmux() {
+        // Optimistically flip nothing: the page is the owner, and its report
+        // comes back through setCmuxFollow. Feature-detected because a window
+        // on the login or offline screen has no hook at all.
+        let on = !followingCmux
+        let js = "typeof window.__worktreeSetFollowCmux === 'function'"
+            + " ? (window.__worktreeSetFollowCmux(\(on ? "true" : "false")), true) : false"
+        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     @objc private func toolbarBack() { goBack() }
