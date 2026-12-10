@@ -294,7 +294,16 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
 
     // MARK: - Offline
 
+    /// Forgets the page's last report. Called when the page is blanked or
+    /// replaced: the cache would otherwise keep the toggle visible and acting
+    /// on a page that cannot answer. The page re-reports on mount, so nothing
+    /// is lost by dropping it.
+    private func forgetCmuxFollow() {
+        setCmuxFollow(available: false, following: false)
+    }
+
     private func showOffline() {
+        forgetCmuxFollow()
         if let url = webView.url, isServerOrigin(url) { lastURL = url }
         webView.isHidden = true
         offlineView.isHidden = false
@@ -366,14 +375,14 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
             // has to live on a control, and a latching button shows it without
             // needing a label beside it.
             let item = NSToolbarItem(itemIdentifier: identifier)
-            let label = "Follow cmux"
+            let label = "Sync with cmux"
             let toggle = NSButton(frame: .zero)
             toggle.setButtonType(.pushOnPushOff)
             toggle.bezelStyle = .texturedRounded
             toggle.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath",
                                    accessibilityDescription: label)
-            toggle.imagePosition = toggle.image == nil ? .noImage : .imageOnly
-            if toggle.image == nil { toggle.title = label }
+            toggle.title = label
+            toggle.imagePosition = toggle.image == nil ? .noImage : .imageLeading
             toggle.target = self
             toggle.action = #selector(toolbarToggleFollowCmux)
             toggle.sizeToFit()
@@ -457,7 +466,14 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         let on = !followingCmux
         let js = "typeof window.__worktreeSetFollowCmux === 'function'"
             + " ? (window.__worktreeSetFollowCmux(\(on ? "true" : "false")), true) : false"
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webView.evaluateJavaScript(js) { [weak self] value, _ in
+            // A push-on/push-off button latches on the click itself, before
+            // this runs. A page with no hook (the login screen, the offline
+            // view) never reports back, so without this the button would sit
+            // latched to a state the page never took.
+            guard value as? Bool != true else { return }
+            Task { @MainActor in self?.applyFollowCmux() }
+        }
     }
 
     @objc private func toolbarBack() { goBack() }

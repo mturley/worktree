@@ -481,6 +481,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
             setView(view, taskOpen: body["taskOpen"] as? Bool ?? false)
         case "login":
             icon.state = .needsLogin
+            // A window on the login page has no follow hook, so its cached
+            // report is stale and the toggle would act on a page that cannot
+            // answer. Nil for the dropdown's web view, which is a no-op.
+            windows.window(for: message.webView)?.setCmuxFollow(available: false, following: false)
         case "open":
             guard let s = body["url"] as? String, let url = URL(string: s) else { return }
             steer(to: url)

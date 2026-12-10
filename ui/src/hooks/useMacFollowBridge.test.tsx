@@ -76,11 +76,14 @@ describe("useMacFollowBridge", () => {
     expect("__worktreeSetFollowCmux" in window).toBe(false)
   })
 
-  it("does nothing at all without the mac bridge", () => {
-    const post = vi.fn()
+  // Only the setter's absence is observable here: postToMac swallows a
+  // missing handler, so "did not post" cannot be asserted without a handler
+  // to spy on - and installing one would make hasMacBridge() true. The
+  // posting path is covered by the tests above, which do install one.
+  it("installs no setter without the mac bridge", () => {
+    vi.stubGlobal("webkit", { messageHandlers: { worktree: {} } })
     const { wrapper } = wrapperFor(true)
     renderHook(() => useMacFollowBridge(), { wrapper })
-    expect(post).not.toHaveBeenCalled()
     expect("__worktreeSetFollowCmux" in window).toBe(false)
   })
 })

@@ -217,7 +217,15 @@ export function CmuxFollower() {
       const now = Date.now()
       if (now - checkedAt < CATCH_UP_DEBOUNCE_MS) return
       checkedAt = now
-      api.cmuxFocused().then(emitCmuxFocus, () => {})
+      api.cmuxFocused().then((msg) => {
+        // An empty message is how the server reports a failed cmux lookup as
+        // well as "no workspace", so emitting it would overwrite a recorded
+        // workspace name — and with it the banner's yellow no-worktree state —
+        // on every focus. A workspace with no worktree still names itself, so
+        // gating on the id keeps that case and drops only the non-answers.
+        // Also guards a null body, which the listener would throw on.
+        if (msg?.workspace_id) emitCmuxFocus(msg)
+      }, () => {})
     }
     window.addEventListener("focus", catchUp)
     document.addEventListener("visibilitychange", catchUp)

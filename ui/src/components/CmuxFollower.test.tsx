@@ -7,7 +7,7 @@ import { useState } from "react"
 import { CATCH_UP_DEBOUNCE_MS, CmuxFollower, TWO_WAY_GUARD_MS, worktreeAt } from "./CmuxFollower"
 import { FollowCmuxToggle } from "./FollowCmuxToggle"
 import { FollowingCmuxBanner } from "./FollowingCmuxBanner"
-import { emitCmuxFocus } from "../lib/cmuxFocusBus"
+import { emitCmuxFocus, lastCmuxFocus } from "../lib/cmuxFocusBus"
 import { setFollowCmux, FOLLOW_CMUX_KEY } from "../hooks/useFollowCmux"
 import { isCmuxTwoWaySync, setCmuxTwoWaySync } from "../hooks/useCmuxTwoWaySync"
 import { useUnsavedChanges } from "../lib/unsavedChanges"
@@ -567,6 +567,28 @@ describe("catching up after being away", () => {
     now.mockReturnValue(1_000 + CATCH_UP_DEBOUNCE_MS + 1)
     await regainFocus()
     expect(asked).toHaveBeenCalledTimes(2)
+  })
+
+  it("ignores an empty answer, so a cmux lookup failure does not blank the banner", async () => {
+    // The server reports a failed cmux lookup as an empty message, the same
+    // shape as "no workspace". Emitting it would overwrite a recorded
+    // workspace name and the banner's yellow no-worktree state on every focus.
+    act(() => emitCmuxFocus({ workspace_id: "W", path: "" }))
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "", path: "" })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    expect(lastCmuxFocus()?.workspace_id).toBe("W")
+  })
+
+  it("stays silent while the document is hidden", async () => {
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    expect(asked).not.toHaveBeenCalled()
+    hidden.mockRestore()
   })
 
   it("does not catch up merely on mount, so a deep link is not yanked away", async () => {

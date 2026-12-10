@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect } from "react"
 import { useCmux } from "../api/cmux"
 import { hasMacBridge, postToMac } from "../lib/macBridge"
 import { useFollowCmux } from "./useFollowCmux"
@@ -22,10 +22,6 @@ import { useFollowCmux } from "./useFollowCmux"
 export function useMacFollowBridge(): void {
   const available = useCmux().data?.available ?? false
   const [following, setFollowing] = useFollowCmux()
-  // The setter is installed once, so it reads the current one through a ref
-  // rather than being reinstalled on every render.
-  const setRef = useRef(setFollowing)
-  setRef.current = setFollowing
 
   useEffect(() => {
     if (!hasMacBridge()) return
@@ -34,12 +30,16 @@ export function useMacFollowBridge(): void {
 
   useEffect(() => {
     if (!hasMacBridge()) return
-    const set = (on: boolean) => setRef.current(on)
+    // `setFollowing` is sessionFlag's own module-level function, the same
+    // reference every render, so installing it once is safe.
+    const set = setFollowing
     window.__worktreeSetFollowCmux = set
     // Only this mount's own function, so a remount that has already installed
     // its own is not left without one (as useMacNavigateHook does).
     return () => {
       if (window.__worktreeSetFollowCmux === set) delete window.__worktreeSetFollowCmux
     }
-  }, [])
+    // Listed rather than left empty: it is stable today, and naming it means a
+    // future change that made it otherwise reinstalls instead of going stale.
+  }, [setFollowing])
 }
