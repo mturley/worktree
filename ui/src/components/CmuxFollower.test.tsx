@@ -535,8 +535,16 @@ describe("catching up after being away", () => {
     await act(async () => { window.dispatchEvent(new Event("focus")) })
   }
 
+  // The window has heard where cmux is — a live event, or the banner's
+  // load-time check. A catch-up acts only on a workspace that differs from
+  // it, so these tests name one explicitly rather than inheriting whatever
+  // the previous test left on the bus.
+  beforeEach(() => {
+    act(() => emitCmuxFocus({ workspace_id: "W0", path: A }))
+  })
+
   it("goes to cmux's worktree when the window regains focus", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await regainFocus()
@@ -545,7 +553,7 @@ describe("catching up after being away", () => {
   })
 
   it("does not ask cmux at all while following is off", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     wrap(<CmuxFollower />)
     await regainFocus()
     expect(asked).not.toHaveBeenCalled()
@@ -553,7 +561,7 @@ describe("catching up after being away", () => {
   })
 
   it("stays put when cmux is already on this worktree", async () => {
-    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: A })
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: A })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await regainFocus()
@@ -561,7 +569,7 @@ describe("catching up after being away", () => {
   })
 
   it("stays put when cmux's workspace has no worktree", async () => {
-    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: "" })
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: "" })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await regainFocus()
@@ -569,7 +577,7 @@ describe("catching up after being away", () => {
   })
 
   it("asks before discarding unsaved changes rather than catching up", async () => {
-    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     act(() => setFollowCmux(true))
     wrap(<><Dirty /><CmuxFollower /></>)
     await regainFocus()
@@ -578,7 +586,7 @@ describe("catching up after being away", () => {
   })
 
   it("asks cmux once when focus and visibilitychange both fire", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: A })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: A })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await act(async () => {
@@ -589,7 +597,7 @@ describe("catching up after being away", () => {
   })
 
   it("asks again once the debounce window has passed", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: A })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: A })
     const now = vi.spyOn(Date, "now")
     now.mockReturnValue(1_000)
     act(() => setFollowCmux(true))
@@ -613,7 +621,7 @@ describe("catching up after being away", () => {
   })
 
   it("stays silent while the document is hidden", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
@@ -622,8 +630,32 @@ describe("catching up after being away", () => {
     hidden.mockRestore()
   })
 
+  it("stays put when cmux has not moved since this window last heard from it", async () => {
+    // Follow on, two-way sync off — the default. Nothing this window does is
+    // ever sent to cmux, so cmux keeps answering the workspace the tab
+    // started on and no two-way guard is ever set. Without a change check,
+    // every window focus drags the tab back off wherever the user went, for
+    // ever, with no cmux switch at all.
+    act(() => emitCmuxFocus({ workspace_id: "WA", path: A }))
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "WA", path: A })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    act(() => navigate(pageOf(B)))
+    await regainFocus()
+    expect(window.location.pathname).toBe(pageOf(B))
+  })
+
+  it("still follows a switch that really happened while the window was away", async () => {
+    act(() => emitCmuxFocus({ workspace_id: "WA", path: A }))
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "WB", path: B })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    await waitFor(() => expect(window.location.pathname).toBe(pageOf(B)))
+  })
+
   it("does not catch up merely on mount, so a deep link is not yanked away", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await act(async () => {})

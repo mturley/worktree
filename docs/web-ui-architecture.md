@@ -4727,10 +4727,15 @@ following" button.
   worktree) does **not** turn following off: following is visible (toolbar
   toggle, banner) and being moved is one click to undo, so guessing at intent
   from a navigation cost more than it bought (design spec, "Settled after the
-  builder check" item 1). The accepted cost: the next cmux switch moves the tab
-  on from wherever the user went, and the unsaved-edits prompt fires more
+  builder check" item 1). The accepted cost: the next cmux **switch** moves the
+  tab on from wherever the user went, and the unsaved-edits prompt fires more
   often. **This changes plain browser tabs too**, which have no strip to get
-  back with. The follower still tells its own navigations apart by recording
+  back with. Only a switch, though: the focus catch-up below acts on a cmux
+  position that *changed*, so regaining window focus never drags the tab back
+  to where cmux has been sitting all along — with two-way sync off (the
+  default) nothing tells cmux the tab moved, and without that check every
+  alt-tab back into the window would undo the user's own navigation, with no
+  prompt and no switch, for ever. The follower still tells its own navigations apart by recording
   the path it is about to open, so two-way sync does not echo them to cmux.
 - **Turning it on:** the toggle fetches `GET /api/cmux/focused` (the
   workspace `cmux workspace list` reports as selected, resolved the same way)
@@ -5245,7 +5250,13 @@ of spawning another near-identical browser tab.
   unsaved edits or an open modal. Deliberately **not** on mount — moving a
   freshly loaded page would yank a deep link away from where it was pointed,
   which is why `FollowingCmuxBanner`'s own check records cmux's position
-  without moving.
+  without moving. It also acts **only on a workspace that differs from the
+  last one this window heard** (`lastCmuxFocus`, written by a live event, by
+  turning following on, by the banner's check and by a catch-up that acted). A
+  missed switch is a change; the same workspace answered again is not, and
+  acting on it would be a loop rather than a catch-up — see the accepted cost
+  above. A guard window would only postpone that loop; a change check ends it
+  and leaves a real switch working.
 - **MRU order comes from `NSWindow.didBecomeKeyNotification`**, which the
   manager observes, not from creation order: `front` is the window Mike last
   used and is the steer target. Closing one drops it from the list.

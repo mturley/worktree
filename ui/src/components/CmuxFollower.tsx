@@ -3,7 +3,7 @@ import { Button, Group, Modal, Stack, Text } from "@mantine/core"
 import { useLocation } from "wouter"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { api } from "../api/client"
-import { emitCmuxFocus, onCmuxFocus } from "../lib/cmuxFocusBus"
+import { emitCmuxFocus, lastCmuxFocus, onCmuxFocus } from "../lib/cmuxFocusBus"
 import { hasUnsavedChanges } from "../lib/unsavedChanges"
 import { worktreeName } from "../lib/homeWorktree"
 import { WorktreeGlyph } from "./WorktreeGlyph"
@@ -212,6 +212,17 @@ export function CmuxFollower() {
    * everything, but moving it on load would yank a deep link away from where
    * it was pointed; FollowingCmuxBanner's own check records cmux's position
    * without moving for that reason, and this keeps to it.
+   *
+   * It acts only on a position that CHANGED since this window last heard one
+   * (`lastCmuxFocus`, written by a live event, by turning following on, by
+   * the banner's load-time check and by a catch-up that did act). A missed
+   * switch is a change; the same workspace answered again is not, and acting
+   * on it would be a loop rather than a catch-up: with two-way sync off (the
+   * default) nothing this window does is ever told to cmux, so after the user
+   * picks another worktree cmux still answers the one they left, and every
+   * window focus — with no cmux switch at all — would drag them back to it.
+   * A guard window would only postpone that; a change check ends it while
+   * leaving a real switch working.
    */
   useEffect(() => {
     if (!follow) return
@@ -228,7 +239,9 @@ export function CmuxFollower() {
         // on every focus. A workspace with no worktree still names itself, so
         // gating on the id keeps that case and drops only the non-answers.
         // Also guards a null body, which the listener would throw on.
-        if (msg?.workspace_id) emitCmuxFocus(msg)
+        if (!msg?.workspace_id) return
+        if (msg.workspace_id === lastCmuxFocus()?.workspace_id) return
+        emitCmuxFocus(msg)
       }, () => {})
     }
     window.addEventListener("focus", catchUp)
