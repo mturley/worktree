@@ -7,6 +7,7 @@ import { useMacNavigateHook } from "./hooks/useMacNavigateHook"
 import { useTabPresence } from "./hooks/useTabPresence"
 import { useUnreadFavicon } from "./hooks/useUnreadFavicon"
 import { useTooltipLayer } from "./hooks/useTooltipLayer"
+import { useRecentsRouter } from "./hooks/useRecentsRouter"
 import { useMacFollowBridge } from "./hooks/useMacFollowBridge"
 import { CmuxFollower } from "./components/CmuxFollower"
 import { MacSteerPrompt } from "./components/MacSteerPrompt"
@@ -80,6 +81,12 @@ function MacNavigateHook() {
   return <MacSteerPrompt pending={pending} onGo={go} onStay={stay} />
 }
 
+// Same reason as MacNavigateHook: it reads the Router's location.
+function RecentsRouterHook() {
+  useRecentsRouter()
+  return null
+}
+
 function FullApp() {
   useSSE()
   // Tells the server where this tab is, so a browser notification comes out
@@ -111,6 +118,8 @@ function FullApp() {
       <CmuxFollower />
       {/* Full UI only: the mac app steers a window through it (not MiniApp). */}
       <MacNavigateHook />
+      {/* Records each worktree the location lands on for the recents strip. */}
+      <RecentsRouterHook />
       {/* One Settings modal for every page: the home page's cog and the
           worktree page's "Re-enable it in Settings" links both open it. */}
       <SettingsProvider>
