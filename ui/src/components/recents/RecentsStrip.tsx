@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useEffect, useMemo, useRef } from "react"
 import { Anchor, Button, Group } from "@mantine/core"
 import { IconChevronLeft } from "@tabler/icons-react"
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core"
@@ -6,6 +6,7 @@ import { SortableContext, arrayMove, horizontalListSortingStrategy } from "@dnd-
 import { Link, useLocation } from "wouter"
 import { useWorktrees } from "../../hooks/useWorktrees"
 import { clearRecents, reorderRecents, useRecents } from "../../lib/recents"
+import { setRecentsStripChrome } from "../../lib/recentsStrip"
 import { Logo } from "../Logo"
 import { RecentEntryView } from "./RecentEntry"
 
@@ -30,6 +31,11 @@ function activePath(location: string): string | undefined {
  *
  * Home carries the back link and the "unreads elsewhere" flash that the
  * detail header's logo used to.
+ *
+ * Its height, and whether it is showing at all, are published to
+ * `lib/recentsStrip` for the pages underneath: the worktree detail page
+ * stacks its own sticky header below this one and cuts every inset on the
+ * page from the pair's combined height.
  */
 export function RecentsStrip() {
   const [location] = useLocation()
@@ -51,7 +57,32 @@ export function RecentsStrip() {
     })
   }, [recents, worktrees])
 
-  if (entries.length < 2) return null
+  const shown = entries.length >= 2
+  const stripRef = useRef<HTMLDivElement>(null)
+
+  // The page below needs this height, and the hide rule changes it
+  // mid-session, so it is measured live rather than read once. The first
+  // measurement is taken here rather than left to the observer: showing or
+  // hiding the strip does not resize the page's own header, so nothing else
+  // would tell it to look again.
+  useEffect(() => {
+    const el = stripRef.current
+    if (!shown || !el) {
+      setRecentsStripChrome({ shown: false, height: 0 })
+      return
+    }
+    const measure = () =>
+      setRecentsStripChrome({ shown: true, height: Math.round(el.getBoundingClientRect().height) })
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [shown])
+  // Leaves nothing behind for the next page, whichever reason it unmounted for.
+  useEffect(() => () => setRecentsStripChrome({ shown: false, height: 0 }), [])
+
+  if (!shown) return null
 
   const active = activePath(location)
   const paths = entries.map((e) => e.worktree.path)
@@ -67,6 +98,7 @@ export function RecentsStrip() {
 
   return (
     <Group
+      ref={stripRef}
       component="nav"
       aria-label="Recent worktrees"
       gap="xs"

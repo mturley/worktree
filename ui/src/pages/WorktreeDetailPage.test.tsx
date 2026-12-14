@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ResourceDTO, Task } from "../api/types"
 import { api } from "../api/client"
 import { listFlipInset } from "../lib/stickyList"
+import { setRecentsStripChrome } from "../lib/recentsStrip"
 
 const baseResources: ResourceDTO[] = [
   { type: "pr", id: "o/r#1", url: "https://gh/pr/1", primary: true, title: "Fix the widget", state: "OPEN" } as ResourceDTO,
@@ -90,6 +91,8 @@ beforeEach(() => {
   events = []
   timelineMock.events = []
   summaryMock.hasUnread = false
+  // The strip is a module-level singleton; every test starts with it hidden.
+  setRecentsStripChrome({ shown: false, height: 0 })
 })
 afterEach(cleanup)
 
@@ -1710,5 +1713,89 @@ describe("WorktreeDetailPage tasks", () => {
     await userEvent.click(back)
     await screen.findByRole("tab", { name: "Resources" })
     expect(screen.getByTestId("tasks-panel")).toBe(panel)
+  })
+})
+
+describe("WorktreeDetailPage and the recents strip", () => {
+  const showStrip = (height = 48) => act(() => setRecentsStripChrome({ shown: true, height }))
+  const header = () => document.querySelector<HTMLElement>("[data-detail-header]")!
+
+  it("keeps the back link in the detail header while the strip is hidden", async () => {
+    setViewport("wide")
+    wrap()
+    await screen.findByRole("heading", { name: "foo", level: 4 })
+    expect(screen.getByRole("link", { name: "All worktrees" })).toBeInTheDocument()
+  })
+
+  it("drops it from the header once the strip is showing", async () => {
+    showStrip()
+    setViewport("wide")
+    wrap()
+    await screen.findByRole("heading", { name: "foo", level: 4 })
+    expect(screen.queryByRole("link", { name: "All worktrees" })).not.toBeInTheDocument()
+  })
+
+  it("keeps the Esc key hint in the header either way", async () => {
+    setViewport("wide")
+    wrap()
+    await screen.findByRole("heading", { name: "foo", level: 4 })
+    // Nothing selected and no home worktree: Esc leaves, and the header says so.
+    await waitFor(() => expect(within(header()).getByText("Esc")).toBeInTheDocument())
+    cleanup()
+
+    showStrip()
+    wrap()
+    await screen.findByRole("heading", { name: "foo", level: 4 })
+    await waitFor(() => expect(within(header()).getByText("Esc")).toBeInTheDocument())
+  })
+
+  describe("header measurement", () => {
+    // test-setup.ts's global ResizeObserver stub never fires its callback, and
+    // plenty of other tests mount Mantine components under it, so these drive
+    // a local one instead and put it back afterwards.
+    let fireResize: () => void
+    beforeEach(() => {
+      const callbacks: ResizeObserverCallback[] = []
+      fireResize = () => act(() => {
+        for (const cb of callbacks) cb([], {} as ResizeObserver)
+      })
+      vi.stubGlobal("ResizeObserver", class {
+        constructor(cb: ResizeObserverCallback) { callbacks.push(cb) }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      })
+    })
+    afterEach(() => vi.unstubAllGlobals())
+
+    // The diff view is handed headerHeight outright, so it is the cheapest
+    // window onto the number every other inset on the page is cut from.
+    const headerHeight = () => screen.getByTestId("diff-view").dataset.header
+
+    const openDiff = async () => {
+      window.history.replaceState({}, "", `/worktree/${encodeURIComponent("/wt/foo")}?diff`)
+      setViewport("wide")
+      wrap()
+      await screen.findByTestId("diff-view")
+    }
+
+    it("remeasures the sticky offset when the strip appears", async () => {
+      await openDiff()
+      // jsdom has no layout, so the header itself measures 0 and the strip's
+      // height is the whole of it.
+      expect(headerHeight()).toBe("0")
+      showStrip(48)
+      fireResize()
+      await waitFor(() => expect(headerHeight()).toBe("48"))
+    })
+
+    it("remeasures when the strip disappears", async () => {
+      showStrip(48)
+      await openDiff()
+      await waitFor(() => expect(headerHeight()).toBe("48"))
+      act(() => setRecentsStripChrome({ shown: false, height: 0 }))
+      fireResize()
+      await waitFor(() => expect(headerHeight()).toBe("0"))
+    })
   })
 })
