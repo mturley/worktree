@@ -29,6 +29,18 @@ describe("HomeHeader layering", () => {
     expect(h.style.zIndex).toBe("var(--mantine-z-index-app)")
     expect(h.style.background).toBe("var(--mantine-color-body)")
   })
+
+  // Narrow, nothing scrolls under this header — it is not sticky and there
+  // are no scrolling columns — so the stacking context buys nothing and
+  // costs the search dropdown, which renders inside it and would be capped
+  // at this layer, under the recents strip above.
+  it("makes no stacking context when narrow, so the search dropdown is not capped under the strip", () => {
+    setViewport("narrow")
+    wrap()
+    const h = screen.getByTestId("home-header")
+    expect(h.style.position).toBe("")
+    expect(h.style.zIndex).toBe("")
+  })
 })
 
 describe("HomeHeader", () => {

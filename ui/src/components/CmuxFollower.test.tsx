@@ -568,6 +568,17 @@ describe("catching up after being away", () => {
     expect(window.location.pathname).toBe(pageOf(A))
   })
 
+  // The id alone is not the position: a workspace keeps its id while the
+  // worktree it matches changes under it (one registered or unregistered
+  // while this window was away), and that is a switch to catch up on.
+  it("catches up when cmux's workspace keeps its id but matches another worktree", async () => {
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W0", path: B })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    await waitFor(() => expect(window.location.pathname).toBe(pageOf(B)))
+  })
+
   it("stays put when cmux's workspace has no worktree", async () => {
     vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: "" })
     act(() => setFollowCmux(true))

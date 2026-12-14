@@ -25,13 +25,20 @@ export function HomeHeader({ search }: { search: React.ReactNode }) {
       wrap={wide ? "nowrap" : "wrap"}
       align="center"
       style={{
-        // The app chrome layer, as the worktree page's sticky header: a
-        // tooltip in the scrolling columns opens just below it (see
+        // Wide, the app chrome layer, as the worktree page's sticky header:
+        // a tooltip in the scrolling columns opens just below it (see
         // useTooltipLayer) and must pass under it, not over, as its anchor
         // scrolls up. Opaque for the same reason. Also lifts the search
         // dropdown, which lives in here, above the columns.
-        position: "relative",
-        zIndex: "var(--mantine-z-index-app)",
+        //
+        // Narrow, deliberately neither: this header is not sticky and the
+        // page is one plain scrolling column, so nothing ever passes under
+        // it and the layer buys nothing — while costing the search dropdown,
+        // which renders inline in here and would be trapped in this stacking
+        // context, capped at this layer and painted under the recents strip
+        // sitting just above (RecentsStrip.tsx). Keeping the background
+        // either way, since it is the page's own colour.
+        ...(wide ? { position: "relative" as const, zIndex: "var(--mantine-z-index-app)" } : {}),
         background: "var(--mantine-color-body)",
       }}
     >

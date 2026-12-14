@@ -213,7 +213,8 @@ export function CmuxFollower() {
    * it was pointed; FollowingCmuxBanner's own check records cmux's position
    * without moving for that reason, and this keeps to it.
    *
-   * It acts only on a position that CHANGED since this window last heard one
+   * It acts only on a position — workspace AND worktree — that CHANGED
+   * since this window last heard one
    * (`lastCmuxFocus`, written by a live event, by turning following on, by
    * the banner's load-time check and by a catch-up that did act). A missed
    * switch is a change; the same workspace answered again is not, and acting
@@ -240,7 +241,11 @@ export function CmuxFollower() {
         // gating on the id keeps that case and drops only the non-answers.
         // Also guards a null body, which the listener would throw on.
         if (!msg?.workspace_id) return
-        if (msg.workspace_id === lastCmuxFocus()?.workspace_id) return
+        // The whole position, not the id alone: a workspace keeps its id
+        // while the worktree it matches changes under it, and that is a
+        // switch to catch up on. Only the identical answer is the loop.
+        const heard = lastCmuxFocus()
+        if (heard?.workspace_id === msg.workspace_id && heard.path === msg.path) return
         emitCmuxFocus(msg)
       }, () => {})
     }
