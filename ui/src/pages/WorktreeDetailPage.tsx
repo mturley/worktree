@@ -890,7 +890,7 @@ export function WorktreeDetailPage() {
                     one, else the worktree name. Static, unlike the logo:
                     these are this worktree's own unreads, which the logo
                     deliberately leaves out. */}
-                <CmuxWorkspaceTitles path={path} unread={!!summary?.has_unread} />
+                <CmuxWorkspaceTitles path={path} unread={!!summary?.has_unread} overflow="wrap" />
                 <Group gap="xs" wrap="wrap" style={{ minWidth: 0 }}>
                   <Title
                     order={hasWorkspace ? 6 : 4}
