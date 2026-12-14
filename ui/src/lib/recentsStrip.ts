@@ -30,8 +30,18 @@ function subscribe(onChange: () => void): () => void {
   }
 }
 
-function snapshot(): RecentsStripChrome {
+/**
+ * The current value, without subscribing: for anything outside React, and
+ * for asserting *when* the strip publishes (its measurement is a layout
+ * effect, so the value is there in the same commit that renders the strip —
+ * see RecentsStrip).
+ */
+export function recentsStripChrome(): RecentsStripChrome {
   return chrome
+}
+
+function snapshot(): RecentsStripChrome {
+  return recentsStripChrome()
 }
 
 /**

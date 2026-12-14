@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { Anchor, Badge, Box, Grid, Group, MantineThemeProvider, Stack, Tabs, Title } from "@mantine/core"
 import { Link, useLocation, useRoute } from "wouter"
 import { useQueryClient } from "@tanstack/react-query"
@@ -329,7 +329,13 @@ export function WorktreeDetailPage() {
   // the details card's tabs differ in height. A hardcoded offset would leave
   // the list overlapping the header or floating below it, so measure the real
   // thing.
-  useEffect(() => {
+  //
+  // A LAYOUT effect, so the height is in hand in the commit that renders the
+  // header rather than a painted frame later — the strip publishes its own in
+  // a layout effect too (see RecentsStrip), and a passive measurement here
+  // would put the gap back on the other side. Cheap and throw-free: it runs
+  // before every paint.
+  useLayoutEffect(() => {
     const el = headerRef.current
     if (!el) return
     // getBoundingClientRect, NOT entry.contentRect: contentRect excludes

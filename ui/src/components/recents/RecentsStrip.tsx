@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef } from "react"
+import { useLayoutEffect, useMemo, useRef } from "react"
 import { Anchor, Button, Group } from "@mantine/core"
 import { IconChevronLeft } from "@tabler/icons-react"
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core"
 import { SortableContext, arrayMove, horizontalListSortingStrategy } from "@dnd-kit/sortable"
 import { Link, useLocation } from "wouter"
 import { useWorktrees } from "../../hooks/useWorktrees"
-import { clearRecents, reorderRecents, useRecents } from "../../lib/recents"
+import { clearRecents, closeRecent, reorderRecents, useRecents } from "../../lib/recents"
 import { setRecentsStripChrome } from "../../lib/recentsStrip"
 import { Logo } from "../Logo"
 import { RecentEntryView } from "./RecentEntry"
@@ -38,7 +38,7 @@ function activePath(location: string): string | undefined {
  * page from the pair's combined height.
  */
 export function RecentsStrip() {
-  const [location] = useLocation()
+  const [location, navigate] = useLocation()
   const recents = useRecents()
   const query = useWorktrees()
   const worktrees = query.data
@@ -75,7 +75,14 @@ export function RecentsStrip() {
   // measurement is taken here rather than left to the observer: showing or
   // hiding the strip does not resize the page's own header, so nothing else
   // would tell it to look again.
-  useEffect(() => {
+  //
+  // A LAYOUT effect, so the chrome is published in the same commit that
+  // renders the strip. From a passive effect the browser paints the frame in
+  // between, in which the detail page still reads `{shown:false, height:0}`
+  // and so draws a second back-chevron of its own and sticks its header at
+  // top: 0, underneath this one. Keep the work here cheap and
+  // throw-free — it runs before every paint.
+  useLayoutEffect(() => {
     const el = stripRef.current
     if (!shown || !el) {
       setRecentsStripChrome({ shown: false, height: 0 })
@@ -90,13 +97,26 @@ export function RecentsStrip() {
     return () => ro.disconnect()
   }, [shown])
   // Leaves nothing behind for the next page, whichever reason it unmounted for.
-  useEffect(() => () => setRecentsStripChrome({ shown: false, height: 0 }), [])
+  useLayoutEffect(() => () => setRecentsStripChrome({ shown: false, height: 0 }), [])
 
   if (!shown) return null
 
   const active = activePath(location)
   const paths = entries.map((e) => e.worktree.path)
   const hasUnpinned = entries.some((e) => !e.pinned)
+
+  // Closing the active entry would otherwise leave the page on a worktree
+  // with no entry, while the strip re-lays out underneath it (it may even
+  // drop to one entry and hide). So move on: the entry after it, else the one
+  // before, else Home. `clearRecents` deliberately does NOT do this — the
+  // spec wants that collapse.
+  function onClose(path: string) {
+    const i = paths.indexOf(path)
+    closeRecent(path)
+    if (path !== active) return
+    const neighbour = paths[i + 1] ?? paths[i - 1]
+    navigate(neighbour === undefined ? "/" : `/worktree/${encodeURIComponent(neighbour)}`)
+  }
 
   function onDragEnd({ active: a, over }: DragEndEvent) {
     if (!over || a.id === over.id) return
@@ -118,7 +138,11 @@ export function RecentsStrip() {
       style={{
         position: "sticky",
         top: 0,
-        zIndex: 20,
+        // ABOVE the app chrome layer, not below it: the home page's own
+        // header is opaque, `position: relative` and at `--mantine-z-index-app`,
+        // and narrow it scrolls with the document, so a lower strip is slid
+        // over and hidden by it. Still below modals, overlays and popovers.
+        zIndex: "calc(var(--mantine-z-index-app) + 1)",
         background: "var(--mantine-color-body)",
         borderBottom: "1px solid var(--mantine-color-default-border)",
       }}
@@ -136,13 +160,26 @@ export function RecentsStrip() {
       </Anchor>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={paths} strategy={horizontalListSortingStrategy}>
-          <Group gap="xs" wrap="nowrap" style={{ minWidth: 0, flex: "0 1 auto" }}>
+          {/*
+            The entries scroll sideways within the strip when they do not
+            fit — on a narrow window, 8 unpinned entries plus pins overflow —
+            so Home and "Clear recents" keep their places at the ends instead
+            of being pushed off the edge, reachable only by scrolling the
+            whole page.
+          */}
+          <Group
+            data-testid="recents-entries"
+            gap="xs"
+            wrap="nowrap"
+            style={{ minWidth: 0, flex: "0 1 auto", overflowX: "auto", overflowY: "hidden" }}
+          >
             {entries.map((e) => (
               <RecentEntryView
                 key={e.worktree.path}
                 worktree={e.worktree}
                 pinned={e.pinned}
                 active={e.worktree.path === active}
+                onClose={() => onClose(e.worktree.path)}
               />
             ))}
           </Group>

@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MantineProvider } from "@mantine/core"
+import { useLayoutEffect } from "react"
 import { Router } from "wouter"
 import { memoryLocation } from "wouter/memory-location"
 import { RecentsStrip } from "./RecentsStrip"
 import { api } from "../../api/client"
 import { clearRecents, closeRecent, setRecentPinned, visitRecent, readRecents } from "../../lib/recents"
-import { setRecentsStripChrome, useRecentsStripChrome } from "../../lib/recentsStrip"
+import { recentsStripChrome, setRecentsStripChrome, useRecentsStripChrome, type RecentsStripChrome } from "../../lib/recentsStrip"
 import type { CmuxResponse, WorktreeSummary } from "../../api/types"
 
 function wt(path: string, extra: Partial<WorktreeSummary> = {}): WorktreeSummary {
@@ -140,6 +141,34 @@ describe("RecentsStrip", () => {
     expect(screen.queryByRole("link", { name: /^b/ })).not.toBeInTheDocument()
   })
 
+  it("moves to the neighbour when the active entry is closed", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    visitRecent("/wt/c")
+    // Entries read most-recent first: c, b, a.
+    const { loc } = renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fb")
+    fireEvent.click(screen.getByRole("button", { name: "Close b" }))
+    expect(loc.history?.at(-1)).toBe("/worktree/%2Fwt%2Fa")
+  })
+
+  it("falls back to the entry before it when the active entry is last", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    visitRecent("/wt/c")
+    const { loc } = renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fa")
+    fireEvent.click(screen.getByRole("button", { name: "Close a" }))
+    expect(loc.history?.at(-1)).toBe("/worktree/%2Fwt%2Fb")
+  })
+
+  it("stays put when a different entry is closed", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    visitRecent("/wt/c")
+    const { loc } = renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fc")
+    fireEvent.click(screen.getByRole("button", { name: "Close b" }))
+    expect(loc.history?.at(-1)).toBe("/worktree/%2Fwt%2Fc")
+  })
+
   it("has no close or pin on Home", () => {
     visitRecent("/wt/a")
     visitRecent("/wt/b")
@@ -197,6 +226,25 @@ describe("RecentsStrip", () => {
   })
 })
 
+describe("RecentsStrip, on a narrow window", () => {
+  it("sits above the pages' own app chrome, which would otherwise slide over it", () => {
+    // The home page's header is opaque, `position: relative`, on
+    // --mantine-z-index-app, and narrow it scrolls with the document: below
+    // it, the strip is covered as the list scrolls.
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL)
+    expect(screen.getByRole("navigation").style.zIndex).toBe("calc(var(--mantine-z-index-app) + 1)")
+  })
+
+  it("scrolls its entries sideways rather than pushing Clear recents off the edge", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL)
+    expect(screen.getByTestId("recents-entries").style.overflowX).toBe("auto")
+  })
+})
+
 describe("RecentsStrip across windows", () => {
   it("picks up a pin made in another window", () => {
     visitRecent("/wt/a")
@@ -234,6 +282,19 @@ function renderPending(at = "/") {
       </QueryClientProvider>
     </MantineProvider>,
   )
+}
+
+/**
+ * Reads the published chrome in a LAYOUT effect. Layout effects run
+ * child-first and in render order, so a sibling after the strip sees
+ * everything the strip's own layout effects did — and nothing its passive
+ * effects would do. That is the difference the browser paints.
+ */
+function LayoutProbe({ seen }: { seen: RecentsStripChrome[] }) {
+  useLayoutEffect(() => {
+    seen.push(recentsStripChrome())
+  }, [seen])
+  return null
 }
 
 describe("RecentsStrip, as chrome the pages below have to clear", () => {
@@ -290,6 +351,32 @@ describe("RecentsStrip, as chrome the pages below have to clear", () => {
     expect(screen.getByRole("navigation")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "All worktrees" })).toBeInTheDocument()
     expect(chrome()).toEqual({ shown: "true", height: "36" })
+  })
+
+  it("publishes before the frame is painted, not after it", () => {
+    // From a passive effect the browser paints a frame in which the strip is
+    // on screen but the detail page still reads {shown:false, height:0}: it
+    // draws a second back-chevron and sticks its header under this one.
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    const seen: RecentsStripChrome[] = []
+    vi.spyOn(api, "cmux").mockResolvedValue(NO_CMUX)
+    vi.spyOn(api, "worktrees").mockResolvedValue(ALL)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(["worktrees"], ALL)
+    qc.setQueryData(["cmux"], NO_CMUX)
+    const loc = memoryLocation({ path: "/", record: true })
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={qc}>
+          <Router hook={loc.hook}>
+            <RecentsStrip />
+            <LayoutProbe seen={seen} />
+          </Router>
+        </QueryClientProvider>
+      </MantineProvider>,
+    )
+    expect(seen).toEqual([{ shown: true, height: 36 }])
   })
 
   it("holds it for visits only, never for pins alone", () => {

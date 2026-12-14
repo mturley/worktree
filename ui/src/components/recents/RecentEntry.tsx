@@ -6,7 +6,7 @@ import { Link } from "wouter"
 import { useCmuxMatches } from "../../api/cmux"
 import type { WorktreeSummary } from "../../api/types"
 import { worktreeName } from "../../lib/homeWorktree"
-import { closeRecent, setRecentPinned } from "../../lib/recents"
+import { setRecentPinned } from "../../lib/recents"
 import { unreadBadge } from "../../lib/unreadBadge"
 import { CmuxWorkspaceTitles } from "../CmuxWorkspaceHeader"
 import { UnreadBadge } from "../UnreadBadge"
@@ -21,15 +21,20 @@ export const ENTRY_MAX_WIDTH = 220
  * Width: the label truncates only if every flex ancestor between it and the
  * Title may shrink, so this wrapper, the link and the label's own group all
  * carry `minWidth: 0`, and the wrapper is capped at ENTRY_MAX_WIDTH.
+ *
+ * Closing is the strip's to do, not this entry's: closing the active entry
+ * also moves to its neighbour, and only the strip knows the order.
  */
 export function RecentEntryView({
   worktree,
   pinned,
   active,
+  onClose,
 }: {
   worktree: WorktreeSummary
   pinned: boolean
   active: boolean
+  onClose: () => void
 }) {
   const { path } = worktree
   const name = worktreeName(path)
@@ -89,7 +94,7 @@ export function RecentEntryView({
           variant="subtle"
           color="gray"
           aria-label={`Close ${name}`}
-          onClick={() => closeRecent(path)}
+          onClick={onClose}
         >
           <IconX size={12} />
         </ActionIcon>

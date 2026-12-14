@@ -30,6 +30,7 @@ vi.mock("./pages/MiniPage", () => ({ MiniPage: () => <div>mini page</div> }))
 import { App } from "./App"
 import { streamUrl } from "./hooks/useSSE"
 import { LOGIN_REQUIRED_EVENT } from "./api/client"
+import { readRecents } from "./lib/recents"
 
 type Reply = { status: number; body: unknown }
 const LOGIN_REQUIRED = { "X-Worktree-Login-Required": "1" }
@@ -230,6 +231,22 @@ describe("App worktree pages", () => {
     expect(await screen.findByText("detail page 1")).toBeInTheDocument()
     act(() => navigate("/worktree/%2Fwt%2Fb"))
     expect(await screen.findByText("detail page 2")).toBeInTheDocument()
+  })
+
+  // Without the <RecentsRouterHook /> mount in FullApp the strip never fills:
+  // no entry is ever recorded, anywhere, and every test of the strip itself
+  // still passes because they call visitRecent by hand.
+  it("records every worktree the location lands on, for the recents strip", async () => {
+    window.history.replaceState({}, "", "/worktree/%2Fwt%2Fa")
+    window.sessionStorage.clear()
+    window.localStorage.clear()
+    mockServer({ "GET /api/session": () => ({ status: 200, body: session }) })
+    renderApp()
+    expect(await screen.findByText(/^detail page/)).toBeInTheDocument()
+    expect(readRecents().map((e) => e.path)).toEqual(["/wt/a"])
+    act(() => navigate("/worktree/%2Fwt%2Fb"))
+    expect(await screen.findByText(/^detail page/)).toBeInTheDocument()
+    expect(readRecents().map((e) => e.path)).toEqual(["/wt/b", "/wt/a"])
   })
 
   it("keeps the page when only the query changes", async () => {
