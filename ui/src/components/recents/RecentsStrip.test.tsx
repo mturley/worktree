@@ -7,6 +7,7 @@ import { memoryLocation } from "wouter/memory-location"
 import { RecentsStrip } from "./RecentsStrip"
 import { api } from "../../api/client"
 import { clearRecents, closeRecent, setRecentPinned, visitRecent, readRecents } from "../../lib/recents"
+import { setRecentsStripChrome, useRecentsStripChrome } from "../../lib/recentsStrip"
 import type { CmuxResponse, WorktreeSummary } from "../../api/types"
 
 function wt(path: string, extra: Partial<WorktreeSummary> = {}): WorktreeSummary {
@@ -208,5 +209,97 @@ describe("RecentsStrip across windows", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: "worktree.recentPins" }))
     })
     expect(screen.getByRole("button", { name: "Unpin a" })).toBeInTheDocument()
+  })
+})
+
+/** Reads what the strip published, in a tree of its own so it outlives the strip. */
+function Chrome() {
+  const chrome = useRecentsStripChrome()
+  return <div data-testid="chrome" data-shown={String(chrome.shown)} data-height={String(chrome.height)} />
+}
+
+/** As renderStrip, but the worktree query never answers. */
+function renderPending(at = "/") {
+  vi.spyOn(api, "cmux").mockResolvedValue(NO_CMUX)
+  vi.spyOn(api, "worktrees").mockReturnValue(new Promise<WorktreeSummary[]>(() => {}))
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  qc.setQueryData(["cmux"], NO_CMUX)
+  const loc = memoryLocation({ path: at, record: true })
+  return render(
+    <MantineProvider>
+      <QueryClientProvider client={qc}>
+        <Router hook={loc.hook}>
+          <RecentsStrip />
+        </Router>
+      </QueryClientProvider>
+    </MantineProvider>,
+  )
+}
+
+describe("RecentsStrip, as chrome the pages below have to clear", () => {
+  const chrome = () => {
+    const el = screen.getByTestId("chrome")
+    return { shown: el.dataset.shown, height: el.dataset.height }
+  }
+  const HIDDEN = { shown: "false", height: "0" }
+
+  beforeEach(() => {
+    setRecentsStripChrome({ shown: false, height: 0 })
+    // jsdom has no layout, so the strip would measure 0 and nothing below it
+    // could tell a published height from an unpublished one.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+      x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 36, width: 400, height: 36, toJSON: () => ({}),
+    })
+  })
+
+  it("publishes its measured height for the page below", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL)
+    render(<Chrome />)
+    expect(chrome()).toEqual({ shown: "true", height: "36" })
+  })
+
+  it("publishes a hidden strip as soon as the hide rule turns off", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL)
+    render(<Chrome />)
+    act(() => closeRecent("/wt/b"))
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
+    expect(chrome()).toEqual(HIDDEN)
+  })
+
+  it("leaves nothing behind when it unmounts", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    const strip = renderStrip(ALL)
+    render(<Chrome />)
+    expect(chrome()).toEqual({ shown: "true", height: "36" })
+    act(() => strip.unmount())
+    expect(chrome()).toEqual(HIDDEN)
+  })
+
+  it("holds its place while the worktree query is still pending", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderPending()
+    render(<Chrome />)
+    // Laid out from the first paint, so the data landing does not shift the
+    // page down — the entries are what appear, not the strip.
+    expect(screen.getByRole("navigation")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "All worktrees" })).toBeInTheDocument()
+    expect(chrome()).toEqual({ shown: "true", height: "36" })
+  })
+
+  it("holds it for visits only, never for pins alone", () => {
+    // A pin outlives the worktree it names, so pins alone would flash a strip
+    // on every cold load of a window that has visited nothing.
+    setRecentPinned("/wt/a", true)
+    setRecentPinned("/wt/b", true)
+    renderPending()
+    render(<Chrome />)
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
+    expect(chrome()).toEqual(HIDDEN)
   })
 })

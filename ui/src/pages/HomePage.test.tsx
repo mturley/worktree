@@ -9,6 +9,7 @@ import { colBasis } from "../testing/gridCol"
 import { baseSettings } from "../components/settings/testSettings"
 import type { Task, TimelineEvent, WorktreeSummary } from "../api/types"
 import { TASK_LIST_KEY } from "../lib/taskListPrefs"
+import { setRecentsStripChrome } from "../lib/recentsStrip"
 
 const summary: WorktreeSummary = {
   path: "/wt/foo", repo: "odh", branch: "my-branch",
@@ -55,6 +56,8 @@ beforeEach(() => {
   mocks.worktrees = [summary]
   mocks.timelineArgs = []
   mocks.events = []
+  // The strip is a module-level singleton; every test starts with it hidden.
+  setRecentsStripChrome({ shown: false, height: 0 })
   vi.spyOn(api, "cmux").mockResolvedValue({ available: false })
   vi.spyOn(api, "tasks").mockResolvedValue([homeTask])
   vi.spyOn(api, "allResources").mockResolvedValue([
@@ -972,5 +975,26 @@ describe("HomePage Include archived in search", () => {
     const modal = await screen.findByRole("dialog")
     expect(within(modal).getByText(/Last followed in/)).toHaveTextContent("old-branch")
     expect(within(modal).getByRole("button", { name: /Follow/ })).toBeInTheDocument()
+  })
+})
+
+describe("HomePage and the recents strip", () => {
+  const columns = () => [...document.querySelectorAll<HTMLElement>('[data-tooltip-layer="content"]')]
+
+  it("shrinks its columns by the strip's height, so the page still does not scroll", () => {
+    setViewport("wide")
+    wrap()
+    // This page is built to be exactly one viewport tall, and its own header
+    // is opaque and NOT sticky: any page scroll slides that header up over
+    // the strip and hides the nav. jsdom has no layout, so the measured
+    // header is 0 and the strip's height is the whole of the subtraction.
+    expect(columns()).toHaveLength(2)
+    for (const col of columns()) {
+      expect(col.style.height).toBe("calc(100dvh - 0px - var(--mantine-spacing-sm))")
+    }
+    act(() => setRecentsStripChrome({ shown: true, height: 36 }))
+    for (const col of columns()) {
+      expect(col.style.height).toBe("calc(100dvh - 36px - var(--mantine-spacing-sm))")
+    }
   })
 })

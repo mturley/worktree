@@ -40,7 +40,8 @@ function activePath(location: string): string | undefined {
 export function RecentsStrip() {
   const [location] = useLocation()
   const recents = useRecents()
-  const worktrees = useWorktrees().data
+  const query = useWorktrees()
+  const worktrees = query.data
   const sensors = useSensors(
     // A few pixels of travel first, so a plain click still follows the link.
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
@@ -57,7 +58,16 @@ export function RecentsStrip() {
     })
   }, [recents, worktrees])
 
-  const shown = entries.length >= 2
+  // On a cold load the worktree query has not answered yet. Deciding from the
+  // empty list would hide the strip for that first paint and then shift the
+  // whole page down when the data lands, so while the query is PENDING (not
+  // failed — then the list really is all there is) this window's own visits
+  // hold its place; the entries themselves arrive with the data. Visits only:
+  // a pin is durable and global, so a pinned worktree that has since been
+  // deleted would otherwise flash a strip on every cold load, for ever.
+  const shown = query.isPending
+    ? recents.filter((r) => r.visitedAt > 0).length >= 2
+    : entries.length >= 2
   const stripRef = useRef<HTMLDivElement>(null)
 
   // The page below needs this height, and the hide rule changes it
