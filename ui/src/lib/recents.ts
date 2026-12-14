@@ -166,8 +166,15 @@ export function clearRecents(): void {
 
 function subscribe(onChange: () => void): () => void {
   listeners.add(onChange)
+  // Pins live in localStorage, so a pin made in another window arrives as a
+  // storage event. (sessionStorage is per window and never fires one here.)
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === RECENT_PINS_KEY) onChange()
+  }
+  window.addEventListener("storage", onStorage)
   return () => {
     listeners.delete(onChange)
+    window.removeEventListener("storage", onStorage)
   }
 }
 
