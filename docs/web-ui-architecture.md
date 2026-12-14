@@ -3197,6 +3197,87 @@ behavior to the global one, so this changes nothing observable; they simply
 weren't removed. If you touch one of those files, feel free to delete its
 local stub, but leaving it is harmless.
 
+## Recents strip (`ui/src/components/recents/`, `lib/recents.ts`)
+
+A row of recently-visited worktrees above the page. **Entirely page-side:
+no routes, no DTOs, no Go.** The point is that navigation becomes routing —
+a worktree's place in the strip is its own and is never repurposed, so
+clicking Home focuses the Home entry rather than navigating the current
+entry to home. Design spec:
+`docs/superpowers/specs/2026-12-10-recents-strip-design.md`, which records
+which decisions were the user's and what each cost.
+
+- **Two stores, one list** (`lib/recents.ts`, the `sessionFlag.ts` shape:
+  module-level state plus `useSyncExternalStore`, so every consumer sees one
+  source of truth). Recency is `Array<{path, visitedAt}>` in
+  **sessionStorage** (`worktree.recents`) — per window, and a cmux pane
+  restore is a brand-new JS context that wipes it, which is correct, because
+  recency *is* the window's. Pins are a `string[]` in **localStorage**
+  (`worktree.recentPins`) — global and durable, because a pin is a
+  preference. `readRecents` merges them: a pinned path this window never
+  visited appears at `visitedAt: 0`. A `storage` listener on the pins key
+  notifies the store, so pinning in one window updates another.
+- **Cap and eviction:** `RECENTS_CAP = 8` **unpinned**; pinned entries are
+  exempt and sort ahead; eviction takes the least-recently-visited unpinned
+  entry and never the path just visited. Because every arrival records a
+  visit, the active entry is always the newest and so is never the victim.
+- **Routing observes the location** (`hooks/useRecentsRouter.ts`, mounted in
+  `App.tsx` as `RecentsRouterHook` inside the Router, the same "a hook needs
+  the Router" pattern as `MacNavigateHook`). It reads the location and calls
+  `visitRecent` for a non-null `worktreeAt(location)` that differs from the
+  last recorded one. It deliberately does **not** wrap `navigate`: wrapping
+  would miss `browserNotify.ts`'s module-level `navigate`, WebKit
+  back/forward, ⌘[, trackpad swipe, the mac steer's `noHook` →
+  `window.load` fallback, deep links and reloads. Mounting counts as a
+  visit, since a deep link and a steer fallback both arrive as a fresh
+  document. Everything that lands on a worktree records a visit — a click, a
+  cmux-driven switch while following, a steer, a notification click.
+- **An entry is a worktree path, not a location.** Clicking one lands on the
+  bare worktree page; no resource, task or diff is remembered. That is what
+  lets entries unmount, which is why there is no hidden-pages machinery —
+  and why the seven call sites that navigate with a payload needed no
+  changes.
+- **The hide rule:** fewer than two worktree entries and `RecentsStrip`
+  renders `null`, giving the back-home affordance back to
+  `WorktreeDetailPage`'s header. An entry whose worktree is no longer in
+  `useWorktrees()` is skipped and does not count toward the two — the store
+  keeps the pin, so the entry returns if the worktree does. While that query
+  is still pending the strip holds its place from this window's **visits**
+  (`visitedAt > 0`), not its pins: a pin outlives its worktree, so counting
+  pins would flash a strip on every cold load for ever.
+- **Height, to the page** (`lib/recentsStrip.ts`): the strip measures itself
+  and publishes `{shown, height}`; `WorktreeDetailPage` adds that height
+  into the `headerHeight` it already measures, and `HomePage` subtracts it
+  from the column height that keeps the wide home page exactly one viewport
+  tall. Both sides use `useLayoutEffect`, so the first painted frame is
+  already correct — with a passive effect the page rendered its own
+  back-logo beside the strip's for one frame. `shown` is published rather
+  than derived from `height > 0`, so the back link never waits on a
+  measurement. The hide rule flips mid-session, so this measurement has to
+  be live: it feeds the resource list's sticky offset, the pinned cards,
+  `ResourceDetailPane`'s insets, the Slack view's scroll insets and
+  `DiffView`'s height.
+- **Layering:** the strip is sticky at `calc(var(--mantine-z-index-app) + 1)`
+  — above the page headers (`app`) and `stickyList` (`app - 1`), below
+  modals (200), tooltips and popovers (300) and the follower prompts.
+  Primary navigation must not be scrolled over: the narrow home page scrolls
+  by design, and at the page-chrome layer its own opaque header climbed over
+  the strip. For the same reason `HomeHeader` makes a stacking context only
+  when wide — narrow, nothing passes under it, and the context would trap
+  the inline search dropdown at that layer, under the strip.
+- **The entries' label** is the shared `CmuxWorkspaceTitles` with
+  `overflow="truncate"` and `max={1}`, so a strip entry and the detail
+  header's own heading stay one renderer; outside cmux it renders nothing
+  and the entry falls back to the worktree name. Unread counts come from the
+  existing `/api/worktrees` totals through `lib/unreadBadge.ts`. Dragging to
+  reorder uses `@dnd-kit` as `ResourceList` and `TaskList` do, and calls
+  `reorderRecents`; Home sits outside the sortable context.
+- **Closing the active entry navigates** to the neighbour after it, then the
+  one before, then Home — the index comes from the rendered list, so the
+  neighbour is always a real, existing worktree. **Clearing** drops unpinned
+  entries only; pins are global, so clearing one window's recents does not
+  unpin everywhere.
+
 ## Focus vs primary (UI wording note)
 
 The API and DB use the word **`primary`** (`resourceDTO.primary`,
@@ -4735,8 +4816,9 @@ following" button.
   to where cmux has been sitting all along — with two-way sync off (the
   default) nothing tells cmux the tab moved, and without that check every
   alt-tab back into the window would undo the user's own navigation, with no
-  prompt and no switch, for ever. The follower still tells its own navigations apart by recording
-  the path it is about to open, so two-way sync does not echo them to cmux.
+  prompt and no switch, for ever. The follower still tells its own
+  navigations apart by recording the path it is about to open, so two-way
+  sync does not echo them to cmux.
 - **Turning it on:** the toggle fetches `GET /api/cmux/focused` (the
   workspace `cmux workspace list` reports as selected, resolved the same way)
   and hands it to `CmuxFollower` as an ordinary focus change, so the tab goes
