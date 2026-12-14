@@ -75,18 +75,26 @@ describe("CmuxFollower", () => {
     expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
   })
 
-  it("turns off when the user leaves a worktree page for the list", () => {
+  it("keeps following when the user goes from a worktree back to the list", () => {
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     act(() => navigate("/"))
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("false")
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
   })
 
-  it("turns off when the user opens another worktree themselves", () => {
+  it("keeps following when the user opens another worktree themselves", () => {
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     act(() => navigate(pageOf(B)))
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("false")
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
+  })
+
+  it("moves on to the next cmux switch after the user opened a worktree themselves", () => {
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    act(() => navigate(pageOf(B)))
+    focus("/wt/repo/c")
+    expect(window.location.pathname).toBe(pageOf("/wt/repo/c"))
   })
 
   it("stays on when the user goes from the list to a worktree", () => {
@@ -135,6 +143,20 @@ describe("CmuxFollower", () => {
     expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("false")
     focus(B)
     expect(window.location.pathname).toBe(pageOf(A))
+  })
+})
+
+describe("CmuxFollower, after the user navigated", () => {
+  it("still asks before discarding unsaved changes, and staying turns following off", async () => {
+    act(() => setFollowCmux(true))
+    wrap(<><CmuxFollower /><Dirty /></>)
+    act(() => navigate(pageOf(B)))
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
+    focus("/wt/repo/c")
+    expect(window.location.pathname).toBe(pageOf(B))
+    await userEvent.click(await screen.findByRole("button", { name: /stay and stop following/i }))
+    expect(window.location.pathname).toBe(pageOf(B))
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("false")
   })
 })
 
@@ -210,6 +232,15 @@ describe("CmuxFollower, two-way sync", () => {
     wrap(<CmuxFollower />)
     act(() => navigate(pageOf(B)))
     await waitFor(() => expect(select).toHaveBeenCalled())
+    focus(A)
+    expect(window.location.pathname).toBe(pageOf(B))
+  })
+
+  it("still ignores a stale focus event for the worktree just left, after the user opened it themselves", async () => {
+    wrap(<CmuxFollower />)
+    act(() => navigate(pageOf(B)))
+    await waitFor(() => expect(select).toHaveBeenCalledWith("workspace:2"))
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
     focus(A)
     expect(window.location.pathname).toBe(pageOf(B))
   })

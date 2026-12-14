@@ -125,15 +125,19 @@ interface Pending {
  * Unsaved edits are never dropped silently: the tab asks first, and staying
  * turns following off — otherwise the very next switch would ask again.
  *
- * Leaving a worktree page any other way (the back link, browser back, a
- * notification, a link to another worktree) also turns following off: the
- * user has chosen where to be, and the next cmux switch should not overrule
- * it.
+ * The user's own navigation (the back link, browser back, the recents strip,
+ * a notification, a link to another worktree) does not turn following off.
+ * Following is visible (the toolbar toggle, the banner) and being moved is one
+ * click to undo, so guessing at intent from a navigation costs more than it
+ * buys. The price: the next cmux switch moves the tab on from where the user
+ * went, and asks first over unsaved edits, so that prompt fires more often.
+ * This holds in plain browser tabs too, which have no strip to get back with.
  *
- * Unless "Two-way sync" is on: then the tab's own move to a worktree page
- * switches cmux to that worktree's workspace instead, and a move anywhere
- * else (the home page, to pick the next worktree) leaves cmux alone. Either
- * way following stays on. See TWO_WAY_GUARD_MS for the one wrinkle.
+ * With "Two-way sync" on, the tab's own move to a worktree page also switches
+ * cmux to that worktree's workspace, and a move anywhere else (the home page,
+ * to pick the next worktree) leaves cmux alone. See TWO_WAY_GUARD_MS: it, and
+ * the unsaved-edits prompt, are what stop a late cmux event dragging the tab
+ * off where the user just went.
  *
  * A switch never pulls the tab out from under an open modal: it asks
  * instead, "Stop following cmux" or "Ignore this switch". Neither navigates,
@@ -236,7 +240,6 @@ export function CmuxFollower() {
   }, [follow])
 
   useEffect(() => {
-    const from = worktreeAt(prevLocation.current)
     const changed = prevLocation.current !== location
     prevLocation.current = location
     if (!changed) return
@@ -244,12 +247,8 @@ export function CmuxFollower() {
     const expected = expectedRef.current
     expectedRef.current = null
     if (!follow || (expected !== null && to === expected)) return
-    if (twoWay) {
-      if (to !== null) void selectWorkspaceFor(qc, to, guardRef, queueRef)
-      return
-    }
-    if (from !== null) setFollow(false)
-  }, [location, follow, twoWay, setFollow, qc])
+    if (twoWay && to !== null) void selectWorkspaceFor(qc, to, guardRef, queueRef)
+  }, [location, follow, twoWay, qc])
 
   // Navigating some other way while the prompt is up answers it.
   useEffect(() => {

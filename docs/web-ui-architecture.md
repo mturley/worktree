@@ -4722,10 +4722,16 @@ following" button.
   (`worktree.followCmuxFocus`, `hooks/useFollowCmux.ts`) — following is one
   tab's role, so tabs don't all jump together. `CmuxFollower`, mounted once
   inside the Router, navigates only when following, the path is non-empty and
-  differs from the page's worktree. Leaving a worktree page by any other
-  route (back link, browser back, a notification, a link to another
-  worktree) turns following off; the follower tells its own navigations
-  apart by recording the path it is about to open.
+  differs from the page's worktree. The user's own navigation (back link,
+  browser back, the recents strip, a notification, a link to another
+  worktree) does **not** turn following off: following is visible (toolbar
+  toggle, banner) and being moved is one click to undo, so guessing at intent
+  from a navigation cost more than it bought (design spec, "Settled after the
+  builder check" item 1). The accepted cost: the next cmux switch moves the tab
+  on from wherever the user went, and the unsaved-edits prompt fires more
+  often. **This changes plain browser tabs too**, which have no strip to get
+  back with. The follower still tells its own navigations apart by recording
+  the path it is about to open, so two-way sync does not echo them to cmux.
 - **Turning it on:** the toggle fetches `GET /api/cmux/focused` (the
   workspace `cmux workspace list` reports as selected, resolved the same way)
   and hands it to `CmuxFollower` as an ordinary focus change, so the tab goes
@@ -4734,8 +4740,8 @@ following" button.
   (sessionStorage `worktree.cmuxTwoWaySync`, `hooks/useCmuxTwoWaySync.ts`;
   per tab like following, and kept when following is turned off and on). With
   it on, the banner reads "Synced with cmux: …", and the tab's own move to a
-  worktree page (any route, including from the home page) no longer turns
-  following off: `CmuxFollower` switches cmux to that worktree's workspace
+  worktree page (any route, including from the home page) is also sent to
+  cmux: `CmuxFollower` switches cmux to that worktree's workspace
   through `POST /api/cmux/select`, reading the `["cmux"]` query
   (`fetchQuery`, so a page that never loaded it still switches). It does
   nothing when the worktree has no workspace or cmux already shows one of
@@ -4746,8 +4752,8 @@ following" button.
   just left cannot drag the tab back; a failed select drops the guard. The
   guard goes up before the workspace lookup, selects run one at a time, and
   each first checks the tab is still on its worktree, so a quick A → B → C
-  sends only C's. With it off, leaving a worktree page still turns following
-  off.
+  sends only C's. With it off, the tab's own navigation does nothing to cmux
+  and following stays on.
 - **No worktree:** the `cmux_focus` message (stream and `/api/cmux/focused`)
   also carries the workspace's `title` (`DisplayTitle`) and `color`
   (`custom_color` or ""), since `/api/cmux` lists only workspaces matching a
