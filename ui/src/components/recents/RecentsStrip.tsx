@@ -5,7 +5,9 @@ import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSens
 import { SortableContext, arrayMove, horizontalListSortingStrategy } from "@dnd-kit/sortable"
 import { Link, useLocation } from "wouter"
 import { useWorktrees } from "../../hooks/useWorktrees"
-import { clearRecents, closeRecent, reorderRecents, useRecents } from "../../lib/recents"
+import { useHomeEscHint } from "../../lib/homeEscHint"
+import { KeyHint } from "../search/KeyHint"
+import { clearRecents, closeRecent, markStripNavigation, reorderRecents, useRecents } from "../../lib/recents"
 import { setRecentsStripChrome } from "../../lib/recentsStrip"
 import { Logo } from "../Logo"
 import { RecentEntryView } from "./RecentEntry"
@@ -40,6 +42,7 @@ function activePath(location: string): string | undefined {
 export function RecentsStrip() {
   const [location, navigate] = useLocation()
   const recents = useRecents()
+  const escHint = useHomeEscHint()
   const query = useWorktrees()
   const worktrees = query.data
   const sensors = useSensors(
@@ -115,7 +118,14 @@ export function RecentsStrip() {
     closeRecent(path)
     if (path !== active) return
     const neighbour = paths[i + 1] ?? paths[i - 1]
-    navigate(neighbour === undefined ? "/" : `/worktree/${encodeURIComponent(neighbour)}`)
+    if (neighbour === undefined) {
+      navigate("/")
+      return
+    }
+    // Reached from inside the bar, like a click on its own tab, so the
+    // neighbour holds its place rather than jumping to the left.
+    markStripNavigation(neighbour)
+    navigate(`/worktree/${encodeURIComponent(neighbour)}`)
   }
 
   function onDragEnd({ active: a, over }: DragEndEvent) {
@@ -157,6 +167,11 @@ export function RecentsStrip() {
       >
         <IconChevronLeft size={16} />
         <Logo size={24} exceptPath={active} />
+        {/* Esc leaves for the list, and this is that link now, so the page's
+            hint comes with it (see lib/homeEscHint.ts). */}
+        {escHint && (
+          <span aria-hidden="true" style={{ display: "inline-flex", marginLeft: 4 }}><KeyHint>Esc</KeyHint></span>
+        )}
       </Anchor>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={paths} strategy={horizontalListSortingStrategy}>

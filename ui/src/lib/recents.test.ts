@@ -7,6 +7,7 @@ import {
   closeRecent,
   readRecents,
   reorderRecents,
+  markStripNavigation,
   setRecentPinned,
   visitRecent,
 } from "./recents"
@@ -126,5 +127,67 @@ describe("recents store", () => {
     expect(paths()).toEqual(["/ok"])
     visitRecent("/b")
     expect(paths()).toEqual(["/b", "/ok"])
+  })
+})
+
+describe("arriving from the strip itself", () => {
+  // Clicking a tab must not move that tab: the entry you aimed at would slide
+  // out from under the pointer. New entries still go to the left, and
+  // arriving any other way — a cmux switch, a notification, a link — still
+  // promotes, because that is the strip reporting where you were taken.
+  it("keeps an entry in place when the visit came from a strip click", () => {
+    visitRecent("/a")
+    visitRecent("/b")
+    visitRecent("/c")
+    markStripNavigation("/a")
+    visitRecent("/a")
+    expect(paths()).toEqual(["/c", "/b", "/a"])
+  })
+
+  it("promotes the same entry when the visit came from anywhere else", () => {
+    visitRecent("/a")
+    visitRecent("/b")
+    visitRecent("/c")
+    visitRecent("/a")
+    expect(paths()).toEqual(["/a", "/c", "/b"])
+  })
+
+  it("still records recency on a strip click, so a clicked entry is not the first evicted", () => {
+    visitRecent("/old")
+    for (let i = 0; i < RECENTS_CAP - 1; i++) visitRecent(`/f${i}`)
+    markStripNavigation("/old")
+    visitRecent("/old")
+    // /old is last in ORDER but newest in recency, so the next arrival past
+    // the cap evicts the oldest of the others instead.
+    visitRecent("/new")
+    expect(paths()).toContain("/old")
+    expect(paths()).not.toContain("/f0")
+  })
+
+  it("consumes the mark once, so the next arrival promotes again", () => {
+    visitRecent("/a")
+    visitRecent("/b")
+    markStripNavigation("/a")
+    visitRecent("/a")
+    expect(paths()).toEqual(["/b", "/a"])
+    visitRecent("/a")
+    expect(paths()).toEqual(["/a", "/b"])
+  })
+
+  it("ignores a mark left for a different path", () => {
+    visitRecent("/a")
+    visitRecent("/b")
+    // A click that navigated nowhere (the active tab) leaves its mark; the
+    // next arrival is somewhere else and must not inherit it.
+    markStripNavigation("/b")
+    visitRecent("/a")
+    expect(paths()).toEqual(["/a", "/b"])
+  })
+
+  it("adds a new entry at the left even when the strip marked it", () => {
+    visitRecent("/a")
+    markStripNavigation("/new")
+    visitRecent("/new")
+    expect(paths()).toEqual(["/new", "/a"])
   })
 })

@@ -23,6 +23,9 @@ interface Visit {
 let fallbackVisits: Visit[] = []
 let fallbackPins: string[] = []
 let lastVisitedAt = 0
+/** How long a strip click's mark stands before it is treated as stale. */
+const STRIP_NAV_MS = 2000
+let stripNav: { path: string; at: number } | null = null
 const listeners = new Set<() => void>()
 
 function parse(raw: string | null): unknown {
@@ -115,11 +118,38 @@ export function readRecents(): RecentEntry[] {
   return cacheValue
 }
 
+/**
+ * Says the navigation about to happen came from clicking that path's own tab
+ * in the strip, so the visit it causes records recency WITHOUT moving the
+ * entry: a tab that slid out from under the pointer you just clicked is
+ * jarring. Consumed once, by the next visit to that same path — a click on
+ * the active tab navigates nowhere, so the mark has to expire rather than
+ * wait, and a short window is enough for an in-page navigation.
+ */
+export function markStripNavigation(path: string): void {
+  stripNav = { path, at: Date.now() }
+}
+
+function fromStrip(path: string): boolean {
+  const mark = stripNav
+  if (!mark || mark.path !== path) return false
+  stripNav = null
+  return Date.now() - mark.at < STRIP_NAV_MS
+}
+
 export function visitRecent(path: string): void {
   // Strictly increasing, so two visits in one millisecond still order.
   lastVisitedAt = Math.max(Date.now(), lastVisitedAt + 1)
   const pins = new Set(readPins())
-  let visits = [{ path, visitedAt: lastVisitedAt }, ...readVisits().filter((v) => v.path !== path)]
+  const held = fromStrip(path)
+  const previous = readVisits()
+  // Recency always updates, so a tab you keep clicking is not the first
+  // evicted; only its PLACE is held. A path the strip marked but that was not
+  // in the list is new, and a new tab belongs at the left like any other.
+  const keepPlace = held && previous.some((v) => v.path === path)
+  let visits = keepPlace
+    ? previous.map((v) => (v.path === path ? { path, visitedAt: lastVisitedAt } : v))
+    : [{ path, visitedAt: lastVisitedAt }, ...previous.filter((v) => v.path !== path)]
   // Evict the least-recently-visited unpinned entries, never the path just visited.
   for (;;) {
     const unpinned = visits.filter((v) => !pins.has(v.path))

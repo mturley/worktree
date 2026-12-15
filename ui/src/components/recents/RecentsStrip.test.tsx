@@ -8,6 +8,7 @@ import { memoryLocation } from "wouter/memory-location"
 import { RecentsStrip } from "./RecentsStrip"
 import { api } from "../../api/client"
 import { clearRecents, closeRecent, setRecentPinned, visitRecent, readRecents } from "../../lib/recents"
+import { setHomeEscHint } from "../../lib/homeEscHint"
 import { recentsStripChrome, setRecentsStripChrome, useRecentsStripChrome, type RecentsStripChrome } from "../../lib/recentsStrip"
 import type { CmuxResponse, WorktreeSummary } from "../../api/types"
 
@@ -388,5 +389,92 @@ describe("RecentsStrip, as chrome the pages below have to clear", () => {
     render(<Chrome />)
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
     expect(chrome()).toEqual(HIDDEN)
+  })
+})
+
+describe("how an entry reads", () => {
+  const IN_CMUX: CmuxResponse = {
+    available: true,
+    matches: { "/wt/a": [{ ref: "workspace:1", title: "the workspace", color: "#AD1457", selected: false }] },
+  }
+
+  it("heads an entry with its workspace and the worktree name beneath, as the detail page does", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL, IN_CMUX)
+    const entry = screen.getByRole("link", { name: /the workspace/ })
+    expect(within(entry).getByText("the workspace").tagName).toBe("H6")
+    expect(within(entry).getByText("a")).toBeInTheDocument()
+  })
+
+  it("names an entry by its worktree alone outside cmux", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL)
+    // The glyph is aria-hidden, so the accessible name is the bare worktree
+    // name; there is no workspace heading above it.
+    const entry = screen.getByRole("link", { name: "a" })
+    expect(within(entry).queryByRole("heading")).toBeNull()
+    expect(within(entry).getByText("a")).toBeInTheDocument()
+  })
+
+  // The buttons are hidden by CSS at rest (`.recent-entry-actions` in
+  // theme.css) so the names get the width; jsdom resolves no stylesheet, so
+  // this pins the hook the rule hangs on, not the painted result.
+  it("puts the pin and close buttons in the hover-revealed group", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL)
+    const close = screen.getByRole("button", { name: "Close a" })
+    expect(close.closest(".recent-entry-actions")).not.toBeNull()
+    expect(close.closest(".recent-entry")).not.toBeNull()
+  })
+})
+
+describe("clicking a tab does not move it", () => {
+  // The jarring case: you click the tab you aimed at and it slides left out
+  // from under the pointer. The observer records the visit either way; only
+  // the entry's PLACE is held, and only for a click in the bar.
+  it("holds the clicked entry's place when the visit lands", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    visitRecent("/wt/c")
+    renderStrip(ALL)
+    fireEvent.click(screen.getByRole("link", { name: /a$/ }))
+    // What useRecentsRouter does once the location changes.
+    act(() => visitRecent("/wt/a"))
+    expect(readRecents().map((e) => e.path)).toEqual(["/wt/c", "/wt/b", "/wt/a"])
+  })
+
+  it("still moves an entry to the left when it is reached any other way", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    visitRecent("/wt/c")
+    renderStrip(ALL)
+    act(() => visitRecent("/wt/a"))
+    expect(readRecents().map((e) => e.path)).toEqual(["/wt/a", "/wt/c", "/wt/b"])
+  })
+})
+
+describe("the Esc hint beside Home", () => {
+  // Esc on a worktree page does whatever is nearest to hand and only leaves
+  // last; the hint sits beside whichever control is next. The strip has taken
+  // the back-home link, so while it is showing the hint belongs here.
+  afterEach(() => setHomeEscHint(false))
+
+  it("shows it when the page says Esc will leave for the list", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    act(() => setHomeEscHint(true))
+    renderStrip(ALL)
+    const home = screen.getByRole("link", { name: "All worktrees" })
+    expect(home.querySelector("kbd")?.textContent).toBe("Esc")
+  })
+
+  it("leaves it off when Esc would do something else first", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL)
+    expect(screen.getByRole("link", { name: "All worktrees" }).querySelector("kbd")).toBeNull()
   })
 })

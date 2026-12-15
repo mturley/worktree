@@ -26,6 +26,7 @@ export function CmuxWorkspaceTitles({
   unread = false,
   overflow = "wrap",
   max,
+  order = 4,
 }: {
   path: string
   unread?: boolean
@@ -33,6 +34,12 @@ export function CmuxWorkspaceTitles({
   overflow?: "wrap" | "truncate"
   /** How many matching workspaces to render; all of them by default. */
   max?: number
+  /**
+   * The heading level, which is also its size. 4 by default, the page
+   * headline. A host that is not the page's own heading — a recents strip
+   * entry, say — passes a smaller one so more of the title fits.
+   */
+  order?: 4 | 5 | 6
 }) {
   const matches = useMatches(path)
   if (!matches?.length) return null
@@ -48,7 +55,7 @@ export function CmuxWorkspaceTitles({
               only one line, such as a recents strip entry, is the exception:
               it asks for "truncate" and accepts losing the tail. */}
           <Title
-            order={4}
+            order={order}
             lineClamp={overflow === "truncate" ? 1 : undefined}
             style={{ minWidth: 0, overflowWrap: overflow === "wrap" ? "anywhere" : undefined }}
           >

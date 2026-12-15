@@ -48,6 +48,7 @@ import { useHumansOnly } from "../hooks/useHumansOnly"
 import { useUnreadOnly } from "../hooks/useUnreadOnly"
 import { useUnreadOnlyHotkey } from "../hooks/useUnreadOnlyHotkey"
 import { useBannerShown, usePublishEscLeaves } from "../lib/escapeHint"
+import { setHomeEscHint } from "../lib/homeEscHint"
 import { useRecentsStripChrome } from "../lib/recentsStrip"
 import { KeyHint } from "../components/search/KeyHint"
 import { hasUnread } from "../lib/unread"
@@ -167,6 +168,15 @@ export function WorktreeDetailPage() {
   // The header hints Esc when leaving is what it will do next, and the
   // banner is not already saying where that is.
   const headerEscHint = escLeaves && !bannerShown
+  // While the strip holds the back-home link, the Esc hint goes with it:
+  // the hint belongs beside whatever Esc does next, and a copy floating in
+  // this header where the link used to be points at nothing. A layout
+  // effect, like the strip's own measurement, so the two never disagree for
+  // a painted frame; cleared on the way out so no other page inherits it.
+  useLayoutEffect(() => {
+    setHomeEscHint(headerEscHint)
+    return () => setHomeEscHint(false)
+  }, [headerEscHint])
   const wide = useIsWide()
   // The details card and a selected resource's tab bar are pinned while
   // the page or the resource column scrolls — but only with room to spare. On
@@ -874,9 +884,7 @@ export function WorktreeDetailPage() {
                   elsewhere" flash, so a second dead copy stays out of the
                   header. The Esc hint belongs to the header either way: Esc
                   behaviour is unchanged. */}
-              {strip.shown ? (
-                headerEscHint && <span aria-hidden="true" style={{ display: "inline-flex" }}><KeyHint>Esc</KeyHint></span>
-              ) : (
+              {strip.shown ? null : (
                 <Anchor
                   component={Link}
                   href="/"

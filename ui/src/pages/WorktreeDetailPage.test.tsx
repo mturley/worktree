@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ResourceDTO, Task } from "../api/types"
 import { api } from "../api/client"
 import { listFlipInset } from "../lib/stickyList"
+import { homeEscHint } from "../lib/homeEscHint"
 import { setRecentsStripChrome } from "../lib/recentsStrip"
 
 const baseResources: ResourceDTO[] = [
@@ -1735,18 +1736,33 @@ describe("WorktreeDetailPage and the recents strip", () => {
     expect(screen.queryByRole("link", { name: "All worktrees" })).not.toBeInTheDocument()
   })
 
-  it("keeps the Esc key hint in the header either way", async () => {
+  it("keeps the Esc key hint on its own back link while the strip is hidden", async () => {
     setViewport("wide")
     wrap()
     await screen.findByRole("heading", { name: "foo", level: 4 })
     // Nothing selected and no home worktree: Esc leaves, and the header says so.
     await waitFor(() => expect(within(header()).getByText("Esc")).toBeInTheDocument())
-    cleanup()
+  })
 
+  // The hint belongs beside whatever Esc will do next, and leaving is the
+  // strip's Home entry now — a hint floating in the header where the link
+  // used to be points at nothing.
+  it("hands the Esc hint to the strip once the strip is showing", async () => {
     showStrip()
+    setViewport("wide")
     wrap()
     await screen.findByRole("heading", { name: "foo", level: 4 })
-    await waitFor(() => expect(within(header()).getByText("Esc")).toBeInTheDocument())
+    await waitFor(() => expect(homeEscHint()).toBe(true))
+    expect(within(header()).queryByText("Esc")).not.toBeInTheDocument()
+  })
+
+  it("takes the hint back when Esc would do something else first", async () => {
+    showStrip()
+    window.history.replaceState({}, "", `/worktree/${encodeURIComponent("/wt/foo")}?resource=pr:o%2Fr%231`)
+    setViewport("wide")
+    wrap()
+    await screen.findByRole("button", { name: /^← all resources/ })
+    await waitFor(() => expect(homeEscHint()).toBe(false))
   })
 
   describe("header measurement", () => {

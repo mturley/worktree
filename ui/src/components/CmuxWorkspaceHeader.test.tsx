@@ -54,6 +54,14 @@ describe("CmuxWorkspaceTitles", () => {
     expect(screen.getByText("second")).toBeInTheDocument()
   })
 
+  it("renders the page headline size by default and a smaller one when asked", () => {
+    const { unmount } = renderTitles(IN_CMUX)
+    expect(screen.getByText("first").tagName).toBe("H4")
+    unmount()
+    renderTitles(IN_CMUX, { order: 6 })
+    expect(screen.getByText("first").tagName).toBe("H6")
+  })
+
   it("renders only the first match when max is 1", () => {
     renderTitles(IN_CMUX, { max: 1 })
     expect(screen.getByText("first")).toBeInTheDocument()
