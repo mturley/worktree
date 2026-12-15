@@ -211,6 +211,39 @@ describe("CmuxFollower, two-way sync", () => {
     expect(select).not.toHaveBeenCalled()
   })
 
+  // The cached cmux snapshot is up to 30s old, and it says which workspace is
+  // SELECTED — so trusting it here skipped the switch whenever cmux had moved
+  // on since, which is most of the time once the strip makes it easy to
+  // revisit a worktree you were just in. The user's own navigation asks cmux
+  // where it really is.
+  it("switches even when a stale cache says cmux already has that workspace", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(["cmux"], cmuxState(true))
+    cmux.mockResolvedValue(cmuxState(false))
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={qc}><CmuxFollower /></QueryClientProvider>
+      </MantineProvider>,
+    )
+    act(() => navigate(pageOf(B)))
+    await waitFor(() => expect(select).toHaveBeenCalledWith("workspace:2"))
+  })
+
+  // A workspace created since that snapshot was taken is not in it at all,
+  // which looked the same from here: no matches, no switch.
+  it("switches to a workspace the stale cache has never heard of", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(["cmux"], { available: true, matches: {} })
+    cmux.mockResolvedValue(cmuxState(false))
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={qc}><CmuxFollower /></QueryClientProvider>
+      </MantineProvider>,
+    )
+    act(() => navigate(pageOf(B)))
+    await waitFor(() => expect(select).toHaveBeenCalledWith("workspace:2"))
+  })
+
   it("leaves cmux alone for a worktree with no workspace", async () => {
     wrap(<CmuxFollower />)
     act(() => navigate(pageOf(C)))

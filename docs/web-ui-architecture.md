@@ -3272,11 +3272,35 @@ which decisions were the user's and what each cost.
   existing `/api/worktrees` totals through `lib/unreadBadge.ts`. Dragging to
   reorder uses `@dnd-kit` as `ResourceList` and `TaskList` do, and calls
   `reorderRecents`; Home sits outside the sortable context.
+- **Clicking a tab does not move that tab.** New entries arrive at the left
+  and arriving any other way — a cmux switch, a notification, a link —
+  promotes to the left, because that is the strip reporting where you were
+  taken. A click in the bar instead holds the entry's place: a tab that slides
+  out from under the pointer you just clicked is jarring. `RecentEntry`'s link
+  calls `markStripNavigation(path)`, which the next visit to that same path
+  consumes (a click on the active tab navigates nowhere, so the mark expires
+  rather than waiting). Recency still updates, so a tab you keep clicking is
+  not the first evicted — only its place is held, which is why the store
+  keeps order in the array and recency in `visitedAt`.
 - **Closing the active entry navigates** to the neighbour after it, then the
   one before, then Home — the index comes from the rendered list, so the
-  neighbour is always a real, existing worktree. **Clearing** drops unpinned
+  neighbour is always a real, existing worktree, and it is marked as a strip
+  navigation too, so it does not jump left either. **Clearing** drops unpinned
   entries only; pins are global, so clearing one window's recents does not
   unpin everywhere.
+- **The Esc hint travels with the back-home link** (`lib/homeEscHint.ts`, the
+  opposite direction to the chrome store). Esc on a worktree page does
+  whatever is nearest to hand — close the diff, return the card to Notes,
+  clear the search, deselect — and only leaves last, so the hint sits beside
+  whichever control is next. When leaving is next that control is the strip's
+  Home entry, in another component entirely: the page publishes, the strip
+  renders it. A hint left floating in the header where the link used to be
+  points at nothing.
+- **Feedback on press:** switching tabs unmounts the page and the next one
+  fetches, so `.recent-entry:active` paints a pressed state immediately —
+  without it the click feels lost and gets repeated. The buttons appear on
+  hover so the names get that width at rest, keeping their space so nothing
+  shifts, and `:focus-within` brings them back for the keyboard.
 
 ## Focus vs primary (UI wording note)
 
@@ -4819,6 +4843,14 @@ following" button.
   prompt and no switch, for ever. The follower still tells its own
   navigations apart by recording the path it is about to open, so two-way
   sync does not echo them to cmux.
+- **Two-way sync asks cmux fresh.** `selectWorkspaceFor` re-fetches
+  `/api/cmux` rather than reading the shared query's cache, which is up to 30s
+  stale. Both facts it needs go off inside that window: `selected` says where
+  cmux is *now*, so a stale yes skipped the switch whenever cmux had moved on
+  since — common once the recents strip makes it easy to return to a worktree
+  you were just in — and a workspace opened in the last 30s is not in the
+  snapshot at all, which looked identical to the worktree having no workspace.
+  Both failed the same silent way: the page moved and cmux stayed put.
 - **Turning it on:** the toggle fetches `GET /api/cmux/focused` (the
   workspace `cmux workspace list` reports as selected, resolved the same way)
   and hands it to `CmuxFollower` as an ordinary focus change, so the tab goes

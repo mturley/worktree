@@ -34,8 +34,18 @@ interface Guard {
 
 /**
  * Switches cmux to `path`'s workspace, unless it has none or cmux already
- * shows one of them. The cmux query is reused when fresh and fetched when
- * not, so a page that never loaded it still switches.
+ * shows one of them.
+ *
+ * It asks for cmux's state FRESH rather than taking the shared query's cached
+ * answer. That cache is 30s stale at worst, and both the facts read from it
+ * go off within that window: `selected` says where cmux is *now*, so a stale
+ * yes skipped the switch whenever cmux had moved on since — common once the
+ * recents strip makes it easy to go back to a worktree you were just in — and
+ * a workspace opened in the last 30s is not in the snapshot at all, which
+ * looked identical to the worktree having no workspace. Both failed the same
+ * silent way: the page moved and cmux stayed put. The cost is one local
+ * request per two-way navigation, and `fetchQuery` still folds concurrent
+ * callers into one.
  *
  * The guard goes up at once, before the lookup: a stale focus event during
  * that round trip would otherwise drag the tab back. Switches run one at a
@@ -57,7 +67,7 @@ function selectWorkspaceFor(
   const run = async () => {
     let matches
     try {
-      const cmux = await qc.fetchQuery({ queryKey: ["cmux"], queryFn: () => api.cmux(), staleTime: 30_000 })
+      const cmux = await qc.fetchQuery({ queryKey: ["cmux"], queryFn: () => api.cmux(), staleTime: 0 })
       matches = cmux.available ? cmux.matches?.[path] ?? [] : []
     } catch {
       release()
