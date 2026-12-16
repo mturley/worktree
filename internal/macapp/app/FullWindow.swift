@@ -412,10 +412,11 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         }
     }
 
-    /// The toolbar glyphs' size, matching the compact bar: left at AppKit's
-    /// default they are drawn for a standard-height toolbar and sit large in
-    /// a short one.
-    static let glyph = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+    /// The toolbar glyphs' size. Smaller than the compact bar strictly needs,
+    /// so each sits inside its bezel with some room around it rather than
+    /// filling it edge to edge. AppKit's default is drawn for a
+    /// standard-height toolbar and is larger still.
+    static let glyph = NSImage.SymbolConfiguration(pointSize: 11, weight: .regular)
 
     /// A toolbar button that validates nothing of its own: back and forward
     /// are enabled by refreshChrome(), the other two always are.
