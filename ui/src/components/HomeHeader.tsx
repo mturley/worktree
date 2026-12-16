@@ -1,23 +1,19 @@
 import { Group, Title } from "@mantine/core"
 import { Logo } from "./Logo"
-import { FollowCmuxToggle } from "./FollowCmuxToggle"
 import { HeaderActions } from "./HeaderActions"
 import { useIsWide } from "../hooks/useIsWide"
+import { useRecentsStripChrome } from "../lib/recentsStrip"
 
 /**
  * The home page's header: what applies to the whole page — the logo, search,
- * the follow-cmux toggle, and refresh / watcher logs / Settings. Home page only; the worktree page keeps
- * its own header. Narrow, the toggle wraps to a second row so the search
- * keeps its width. (Unreads only sits with the activity feed's toggles, and
- * narrow, on the Worktrees tab too.)
+ * and the HeaderActions group (refresh / watcher logs / cmux syncing /
+ * Settings). Home page only; the worktree page keeps its own header.
+ * (Unreads only sits with the activity feed's toggles, and narrow, on the
+ * Worktrees tab too.)
  */
 export function HomeHeader({ search }: { search: React.ReactNode }) {
   const wide = useIsWide()
-  const toggles = (
-    <Group gap="lg" wrap="nowrap">
-      <FollowCmuxToggle />
-    </Group>
-  )
+  const strip = useRecentsStripChrome()
   return (
     <Group
       data-testid="home-header"
@@ -43,12 +39,13 @@ export function HomeHeader({ search }: { search: React.ReactNode }) {
       }}
     >
       {/* The logo stands in for the old "Worktrees" title, and keeps its name
-          as the heading's accessible text. */}
-      <Title order={4} style={{ flex: "none" }}><Logo alt="Worktrees" /></Title>
+          as the heading's accessible text — unless the recents strip is
+          showing, which puts the same logo just above this header. Only one
+          of the two is ever on screen, and while the strip is there its Home
+          entry is the heading instead. */}
+      {!strip.shown && <Title order={4} style={{ flex: "none" }}><Logo alt="Worktrees" /></Title>}
       {search}
-      {wide && toggles}
       <Group ml="auto" style={{ flex: "none" }}><HeaderActions /></Group>
-      {!wide && <Group w="100%">{toggles}</Group>}
     </Group>
   )
 }

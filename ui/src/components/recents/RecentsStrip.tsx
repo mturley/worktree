@@ -1,11 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from "react"
-import { Anchor, Button, Group } from "@mantine/core"
+import { Anchor, Button, Group, Title } from "@mantine/core"
 import { IconChevronLeft } from "@tabler/icons-react"
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core"
 import { SortableContext, arrayMove, horizontalListSortingStrategy } from "@dnd-kit/sortable"
 import { Link, useLocation } from "wouter"
 import { useWorktrees } from "../../hooks/useWorktrees"
-import { useHomeEscHint } from "../../lib/homeEscHint"
+import { useBannerShown, useEscLeaves } from "../../lib/escapeHint"
 import { KeyHint } from "../search/KeyHint"
 import { clearRecents, closeRecent, markStripNavigation, reorderRecents, useRecents } from "../../lib/recents"
 import { setRecentsStripChrome } from "../../lib/recentsStrip"
@@ -42,7 +42,14 @@ function activePath(location: string): string | undefined {
 export function RecentsStrip() {
   const [location, navigate] = useLocation()
   const recents = useRecents()
-  const escHint = useHomeEscHint()
+  // Esc leaves only when nothing nearer to hand is left (the page says so),
+  // and the HomeWorktreeBanner takes the hint ahead of this when it is up,
+  // since it names where Esc goes. Exactly what the detail header used to
+  // work out for its own back link, now that this carries that link.
+  // Both read unconditionally: `&&` would short-circuit the second hook.
+  const escLeaves = useEscLeaves()
+  const homeBanner = useBannerShown()
+  const escHint = escLeaves && !homeBanner
   const query = useWorktrees()
   const worktrees = query.data
   const sensors = useSensors(
@@ -157,22 +164,35 @@ export function RecentsStrip() {
         borderBottom: "1px solid var(--mantine-color-default-border)",
       }}
     >
-      <Anchor
-        component={Link}
-        href="/"
-        aria-label="All worktrees"
-        underline="never"
-        className="back-home"
-        style={{ display: "flex", alignItems: "center", flex: "none" }}
-      >
-        <IconChevronLeft size={16} />
-        <Logo size={24} exceptPath={active} />
-        {/* Esc leaves for the list, and this is that link now, so the page's
-            hint comes with it (see lib/homeEscHint.ts). */}
-        {escHint && (
-          <span aria-hidden="true" style={{ display: "inline-flex", marginLeft: 4 }}><KeyHint>Esc</KeyHint></span>
-        )}
-      </Anchor>
+      {/*
+        On the list itself there is nowhere to go back to, so the logo is the
+        page's own heading rather than a dead link with a chevron — the
+        heading the home header used to carry, which steps aside while this is
+        showing so there is never a second copy of the same logo. The size is
+        the detail header's, which is what it replaced.
+      */}
+      {active === undefined ? (
+        <Title order={4} style={{ flex: "none", display: "flex", alignItems: "center" }}>
+          <Logo alt="Worktrees" />
+        </Title>
+      ) : (
+        <Anchor
+          component={Link}
+          href="/"
+          aria-label="All worktrees"
+          underline="never"
+          className="back-home"
+          style={{ display: "flex", alignItems: "center", flex: "none" }}
+        >
+          <IconChevronLeft size={16} />
+          <Logo exceptPath={active} />
+          {/* Esc leaves for the list, and this is that link now, so the
+              page's hint comes with it (see lib/homeEscHint.ts). */}
+          {escHint && (
+            <span aria-hidden="true" style={{ display: "inline-flex", marginLeft: 4 }}><KeyHint>Esc</KeyHint></span>
+          )}
+        </Anchor>
+      )}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={paths} strategy={horizontalListSortingStrategy}>
           {/*

@@ -8,7 +8,7 @@ import { memoryLocation } from "wouter/memory-location"
 import { RecentsStrip } from "./RecentsStrip"
 import { api } from "../../api/client"
 import { clearRecents, closeRecent, setRecentPinned, visitRecent, readRecents } from "../../lib/recents"
-import { setHomeEscHint } from "../../lib/homeEscHint"
+import { usePublishEscLeaves } from "../../lib/escapeHint"
 import { recentsStripChrome, setRecentsStripChrome, useRecentsStripChrome, type RecentsStripChrome } from "../../lib/recentsStrip"
 import type { CmuxResponse, WorktreeSummary } from "../../api/types"
 
@@ -74,7 +74,9 @@ describe("RecentsStrip", () => {
     visitRecent("/wt/b")
     visitRecent("/wt/c")
     setRecentPinned("/wt/a", true)
-    renderStrip(ALL)
+    // From a worktree page, where Home is a link back; on the list itself it
+    // is the page's heading instead (see "the Home entry").
+    renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fc")
     const links = screen.getAllByRole("link").map((l) => l.getAttribute("href"))
     expect(links).toEqual(["/", "/worktree/%2Fwt%2Fa", "/worktree/%2Fwt%2Fc", "/worktree/%2Fwt%2Fb"])
   })
@@ -202,8 +204,9 @@ describe("RecentsStrip", () => {
     visitRecent("/wt/c")
     setRecentPinned("/wt/a", true)
     setRecentPinned("/wt/b", true)
-    renderStrip(ALL)
+    renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fc")
     fireEvent.click(screen.getByRole("button", { name: "Clear recents" }))
+    // Home's back link plus the two pins that survived.
     expect(within(document.body).getAllByRole("link")).toHaveLength(3)
     clearRecents()
   })
@@ -350,7 +353,7 @@ describe("RecentsStrip, as chrome the pages below have to clear", () => {
     // Laid out from the first paint, so the data landing does not shift the
     // page down — the entries are what appear, not the strip.
     expect(screen.getByRole("navigation")).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "All worktrees" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Worktrees" })).toBeInTheDocument()
     expect(chrome()).toEqual({ shown: "true", height: "36" })
   })
 
@@ -456,17 +459,23 @@ describe("clicking a tab does not move it", () => {
   })
 })
 
+// A page that says Esc's next step is to leave, the way WorktreeDetailPage
+// does, so the strip's hint is driven by the real store rather than a stub.
+function Leaving({ on }: { on: boolean }) {
+  usePublishEscLeaves(on)
+  return null
+}
+
 describe("the Esc hint beside Home", () => {
   // Esc on a worktree page does whatever is nearest to hand and only leaves
   // last; the hint sits beside whichever control is next. The strip has taken
   // the back-home link, so while it is showing the hint belongs here.
-  afterEach(() => setHomeEscHint(false))
 
   it("shows it when the page says Esc will leave for the list", () => {
     visitRecent("/wt/a")
     visitRecent("/wt/b")
-    act(() => setHomeEscHint(true))
-    renderStrip(ALL)
+    render(<Leaving on />)
+    renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fa")
     const home = screen.getByRole("link", { name: "All worktrees" })
     expect(home.querySelector("kbd")?.textContent).toBe("Esc")
   })
@@ -474,7 +483,38 @@ describe("the Esc hint beside Home", () => {
   it("leaves it off when Esc would do something else first", () => {
     visitRecent("/wt/a")
     visitRecent("/wt/b")
-    renderStrip(ALL)
+    renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fa")
     expect(screen.getByRole("link", { name: "All worktrees" }).querySelector("kbd")).toBeNull()
+  })
+})
+
+describe("the Home entry", () => {
+  it("shows the logo at the size the detail header gave it", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fa")
+    const img = screen.getByRole("link", { name: "All worktrees" }).querySelector("img")!
+    expect(img.getAttribute("width")).toBe("36")
+  })
+
+  it("links back with a chevron while a worktree is open", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fa")
+    const home = screen.getByRole("link", { name: "All worktrees" })
+    expect(home.querySelector("svg")).not.toBeNull()
+  })
+
+  // On the list itself there is nowhere to go back to, so the logo is the
+  // page's own heading instead — the one the home header used to carry, which
+  // steps aside so there is never a second copy.
+  it("is the page's heading on the home page, with no link and no chevron", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL)
+    expect(screen.queryByRole("link", { name: "All worktrees" })).not.toBeInTheDocument()
+    const heading = screen.getByRole("heading", { name: "Worktrees" })
+    expect(heading.querySelector("svg")).toBeNull()
+    expect(heading.querySelector("img")!.getAttribute("width")).toBe("36")
   })
 })
