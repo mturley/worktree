@@ -7,7 +7,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ResourceDTO, Task } from "../api/types"
 import { api } from "../api/client"
 import { listFlipInset } from "../lib/stickyList"
-import { homeEscHint } from "../lib/homeEscHint"
 import { setRecentsStripChrome } from "../lib/recentsStrip"
 
 const baseResources: ResourceDTO[] = [
@@ -133,7 +132,7 @@ describe("WorktreeDetailPage header", () => {
   })
 
   for (const viewport of ["wide", "narrow"] as const) {
-    it(`${viewport === "wide" ? "puts" : "leaves out"} the Follow cmux toggle after the switch button (${viewport})`, async () => {
+    it(`shows cmux syncing in the header actions, and the switch button alone (${viewport})`, async () => {
       vi.spyOn(api, "cmux").mockResolvedValue({
         available: true,
         matches: { "/wt/foo": [{ ref: "workspace:1", title: "My workspace", color: "#AD1457", selected: false }] },
@@ -141,12 +140,11 @@ describe("WorktreeDetailPage header", () => {
       setViewport(viewport)
       wrap()
       const switchButton = await screen.findByRole("button", { name: /switch cmux/i })
-      if (viewport === "wide") {
-        const toggle = await screen.findByRole("switch", { name: "Follow cmux" })
-        expect(switchButton.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      } else {
-        expect(screen.queryByRole("switch", { name: "Follow cmux" })).not.toBeInTheDocument()
-      }
+      // Syncing moved to the actions group, which is on the page at every
+      // width — narrow used to lose the control altogether, for space.
+      const sync = await screen.findByRole("button", { name: "Sync with cmux" })
+      expect(screen.getByTestId("header-actions")).toContainElement(sync)
+      expect(switchButton).toBeInTheDocument()
       vi.restoreAllMocks()
     })
   }
@@ -1752,7 +1750,7 @@ describe("WorktreeDetailPage and the recents strip", () => {
     setViewport("wide")
     wrap()
     await screen.findByRole("heading", { name: "foo", level: 4 })
-    await waitFor(() => expect(homeEscHint()).toBe(true))
+    // The hint is the strip's now; the header must not keep a copy of it.
     expect(within(header()).queryByText("Esc")).not.toBeInTheDocument()
   })
 
@@ -1761,8 +1759,9 @@ describe("WorktreeDetailPage and the recents strip", () => {
     window.history.replaceState({}, "", `/worktree/${encodeURIComponent("/wt/foo")}?resource=pr:o%2Fr%231`)
     setViewport("wide")
     wrap()
-    await screen.findByRole("button", { name: /^← all resources/ })
-    await waitFor(() => expect(homeEscHint()).toBe(false))
+    const back = await screen.findByRole("button", { name: /^← all resources/ })
+    // Esc deselects first, so the hint is on that control, not on leaving.
+    expect(back.parentElement!.querySelector("kbd")?.textContent).toBe("Esc")
   })
 
   describe("header measurement", () => {

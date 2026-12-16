@@ -103,19 +103,21 @@ describe("HomePage responsive layout", () => {
   })
 })
 
-describe("HomePage following-cmux banner", () => {
+describe("HomePage cmux syncing", () => {
   afterEach(() => act(() => setFollowCmux(false)))
 
+  // It used to be a banner across the top of the page, which cost a row of
+  // vertical space on every page; it is one icon in the header now, at every
+  // width, and the page below it is that much taller.
   for (const viewport of ["wide", "narrow"] as const) {
-    it(`shows the banner above the header while following (${viewport})`, () => {
+    it(`shows the sync icon in the header while syncing (${viewport})`, () => {
       setViewport(viewport)
       act(() => setFollowCmux(true))
       wrap()
-      const banner = document.querySelector("[data-following-cmux-banner]")
-      expect(banner).toBeInTheDocument()
-      expect(within(banner as HTMLElement).getByRole("switch", { name: "Two-way sync" })).toBeInTheDocument()
       const header = screen.getByTestId("home-header")
-      expect(banner!.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const icon = within(header).getByRole("button", { name: "Stop syncing with cmux" })
+      expect(icon).toBeInTheDocument()
+      expect(within(header).getByTestId("header-actions")).toContainElement(icon)
     })
   }
 

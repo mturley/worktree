@@ -4,8 +4,6 @@ import { Link, useLocation, useRoute } from "wouter"
 import { useQueryClient } from "@tanstack/react-query"
 import { api } from "../api/client"
 import { NotifySwitch } from "../components/NotifySwitch"
-import { FollowingCmuxBanner } from "../components/FollowingCmuxBanner"
-import { FollowCmuxToggle } from "../components/FollowCmuxToggle"
 import { Logo } from "../components/Logo"
 import { IconChevronLeft } from "@tabler/icons-react"
 import { useNotifyMode } from "../hooks/useNotifyMode"
@@ -48,7 +46,6 @@ import { useHumansOnly } from "../hooks/useHumansOnly"
 import { useUnreadOnly } from "../hooks/useUnreadOnly"
 import { useUnreadOnlyHotkey } from "../hooks/useUnreadOnlyHotkey"
 import { useBannerShown, usePublishEscLeaves } from "../lib/escapeHint"
-import { setHomeEscHint } from "../lib/homeEscHint"
 import { useRecentsStripChrome } from "../lib/recentsStrip"
 import { KeyHint } from "../components/search/KeyHint"
 import { hasUnread } from "../lib/unread"
@@ -168,15 +165,7 @@ export function WorktreeDetailPage() {
   // The header hints Esc when leaving is what it will do next, and the
   // banner is not already saying where that is.
   const headerEscHint = escLeaves && !bannerShown
-  // While the strip holds the back-home link, the Esc hint goes with it:
-  // the hint belongs beside whatever Esc does next, and a copy floating in
-  // this header where the link used to be points at nothing. A layout
-  // effect, like the strip's own measurement, so the two never disagree for
-  // a painted frame; cleared on the way out so no other page inherits it.
-  useLayoutEffect(() => {
-    setHomeEscHint(headerEscHint)
-    return () => setHomeEscHint(false)
-  }, [headerEscHint])
+
   const wide = useIsWide()
   // The details card and a selected resource's tab bar are pinned while
   // the page or the resource column scrolls — but only with room to spare. On
@@ -753,9 +742,6 @@ export function WorktreeDetailPage() {
   const cmuxButton = summary && (
     <Group gap="xs" wrap="nowrap" style={{ flex: "none" }}>
       <CmuxWorkspaceActions path={path} branch={summary.branch} />
-      {/* Wide only: on a phone the header has no room to spare, and the
-          home page's toggle (or the banner, while following) covers it. */}
-      {wide && <FollowCmuxToggle />}
     </Group>
   )
 
@@ -874,8 +860,6 @@ export function WorktreeDetailPage() {
         }}
       >
         <Stack gap="md">
-          {/* In the sticky header, so the way to stop following stays in view. */}
-          <FollowingCmuxBanner />
           <Group justify="space-between" wrap="nowrap" align="center" data-detail-header>
             <Group wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
               {/* The chevron and logo are one link back to the list — but

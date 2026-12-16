@@ -5,9 +5,10 @@ import type { CmuxFocusMsg } from "../api/types"
  * Hands the stream's cmux_focus events from useSSE, which owns the one
  * EventSource, to CmuxFollower, which decides what to do with them.
  *
- * It also keeps the last message seen, for FollowingCmuxBanner, which says
- * when cmux is on a workspace with no worktree. `recordCmuxFocus` sets that
- * alone, without moving anything: the banner's own check on page load.
+ * It also keeps the last message seen: CmuxSyncButton says when cmux is on a
+ * workspace with no worktree, and the follower's catch-up compares against
+ * it. `recordCmuxFocus` sets that alone, without moving anything — the
+ * follower's check on page load.
  */
 const listeners = new Set<(msg: CmuxFocusMsg) => void>()
 const lastListeners = new Set<() => void>()
