@@ -64,7 +64,8 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     /// distinguishes it, so clipping the tail would lose the useful half.
     private lazy var titleLabel: NSTextField = {
         let label = NSTextField(labelWithString: "Worktree")
-        label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        // Sized with the compact toolbar's controls, not the standard ones.
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
         label.textColor = .labelColor
         label.alignment = .center
         label.lineBreakMode = .byTruncatingMiddle
@@ -127,7 +128,10 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
-        window.toolbarStyle = .unified
+        // Compact rather than .unified: the same controls in a shorter bar,
+        // which is worth more here than the extra height — the page below it
+        // carries its own header and, often, the recents strip too.
+        window.toolbarStyle = .unifiedCompact
         // The controls sit at the leading edge, so the title cannot: in
         // .unified style AppKit draws window.title there and pushes the items
         // right of it. Hiding it frees that edge, and titleItem puts the text
@@ -375,19 +379,20 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
             // has to live on a control, and a latching button shows it without
             // needing a label beside it.
             let item = NSToolbarItem(itemIdentifier: identifier)
-            let label = "Sync with cmux"
             let toggle = NSButton(frame: .zero)
             toggle.setButtonType(.pushOnPushOff)
             toggle.bezelStyle = .texturedRounded
-            toggle.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath",
-                                   accessibilityDescription: label)
-            toggle.title = label
+            toggle.controlSize = .small
+            // Two arrows passing each other, as the page's own icon is.
+            // "arrow.triangle.2.circlepath" read as a reload button, which is
+            // sitting three items to its left.
+            toggle.image = NSImage(systemSymbolName: "arrow.left.arrow.right",
+                                   accessibilityDescription: Self.followOffTitle)?
+                .withSymbolConfiguration(Self.glyph)
             toggle.imagePosition = toggle.image == nil ? .noImage : .imageLeading
             toggle.target = self
             toggle.action = #selector(toolbarToggleFollowCmux)
-            toggle.sizeToFit()
             item.view = toggle
-            item.label = label
             item.toolTip = "Switching workspaces in cmux opens the matching worktree in this window"
             followButton = toggle
             followItem = item
@@ -407,6 +412,11 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         }
     }
 
+    /// The toolbar glyphs' size, matching the compact bar: left at AppKit's
+    /// default they are drawn for a standard-height toolbar and sit large in
+    /// a short one.
+    static let glyph = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+
     /// A toolbar button that validates nothing of its own: back and forward
     /// are enabled by refreshChrome(), the other two always are.
     private func button(_ identifier: NSToolbarItem.Identifier, _ label: String,
@@ -414,7 +424,8 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.label = label
         item.toolTip = label
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+            .withSymbolConfiguration(Self.glyph)
         item.target = self
         item.action = action
         item.autovalidates = false
@@ -454,9 +465,21 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     /// Hidden rather than disabled when the server is not running inside cmux:
     /// the page's own toggle hides for the same reason, and a greyed control
     /// invites a hunt for why.
+    /// Offering it, and reporting it: a latched button says "on" by looking
+    /// pressed, which is easy to miss in a compact bar, so the word carries
+    /// it too.
+    static let followOffTitle = "Sync with cmux"
+    static let followOnTitle = "Synced with cmux"
+
     private func applyFollowCmux() {
         followItem?.isHidden = !cmuxAvailable
         followButton?.state = followingCmux ? .on : .off
+        let title = followingCmux ? Self.followOnTitle : Self.followOffTitle
+        followButton?.title = title
+        // The width changes with the word, and the item's own label is what
+        // the overflow menu shows.
+        followButton?.sizeToFit()
+        followItem?.label = title
     }
 
     @objc private func toolbarToggleFollowCmux() {
