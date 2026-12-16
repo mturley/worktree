@@ -424,6 +424,22 @@ describe("how an entry reads", () => {
   // The buttons are hidden by CSS at rest (`.recent-entry-actions` in
   // theme.css) so the names get the width; jsdom resolves no stylesheet, so
   // this pins the hook the rule hangs on, not the painted result.
+  // A pin is state, not an action you have to go looking for: the strip
+  // should say which entries are pinned without being hovered first. jsdom
+  // resolves no stylesheet, so this pins the hook the rule hangs on.
+  it("marks a pinned entry so its pin stays visible without hovering", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    setRecentPinned("/wt/a", true)
+    renderStrip(ALL)
+    const pinned = screen.getByRole("button", { name: "Unpin a" })
+    expect(pinned.closest(".recent-entry-pin")).not.toBeNull()
+    expect(pinned.closest(".recent-entry")).toHaveAttribute("data-pinned", "true")
+    // The unpinned one carries neither, so the rule cannot catch it.
+    const plain = screen.getByRole("button", { name: "Pin b" })
+    expect(plain.closest(".recent-entry")).not.toHaveAttribute("data-pinned")
+  })
+
   it("puts the pin and close buttons in the hover-revealed group", () => {
     visitRecent("/wt/a")
     visitRecent("/wt/b")

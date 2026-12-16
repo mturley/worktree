@@ -369,3 +369,13 @@ body,
 .recent-entry:focus-within .recent-entry-actions {
   visibility: visible;
 }
+
+/*
+ * A pinned entry shows its pin all the time. The pin is state, not an action:
+ * which entries are pinned is the thing the strip is meant to tell you, and
+ * state you have to hover to see is state it has not told you. The close
+ * button beside it still waits for hover, since that one really is an action.
+ */
+.recent-entry[data-pinned] .recent-entry-pin {
+  visibility: visible;
+}

@@ -31,7 +31,9 @@ export const ENTRY_MAX_WIDTH = 300
  * The buttons appear on hover (`.recent-entry` in theme.css), so at rest the
  * names get that width instead. They keep their space either way, so nothing
  * shifts when they arrive, and `:focus-within` brings them back for the
- * keyboard.
+ * keyboard. A PINNED entry keeps its pin showing throughout: the pin is state
+ * rather than an action, and state you have to hover to see is state the strip
+ * is not telling you.
  *
  * Closing is the strip's to do, not this entry's: closing the active entry
  * also moves to its neighbour, and only the strip knows the order.
@@ -62,6 +64,7 @@ export function RecentEntryView({
       gap={2}
       wrap="nowrap"
       data-active={active || undefined}
+      data-pinned={pinned || undefined}
       {...listeners}
       style={{
         flex: "0 1 auto",
@@ -108,6 +111,7 @@ export function RecentEntryView({
       <Box className="recent-entry-actions" style={{ display: "flex", flex: "none" }}>
         <Tooltip label={pinned ? "Unpin" : "Pin"} openDelay={300} withinPortal>
           <ActionIcon
+            className="recent-entry-pin"
             size="xs"
             variant="subtle"
             color="gray"
