@@ -5,11 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MantineProvider, Modal } from "@mantine/core"
 import { useState } from "react"
 import { CATCH_UP_DEBOUNCE_MS, CmuxFollower, TWO_WAY_GUARD_MS, worktreeAt } from "./CmuxFollower"
-import { FollowCmuxToggle } from "./FollowCmuxToggle"
-import { FollowingCmuxBanner } from "./FollowingCmuxBanner"
 import { emitCmuxFocus, lastCmuxFocus } from "../lib/cmuxFocusBus"
 import { setFollowCmux, FOLLOW_CMUX_KEY } from "../hooks/useFollowCmux"
-import { isCmuxTwoWaySync, setCmuxTwoWaySync } from "../hooks/useCmuxTwoWaySync"
 import { useUnsavedChanges } from "../lib/unsavedChanges"
 import { api } from "../api/client"
 import { navigate } from "wouter/use-browser-location"
@@ -42,7 +39,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   act(() => setFollowCmux(false))
-  act(() => setCmuxTwoWaySync(false))
 })
 
 describe("worktreeAt", () => {
@@ -175,7 +171,6 @@ describe("CmuxFollower, two-way sync", () => {
 
   beforeEach(() => {
     act(() => setFollowCmux(true))
-    act(() => setCmuxTwoWaySync(true))
     cmux = vi.spyOn(api, "cmux").mockResolvedValue(cmuxState())
     select = vi.spyOn(api, "cmuxSelect").mockResolvedValue({ ok: true })
   })
@@ -484,85 +479,6 @@ describe("CmuxFollower with a modal open", () => {
   })
 })
 
-describe("FollowCmuxToggle", () => {
-  it("is hidden when the server is not running in cmux", async () => {
-    vi.spyOn(api, "cmux").mockResolvedValue({ available: false })
-    wrap(<FollowCmuxToggle />)
-    await act(async () => {})
-    expect(screen.queryByRole("switch", { name: /follow cmux/i })).toBeNull()
-  })
-
-  it("opens cmux's current worktree when turned on", async () => {
-    vi.spyOn(api, "cmux").mockResolvedValue({ available: true, matches: {} })
-    const focused = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
-    wrap(<><CmuxFollower /><FollowCmuxToggle /></>)
-    await userEvent.click(await screen.findByRole("switch", { name: /follow cmux/i }))
-    expect(focused).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(window.location.pathname).toBe(pageOf(B)))
-    // Its own navigation: following stays on.
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
-  })
-
-  it("does not ask cmux when turned off", async () => {
-    act(() => setFollowCmux(true))
-    vi.spyOn(api, "cmux").mockResolvedValue({ available: true, matches: {} })
-    const focused = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
-    wrap(<><CmuxFollower /><FollowCmuxToggle /></>)
-    await userEvent.click(await screen.findByRole("switch", { name: /follow cmux/i }))
-    expect(focused).not.toHaveBeenCalled()
-    expect(window.location.pathname).toBe(pageOf(A))
-  })
-
-  it("persists to sessionStorage when turned on", async () => {
-    vi.spyOn(api, "cmux").mockResolvedValue({ available: true, matches: {} })
-    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "", path: "" })
-    wrap(<FollowCmuxToggle />)
-    await userEvent.click(await screen.findByRole("switch", { name: /follow cmux/i }))
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
-  })
-})
-
-describe("FollowingCmuxBanner", () => {
-  it("is hidden while following is off", () => {
-    wrap(<FollowingCmuxBanner />)
-    expect(screen.queryByRole("button", { name: /stop following/i })).toBeNull()
-  })
-
-  it("turns following off from its button", async () => {
-    act(() => setFollowCmux(true))
-    wrap(<FollowingCmuxBanner />)
-    await userEvent.click(screen.getByRole("button", { name: /stop following/i }))
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("false")
-    expect(screen.queryByRole("button", { name: /stop following/i })).toBeNull()
-  })
-
-  it("offers two-way sync, off by default", () => {
-    act(() => setFollowCmux(true))
-    wrap(<FollowingCmuxBanner />)
-    expect(screen.getByRole("switch", { name: "Two-way sync" })).not.toBeChecked()
-    expect(screen.getByText(/^Following cmux:/)).toBeInTheDocument()
-  })
-
-  it("turning it on persists and changes the text", async () => {
-    act(() => setFollowCmux(true))
-    wrap(<FollowingCmuxBanner />)
-    await userEvent.click(screen.getByRole("switch", { name: "Two-way sync" }))
-    expect(window.sessionStorage.getItem("worktree.cmuxTwoWaySync")).toBe("true")
-    expect(screen.getByText(
-      /^Synced with cmux: switching workspaces there opens their worktrees here, and opening a worktree here switches cmux to it\.$/,
-    )).toBeInTheDocument()
-  })
-
-  it("stop following keeps the two-way choice", async () => {
-    act(() => setFollowCmux(true))
-    act(() => setCmuxTwoWaySync(true))
-    wrap(<FollowingCmuxBanner />)
-    await userEvent.click(screen.getByRole("button", { name: /stop following/i }))
-    expect(screen.queryByRole("switch", { name: "Two-way sync" })).toBeNull()
-    expect(isCmuxTwoWaySync()).toBe(true)
-  })
-})
-
 describe("catching up after being away", () => {
   const regainFocus = async () => {
     await act(async () => { window.dispatchEvent(new Event("focus")) })
@@ -652,7 +568,7 @@ describe("catching up after being away", () => {
     expect(asked).toHaveBeenCalledTimes(2)
   })
 
-  it("ignores an empty answer, so a cmux lookup failure does not blank the banner", async () => {
+  it("ignores an empty answer, so a cmux lookup failure does not blank the sync icon's state", async () => {
     // The server reports a failed cmux lookup as an empty message, the same
     // shape as "no workspace". Emitting it would overwrite a recorded
     // workspace name and the banner's yellow no-worktree state on every focus.
@@ -705,67 +621,5 @@ describe("catching up after being away", () => {
     await act(async () => {})
     expect(asked).not.toHaveBeenCalled()
     expect(window.location.pathname).toBe(pageOf(A))
-  })
-})
-
-describe("under the mac bridge", () => {
-  const macBridge = () => vi.stubGlobal("webkit", { messageHandlers: { worktree: { postMessage: vi.fn() } } })
-  afterEach(() => vi.unstubAllGlobals())
-
-  // Seeds the cmux query rather than mocking the fetch: without data the
-  // toggle hides anyway, and a test that cannot tell "hidden by the bridge"
-  // from "hidden because cmux is unknown" proves nothing.
-  const wrapWithCmux = (children: React.ReactNode, available = true) => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
-    qc.setQueryData(["cmux"], { available })
-    return render(
-      <MantineProvider>
-        <QueryClientProvider client={qc}>{children}</QueryClientProvider>
-      </MantineProvider>,
-    )
-  }
-
-  it("still renders the Follow cmux toggle in a browser", () => {
-    wrapWithCmux(<FollowCmuxToggle />)
-    expect(screen.getByLabelText("Follow cmux")).toBeInTheDocument()
-  })
-
-  it("hides the page's Follow cmux toggle under the mac bridge", () => {
-    macBridge()
-    wrapWithCmux(<FollowCmuxToggle />)
-    expect(screen.queryByLabelText("Follow cmux")).not.toBeInTheDocument()
-  })
-
-  it("keeps the banner's Stop following in a browser", () => {
-    act(() => setFollowCmux(true))
-    wrapWithCmux(<FollowingCmuxBanner />)
-    expect(screen.getByRole("button", { name: "Stop following" })).toBeInTheDocument()
-  })
-
-  it("hides the banner's Stop following under the mac bridge, keeping two-way sync", () => {
-    macBridge()
-    act(() => setFollowCmux(true))
-    wrapWithCmux(<FollowingCmuxBanner />)
-    expect(screen.getByLabelText("Two-way sync")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Stop following" })).not.toBeInTheDocument()
-  })
-
-  it("brings Stop following back when cmux goes away under the mac bridge", () => {
-    // The toolbar toggle hides when cmux is unavailable, so if the banner's
-    // button stayed hidden too there would be no way at all to stop
-    // following - and sessionStorage survives a reload, so it would stick.
-    macBridge()
-    act(() => setFollowCmux(true))
-    wrapWithCmux(<FollowingCmuxBanner />, false)
-    expect(screen.getByRole("button", { name: "Stop following" })).toBeInTheDocument()
-  })
-
-  it("keeps the banner's yellow no-worktree state under the mac bridge", async () => {
-    macBridge()
-    act(() => setFollowCmux(true))
-    wrapWithCmux(<FollowingCmuxBanner />)
-    act(() => emitCmuxFocus({ workspace_id: "W", path: "" }))
-    await waitFor(() =>
-      expect(document.querySelector("[data-following-cmux-banner][data-no-worktree]")).not.toBeNull())
   })
 })

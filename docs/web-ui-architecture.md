@@ -2922,7 +2922,7 @@ states. Frontend:
   `r.primary`, selection-aware), `ResourceCard` (see "Rich resource cards"
   below), `WorktreeCard` and `ResourceDetailPane` (see "Responsive resource
   selection" below). Every on/off switch (`UnreadOnlyToggle`,
-  `ArchivedToggle`, `NotifySwitch`, `FollowCmuxToggle`) renders `Toggle`, the
+  `ArchivedToggle`, `NotifySwitch`) renders `Toggle`, the
   one place their size is set — use it rather than Mantine's `Switch`.
   `components/tasks/` is the task lists, their always-shown task panel
   (`TasksSection.tsx`'s `useTasksPanel`) and `TaskCountBadge` — see
@@ -4799,17 +4799,30 @@ in front of its title, and loses it once nothing is unread. The prefix exists
 - A title the user writes that starts with `📬 ` can't be told apart from
   one the sync added.
 
-### Follow cmux (`cmux_focus.go`, `cmux/focus.go`, `CmuxFollower`)
+### Sync with cmux (`cmux_focus.go`, `cmux/focus.go`, `CmuxFollower`)
 
-A per-tab toggle on the home page's worktree toolbar (after Sort by) that
-makes the tab open whichever worktree cmux switches to. Rendered only when
-`/api/cmux` says `available`, i.e. the server runs inside cmux. Wide, a
-worktree page has the same toggle after its cmux button; narrow (phones) it
-is left out to save header space. While following is on, a worktree page
-shows `FollowingCmuxBanner` at the top of its sticky header, and the home page
-shows it above its header (two-way sync keeps following on there), whether or
-not cmux is still available, so it can always be turned off with its "Stop
-following" button.
+A per-tab mode that keeps the tab and cmux on the same worktree, both ways:
+switching workspaces in cmux opens the matching worktree here, and opening a
+worktree here switches cmux to its workspace.
+
+**One icon, in `HeaderActions`** (`CmuxSyncButton`), beside refresh, the
+watcher logs and Settings. Clicking it turns syncing on and off; hovering
+explains what it is doing now. It is yellow while cmux sits on a workspace
+with no worktree. Shown while `/api/cmux` says `available`, and also while
+syncing is on without it — syncing lives in sessionStorage and survives a
+reload, so otherwise there would be no way to turn off something still on.
+The mini view leaves it out (`cmuxSync={false}`): the mac window's toolbar
+carries that switch a few pixels above.
+
+It replaced a toggle in two headers plus a banner across the top of every
+page. The banner cost a row of vertical space everywhere — which the recents
+strip made expensive — and the toggle was dropped altogether on a narrow
+worktree page, so phones had no control at all. One icon is on every page at
+every width and never moves.
+
+**Two-way is not optional.** It was a "Two-way sync" toggle
+(`worktree.cmuxTwoWaySync`) until one-way following turned out not to be
+useful; the toggle, its hook and its storage key are gone.
 
 - **Source:** `StartCmuxFocusWatch` runs `cmux events --name
   workspace.selected --name window.focused --reconnect` for the server's
@@ -4855,35 +4868,39 @@ following" button.
   workspace `cmux workspace list` reports as selected, resolved the same way)
   and hands it to `CmuxFollower` as an ordinary focus change, so the tab goes
   where cmux already is under the same rules.
-- **Two-way sync:** a "Two-way sync" toggle in `FollowingCmuxBanner`
-  (sessionStorage `worktree.cmuxTwoWaySync`, `hooks/useCmuxTwoWaySync.ts`;
-  per tab like following, and kept when following is turned off and on). With
-  it on, the banner reads "Synced with cmux: …", and the tab's own move to a
-  worktree page (any route, including from the home page) is also sent to
-  cmux: `CmuxFollower` switches cmux to that worktree's workspace
-  through `POST /api/cmux/select`, reading the `["cmux"]` query
-  (`fetchQuery`, so a page that never loaded it still switches). It does
-  nothing when the worktree has no workspace or cmux already shows one of
-  them. A move off the worktree pages (the home page, to pick the next one)
-  keeps following and leaves cmux alone. After asking cmux to switch to P,
-  focus events for any other worktree are ignored until one for P arrives or
+- **The tab's own move, sent to cmux:** a move to a worktree page (any
+  route, including from the home page) switches cmux to that worktree's
+  workspace through `POST /api/cmux/select`. It does nothing when the
+  worktree has no workspace or cmux already shows one of them. A move off the
+  worktree pages (the home page, to pick the next one) keeps syncing on and
+  leaves cmux alone.
+- **The guard.** After asking cmux to switch to P, a report naming a worktree
+  the tab has just left is ignored until cmux confirms P or
   `TWO_WAY_GUARD_MS` (2000) passes, so cmux's late report of the workspace
-  just left cannot drag the tab back; a failed select drops the guard. The
-  guard goes up before the workspace lookup, selects run one at a time, and
-  each first checks the tab is still on its worktree, so a quick A → B → C
-  sends only C's. With it off, the tab's own navigation does nothing to cmux
-  and following stays on.
+  just left cannot drag the tab back; a failed select drops the guard. It
+  carries the SET of worktrees left while switches were in flight, since a
+  quick A → B → C → D can draw a late report of any of them. Only those are
+  ignored: a genuine switch somewhere else inside that window still moves the
+  tab. Ignoring every event in the window instead lost real switches, and
+  stickily, because the bus records what the listener ignored, so the
+  catch-up's change check saw nothing to do either. Not covered, deliberately:
+  a stale report of a workspace this tab was never on — the tab bounces there
+  and comes back when the switch lands. The guard goes up before the
+  workspace lookup, selects run one at a time, and each first checks the tab
+  is still on its worktree, so a quick A → B → C sends only C's.
 - **No worktree:** the `cmux_focus` message (stream and `/api/cmux/focused`)
   also carries the workspace's `title` (`DisplayTitle`) and `color`
   (`custom_color` or ""), since `/api/cmux` lists only workspaces matching a
   worktree. `lib/cmuxFocusBus.ts` keeps the last message
   (`useLastCmuxFocus`); while it names a workspace with no worktree,
-  `FollowingCmuxBanner` turns yellow and reads "Following cmux: ▍{workspace}
-  has no worktree, staying on ⎇{worktree}." ("Synced with cmux:" with
-  two-way sync; "staying here." off the worktree pages). A page loaded
-  already following has seen no message, so the banner asks `/focused` once
-  and records the answer with `recordCmuxFocus`, which never reaches the
-  follower, so the tab does not move.
+  `CmuxSyncButton` turns yellow and its card reads "Synced with cmux:
+  ▍{workspace} has no worktree, staying on ⎇{worktree}." ("staying here."
+  off the worktree pages). A page loaded already syncing has seen no
+  message, so `CmuxFollower` asks `/focused` once and records the answer with
+  `recordCmuxFocus`, which never reaches the follower's own listener, so the
+  tab does not move. Recording matters as much as not moving: the catch-up
+  acts only on a CHANGED position, and with nothing to compare against the
+  first window focus would move the tab anyway, one event later.
 - **Open modals:** a switch never pulls the tab out from under a modal.
   `modalOpen()` counts any `aria-modal="true"` element (every Mantine Modal
   and Drawer, nested ones included; never popovers or menus) except the
@@ -5348,29 +5365,36 @@ of spawning another near-identical browser tab.
   (`windows.window(for:)`); the dropdown never sends it. The toolbar item is a
   push-on/push-off `NSButton` because `NSToolbarItem` carries no on/off state,
   and it is **hidden rather than disabled** when cmux is unavailable, as the
-  page's own toggle is — a greyed control invites a hunt for why. The toggle
+  page's own icon is — a greyed control invites a hunt for why. The toggle
   calls the setter through a feature-detected `evaluateJavaScript`, since a
   window on the login or offline screen has no hook.
-  Under the bridge the page hides its own `FollowCmuxToggle` and the banner's
-  "Stop following" button; **two-way sync and the yellow no-worktree state stay
-  in the banner**, because a toolbar holds controls but not a sentence. Nothing
-  about a browser tab changes.
+  The page's `CmuxSyncButton` is shown under the bridge too, unlike the
+  toggle and banner it replaced: both read the same sessionStorage flag and
+  the bridge keeps the toolbar in step, so they cannot disagree, and the icon
+  carries the yellow no-worktree state, which a toolbar cannot say. It also
+  stays while cmux is away, where the toolbar item hides — so syncing can
+  always be turned off. Nothing about a browser tab changes.
 - **A missed cmux switch is caught up on focus.** A sleeping browser tab and an
   unfocused window hear no `cmux_focus` event, so a following window could sit
   silently on the wrong worktree. `CmuxFollower` asks cmux where it is when the
   document regains focus (debounced, `CATCH_UP_DEBOUNCE_MS`) and feeds the
   answer in through `emitCmuxFocus`, so every rule a live event gets applies:
-  the two-way guard window, the no-op when already there, and the prompts over
+  the guard window, the no-op when already there, and the prompts over
   unsaved edits or an open modal. Deliberately **not** on mount — moving a
   freshly loaded page would yank a deep link away from where it was pointed,
-  which is why `FollowingCmuxBanner`'s own check records cmux's position
-  without moving. It also acts **only on a workspace that differs from the
-  last one this window heard** (`lastCmuxFocus`, written by a live event, by
-  turning following on, by the banner's check and by a catch-up that acted). A
-  missed switch is a change; the same workspace answered again is not, and
-  acting on it would be a loop rather than a catch-up — see the accepted cost
-  above. A guard window would only postpone that loop; a change check ends it
-  and leaves a real switch working.
+  which is why `CmuxFollower`'s own load-time check records cmux's position
+  without moving. It also acts **only on a position — workspace AND worktree
+  — that differs from the last one this window heard** (`lastCmuxFocus`,
+  written by a live event, by turning syncing on, by that load-time check and
+  by a catch-up that acted). A missed switch is a change; the same answer
+  again is not, and acting on it would be a loop rather than a catch-up: every
+  window focus would drag the tab back to where cmux has been sitting all
+  along, with no switch and no prompt. Syncing is two-way, so the tab's own
+  move usually tells cmux and the two do not drift — usually, not always: a
+  worktree with no workspace is nothing to switch to, and a refused switch
+  leaves cmux where it was. The id alone is not the position either: a
+  workspace keeps its id while the worktree it matches changes under it, and
+  that is a switch to catch up on.
 - **MRU order comes from `NSWindow.didBecomeKeyNotification`**, which the
   manager observes, not from creation order: `front` is the window Mike last
   used and is the steer target. Closing one drops it from the list.
