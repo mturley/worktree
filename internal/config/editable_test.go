@@ -105,6 +105,7 @@ func TestWriteEditableDefaultsDeleteKeys(t *testing.T) {
 	cur.AllowedHosts = nil
 	cur.HTTPSPort = DefaultHTTPSPort
 	cur.CmuxFeaturesDisabled = true
+	cur.CmuxUITabDisabled = true
 	cur.PortScanDisabled = true
 	cur.RemoteAccessDisabled = true
 	if _, err := WriteEditable(p, cur); err != nil {
@@ -116,10 +117,17 @@ func TestWriteEditableDefaultsDeleteKeys(t *testing.T) {
 	if got, _, _ := ReadEditable(p); !got.PortScanDisabled {
 		t.Fatal("port_scan_disabled not written")
 	}
+	if got, _, _ := ReadEditable(p); !got.CmuxUITabDisabled {
+		t.Fatal("cmux_ui_tab_disabled not written")
+	}
+	if d, _ := os.ReadFile(p); !strings.Contains(string(d), "cmux_ui_tab_disabled: true") {
+		t.Fatalf("file:\n%s", d)
+	}
 	if d, _ := os.ReadFile(p); !strings.Contains(string(d), "port_scan_disabled: true") {
 		t.Fatalf("file:\n%s", d)
 	}
 	cur.CmuxFeaturesDisabled = false
+	cur.CmuxUITabDisabled = false
 	cur.PortScanDisabled = false
 	cur.RemoteAccessDisabled = false
 	if _, err := WriteEditable(p, cur); err != nil {
@@ -127,7 +135,7 @@ func TestWriteEditableDefaultsDeleteKeys(t *testing.T) {
 	}
 	data, _ := os.ReadFile(p)
 	s := string(data)
-	for _, gone := range []string{"projects", "allowed_hosts", "https_port", "cmux_features_disabled", "port_scan_disabled", "remote_access_disabled"} {
+	for _, gone := range []string{"projects", "allowed_hosts", "https_port", "cmux_features_disabled", "cmux_ui_tab_disabled", "port_scan_disabled", "remote_access_disabled"} {
 		if strings.Contains(s, gone) {
 			t.Errorf("%s should be removed:\n%s", gone, s)
 		}

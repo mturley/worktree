@@ -28,6 +28,14 @@ export function GeneralPanel({ settings, draft, update, error }: Props) {
           tooltip={env.in_cmux ? undefined : "The worktree UI server is not running inside cmux, so there are no cmux features to turn on or off."}
         />
         <Toggle
+          label="Open worktree UI tabs in new cmux workspaces"
+          description="Give each cmux workspace worktree creates a pinned browser tab on that worktree's page. Off puts a plain terminal there instead."
+          checked={draft.cmux_ui_tab_enabled}
+          disabled={!env.in_cmux || !draft.cmux_features_enabled}
+          onChange={(e) => { const on = e.currentTarget.checked; update((d) => ({ ...d, cmux_ui_tab_enabled: on })) }}
+          tooltip={env.in_cmux ? (draft.cmux_features_enabled ? undefined : "Turn cmux features on to choose what a new workspace opens with.") : "The worktree UI server is not running inside cmux, so there are no cmux features to turn on or off."}
+        />
+        <Toggle
           label="Scan for listening ports"
           description="Show which ports each worktree's processes are listening on. Runs lsof every 10 seconds while the UI is open."
           checked={draft.port_scan_enabled}

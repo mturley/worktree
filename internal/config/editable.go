@@ -25,6 +25,9 @@ type Editable struct {
 	TLSCertFile          string
 	TLSKeyFile           string
 	CmuxFeaturesDisabled bool
+	// CmuxUITabDisabled drops the pinned worktree UI browser tab from new
+	// cmux workspaces (ui.cmux_ui_tab_disabled).
+	CmuxUITabDisabled    bool
 	PortScanDisabled     bool
 	RemoteAccessDisabled bool
 	// WatchersDisabled holds the services (config.Services) whose watcher
@@ -79,6 +82,7 @@ func editableFromDoc(doc *yaml.Node) (Editable, bool, error) {
 		TLSCertFile:           raw.UI.TLS.CertFile,
 		TLSKeyFile:            raw.UI.TLS.KeyFile,
 		CmuxFeaturesDisabled:  raw.UI.CmuxFeaturesDisabled,
+		CmuxUITabDisabled:     raw.UI.CmuxUITabDisabled,
 		PortScanDisabled:      raw.UI.PortScanDisabled,
 		RemoteAccessDisabled:  raw.UI.RemoteAccessDisabled,
 		WatchersDisabled:      map[string]bool{},
@@ -203,6 +207,17 @@ func WriteEditable(path string, next Editable) (bool, error) {
 				return nil
 			}
 			return setPath(root, boolNode(true), "ui", "cmux_features_disabled")
+		},
+		func() error {
+			if cur.CmuxUITabDisabled == next.CmuxUITabDisabled {
+				return nil
+			}
+			changed = true
+			if !next.CmuxUITabDisabled {
+				deletePath(root, "ui", "cmux_ui_tab_disabled")
+				return nil
+			}
+			return setPath(root, boolNode(true), "ui", "cmux_ui_tab_disabled")
 		},
 		func() error {
 			if cur.PortScanDisabled == next.PortScanDisabled {

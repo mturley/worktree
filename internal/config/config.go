@@ -178,6 +178,12 @@ type UIConfig struct {
 	// even when the server can reach it. Set from the UI's Settings modal via
 	// SetCmuxFeaturesDisabled; absent means enabled.
 	CmuxFeaturesDisabled bool `yaml:"cmux_features_disabled,omitempty"`
+	// CmuxUITabDisabled drops the pinned worktree UI browser tab from the
+	// cmux workspaces worktree creates, leaving a plain terminal in its
+	// place. Set from the UI's Settings modal; absent means the tab is
+	// included. Independent of CmuxFeaturesDisabled, which turns cmux off
+	// entirely.
+	CmuxUITabDisabled bool `yaml:"cmux_ui_tab_disabled,omitempty"`
 	// PortScanDisabled turns off the scan for the TCP ports each worktree's
 	// processes listen on (lsof, every 30s while the UI is open). Set from the
 	// Settings modal; absent means enabled.

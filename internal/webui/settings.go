@@ -47,6 +47,18 @@ func (s *Server) SetCmuxFeaturesDisabled(disabled bool) {
 	s.cmuxDisabled.Store(disabled)
 }
 
+// cmuxUITab reports whether a cmux workspace worktree creates should include
+// the pinned worktree UI browser tab (ui.cmux_ui_tab_disabled, inverted).
+func (s *Server) cmuxUITab() bool {
+	return !s.cmuxUITabOff.Load()
+}
+
+// SetCmuxUITabDisabled sets that preference's initial state from config,
+// before the server starts.
+func (s *Server) SetCmuxUITabDisabled(disabled bool) {
+	s.cmuxUITabOff.Store(disabled)
+}
+
 func (s *Server) configPath() string {
 	if s.ConfigPath != "" {
 		return s.ConfigPath
@@ -92,8 +104,11 @@ type worktreeSettings struct {
 	WorktreesBase       string `json:"worktrees_base"`
 	Editor              string `json:"editor"`
 	CmuxFeaturesEnabled bool   `json:"cmux_features_enabled"`
-	PortScanEnabled     bool   `json:"port_scan_enabled"`
-	Jira                struct {
+	// CmuxUITabEnabled inverts ui.cmux_ui_tab_disabled: off puts a plain
+	// terminal where the pinned worktree UI tab would go.
+	CmuxUITabEnabled bool `json:"cmux_ui_tab_enabled"`
+	PortScanEnabled  bool `json:"port_scan_enabled"`
+	Jira             struct {
 		Projects   []string `json:"projects"`
 		AliasHosts []string `json:"alias_hosts"`
 	} `json:"jira"`
@@ -152,6 +167,7 @@ func toWorktreeSettings(e config.Editable) worktreeSettings {
 	w.WorktreesBase = e.WorktreesBase
 	w.Editor = e.Editor
 	w.CmuxFeaturesEnabled = !e.CmuxFeaturesDisabled
+	w.CmuxUITabEnabled = !e.CmuxUITabDisabled
 	w.PortScanEnabled = !e.PortScanDisabled
 	w.Jira.Projects = nonNil(e.JiraProjects)
 	w.Jira.AliasHosts = nonNil(e.JiraAliasHosts)
@@ -246,6 +262,7 @@ func (s *Server) settings() (settingsDTO, error) {
 	dto.Secrets.UIPassword = pwSet
 	// The live gate, not the file, is what the server is doing right now.
 	dto.Worktree.CmuxFeaturesEnabled = !s.cmuxDisabled.Load()
+	dto.Worktree.CmuxUITabEnabled = s.cmuxUITab()
 	dto.Worktree.PortScanEnabled = !s.portScanDisabled.Load()
 	dto.Worktree.Watchers = s.watcherStates()
 	return dto, nil
@@ -289,6 +306,7 @@ func (s *Server) handleSettingsWorktree(w http.ResponseWriter, r *http.Request) 
 		TLSCertFile:          strings.TrimSpace(req.UI.TLS.CertFile),
 		TLSKeyFile:           strings.TrimSpace(req.UI.TLS.KeyFile),
 		CmuxFeaturesDisabled: !req.CmuxFeaturesEnabled,
+		CmuxUITabDisabled:    !req.CmuxUITabEnabled,
 		PortScanDisabled:     !req.PortScanEnabled,
 		WatchersDisabled:     map[string]bool{},
 	}
@@ -378,6 +396,7 @@ func (s *Server) handleSettingsWorktree(w http.ResponseWriter, r *http.Request) 
 		CommandEnabled: next.NotifyCommandEnabled,
 		Command:        next.NotifyCommand,
 	})
+	s.cmuxUITabOff.Store(next.CmuxUITabDisabled)
 	if scanOff := next.PortScanDisabled; scanOff != s.portScanDisabled.Load() {
 		s.SetPortScanDisabled(scanOff)
 		s.listenersHub().kick()

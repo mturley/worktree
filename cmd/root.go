@@ -447,7 +447,13 @@ func openCmuxWorkspace(conn *sql.DB, cfg config.Config, wtPath, branch string) (
 	if conn != nil {
 		res, _ = resources.Load(conn, wtPath)
 	}
-	uiURL := runningUIDetailURL(conn, wtPath)
+	// With ui.cmux_ui_tab_disabled set, an empty uiURL makes BuildLayout put a
+	// plain (unpinned) terminal where the pinned worktree UI browser tab
+	// would go.
+	uiURL := ""
+	if !cfg.UI.CmuxUITabDisabled {
+		uiURL = runningUIDetailURL(conn, wtPath)
+	}
 	urls := buildWorkspaceURLs(res)
 
 	defaultTitle := fmt.Sprintf("wt %s", branch)

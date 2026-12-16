@@ -27,6 +27,7 @@ func headlessServer(conn *sql.DB) (*webui.Server, error) {
 	// The search shells out to cmux only while this is off; ui.cmux_features_disabled
 	// is as binding for the CLI as for the server.
 	srv.SetCmuxFeaturesDisabled(cfg.UI.CmuxFeaturesDisabled)
+	srv.SetCmuxUITabDisabled(cfg.UI.CmuxUITabDisabled)
 	return srv, nil
 }
 

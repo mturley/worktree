@@ -162,6 +162,7 @@ func runUI(cmd *cobra.Command, args []string) error {
 	// The Settings modal's "Enable cmux features" toggle; it writes the
 	// config itself, so this is only the starting state.
 	srv.SetCmuxFeaturesDisabled(cfg.UI.CmuxFeaturesDisabled)
+	srv.SetCmuxUITabDisabled(cfg.UI.CmuxUITabDisabled)
 	srv.SetPortScanDisabled(cfg.UI.PortScanDisabled)
 	// ui.listeners_scan_interval (default/floor via config.UIConfig.ListenersInterval).
 	srv.SetListenersInterval(cfg.UI.ListenersInterval())

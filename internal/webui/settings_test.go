@@ -273,3 +273,32 @@ func TestCmuxFocusDroppedWhileDisabled(t *testing.T) {
 	default:
 	}
 }
+
+func TestSettingsWorktreePutCmuxUITabToggle(t *testing.T) {
+	t.Parallel()
+	s, path := settingsServer(t, "ui:\n    password: pw\n")
+	cur := decodeSettings(t, doReq(s, "GET", "/api/settings", ""))
+	if !cur.Worktree.CmuxUITabEnabled || !s.cmuxUITab() {
+		t.Fatal("cmux_ui_tab_enabled should default to true")
+	}
+	cur.Worktree.CmuxUITabEnabled = false
+	b, _ := json.Marshal(cur.Worktree)
+	got := decodeSettings(t, doReq(s, "PUT", "/api/settings/worktree", string(b)))
+	if got.Worktree.CmuxUITabEnabled || s.cmuxUITab() {
+		t.Fatal("the worktree UI tab should be off")
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), "cmux_ui_tab_disabled: true") {
+		t.Fatalf("file:\n%s", data)
+	}
+	// Back on: the key goes away again and the live preference follows.
+	cur.Worktree.CmuxUITabEnabled = true
+	b, _ = json.Marshal(cur.Worktree)
+	got = decodeSettings(t, doReq(s, "PUT", "/api/settings/worktree", string(b)))
+	if !got.Worktree.CmuxUITabEnabled || !s.cmuxUITab() {
+		t.Fatal("the worktree UI tab should be back on")
+	}
+	if data, _ := os.ReadFile(path); strings.Contains(string(data), "cmux_ui_tab_disabled") {
+		t.Fatalf("file:\n%s", data)
+	}
+}

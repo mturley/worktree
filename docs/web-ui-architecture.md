@@ -4336,6 +4336,19 @@ absent = enabled) is part of the worktree save. It is refused (409) when the
 server cannot reach cmux, and the UI greys the switch out with a tooltip
 then (`GET /api/settings` -> `in_cmux`).
 
+**The worktree-UI-tab toggle** ("Open worktree UI tabs in new cmux
+workspaces", `ui.cmux_ui_tab_disabled`, absent = enabled) sits under the cmux
+toggle on General and is part of the same worktree save. It is NOT a gate:
+nothing checks it at request time except workspace creation, so a PUT just
+stores it (`Server.cmuxUITab()`, set at startup by `SetCmuxUITabDisabled`
+in `cmd/ui.go` and `cmd/headless.go`) and never 409s. With it off, both
+creation paths — the web UI's `createCmuxWorkspace` (`cmux_api.go`) and the
+CLI's `openCmuxWorkspace` (`cmd/root.go`, reading `cfg.UI.CmuxUITabDisabled`
+directly) — pass an empty `uiURL` to `cmux.BuildLayout`, whose existing
+fallback puts a plain terminal in the left pane. That terminal is not a
+browser surface, so `PinBrowserTabs` skips it and it stays unpinned; the
+right-hand PR/Jira tabs are still pinned as before.
+
 **Every cmux feature is gated in Go, not TypeScript.** `Server.cmuxEnabled()`
 is reachable (`cmuxReachable`: the `cmuxAvailable` seam or
 `cmux.IsAvailable`) AND not disabled. Every cmux endpoint, the notes sync,

@@ -38,6 +38,20 @@ describe("SettingsModal", () => {
     expect((await screen.findAllByText(/These settings are persisted to/))[0]).toHaveTextContent("~/.config/worktree/config.yaml")
   })
 
+  it("saves the worktree-UI-tab toggle, and greys it out when cmux is off", async () => {
+    vi.spyOn(api, "settings").mockResolvedValue(baseSettings())
+    const after = baseSettings()
+    after.worktree.cmux_ui_tab_enabled = false
+    const save = vi.spyOn(api, "saveWorktreeSettings").mockResolvedValue(after)
+    renderModal()
+    const tab = await screen.findByLabelText(/^Open worktree UI tabs in new cmux workspaces/)
+    expect(tab).toBeEnabled()
+    await userEvent.click(tab)
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(save.mock.calls[0][0].cmux_ui_tab_enabled).toBe(false)
+  })
+
   it("does not save the cmux toggle until Save, then refreshes cmux queries", async () => {
     vi.spyOn(api, "settings").mockResolvedValue(baseSettings())
     const after = baseSettings()

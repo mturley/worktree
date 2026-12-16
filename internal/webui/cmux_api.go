@@ -255,7 +255,13 @@ func (s *Server) createCmuxWorkspace(path, name, groupRef, color string) (string
 		}
 	}
 
-	uiURL := worktreeDetailURL(s.Port, path)
+	// An empty uiURL makes BuildLayout put a plain (unpinned) terminal where
+	// the pinned worktree UI browser tab would go — what the Settings
+	// "Open worktree UI tabs in new cmux workspaces" toggle asks for when off.
+	uiURL := ""
+	if s.cmuxUITab() {
+		uiURL = worktreeDetailURL(s.Port, path)
+	}
 
 	opts := cmux.NewWorkspaceOptions{
 		Name:     name,

@@ -195,7 +195,11 @@ type Server struct {
 	// cmuxDisabled is the Settings toggle (ui.cmux_features_disabled); see
 	// settings.go. ConfigPath and WatcherAuthPath are the files the Settings
 	// modal edits; "" means each one's default.
-	cmuxDisabled    atomic.Bool
+	cmuxDisabled atomic.Bool
+	// cmuxUITabOff is the Settings toggle (ui.cmux_ui_tab_disabled): with it
+	// set, a new cmux workspace gets a plain terminal where the pinned
+	// worktree UI browser tab would go.
+	cmuxUITabOff    atomic.Bool
 	ConfigPath      string
 	WatcherAuthPath string
 	// startEditor is the exec seam for "Open in editor" (editor_api.go); nil
