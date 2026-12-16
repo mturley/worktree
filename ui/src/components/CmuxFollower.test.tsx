@@ -5,11 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MantineProvider, Modal } from "@mantine/core"
 import { useState } from "react"
 import { CATCH_UP_DEBOUNCE_MS, CmuxFollower, TWO_WAY_GUARD_MS, worktreeAt } from "./CmuxFollower"
-import { FollowCmuxToggle } from "./FollowCmuxToggle"
-import { FollowingCmuxBanner } from "./FollowingCmuxBanner"
 import { emitCmuxFocus, lastCmuxFocus } from "../lib/cmuxFocusBus"
 import { setFollowCmux, FOLLOW_CMUX_KEY } from "../hooks/useFollowCmux"
-import { isCmuxTwoWaySync, setCmuxTwoWaySync } from "../hooks/useCmuxTwoWaySync"
 import { useUnsavedChanges } from "../lib/unsavedChanges"
 import { api } from "../api/client"
 import { navigate } from "wouter/use-browser-location"
@@ -42,7 +39,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   act(() => setFollowCmux(false))
-  act(() => setCmuxTwoWaySync(false))
 })
 
 describe("worktreeAt", () => {
@@ -75,18 +71,26 @@ describe("CmuxFollower", () => {
     expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
   })
 
-  it("turns off when the user leaves a worktree page for the list", () => {
+  it("keeps following when the user goes from a worktree back to the list", () => {
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     act(() => navigate("/"))
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("false")
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
   })
 
-  it("turns off when the user opens another worktree themselves", () => {
+  it("keeps following when the user opens another worktree themselves", () => {
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     act(() => navigate(pageOf(B)))
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("false")
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
+  })
+
+  it("moves on to the next cmux switch after the user opened a worktree themselves", () => {
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    act(() => navigate(pageOf(B)))
+    focus("/wt/repo/c")
+    expect(window.location.pathname).toBe(pageOf("/wt/repo/c"))
   })
 
   it("stays on when the user goes from the list to a worktree", () => {
@@ -138,6 +142,20 @@ describe("CmuxFollower", () => {
   })
 })
 
+describe("CmuxFollower, after the user navigated", () => {
+  it("still asks before discarding unsaved changes, and staying turns following off", async () => {
+    act(() => setFollowCmux(true))
+    wrap(<><CmuxFollower /><Dirty /></>)
+    act(() => navigate(pageOf(B)))
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
+    focus("/wt/repo/c")
+    expect(window.location.pathname).toBe(pageOf(B))
+    await userEvent.click(await screen.findByRole("button", { name: /stay and stop following/i }))
+    expect(window.location.pathname).toBe(pageOf(B))
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("false")
+  })
+})
+
 describe("CmuxFollower, two-way sync", () => {
   const C = "/wt/repo/c"
   const cmuxState = (bSelected = false) => ({
@@ -153,7 +171,6 @@ describe("CmuxFollower, two-way sync", () => {
 
   beforeEach(() => {
     act(() => setFollowCmux(true))
-    act(() => setCmuxTwoWaySync(true))
     cmux = vi.spyOn(api, "cmux").mockResolvedValue(cmuxState())
     select = vi.spyOn(api, "cmuxSelect").mockResolvedValue({ ok: true })
   })
@@ -189,6 +206,39 @@ describe("CmuxFollower, two-way sync", () => {
     expect(select).not.toHaveBeenCalled()
   })
 
+  // The cached cmux snapshot is up to 30s old, and it says which workspace is
+  // SELECTED — so trusting it here skipped the switch whenever cmux had moved
+  // on since, which is most of the time once the strip makes it easy to
+  // revisit a worktree you were just in. The user's own navigation asks cmux
+  // where it really is.
+  it("switches even when a stale cache says cmux already has that workspace", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(["cmux"], cmuxState(true))
+    cmux.mockResolvedValue(cmuxState(false))
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={qc}><CmuxFollower /></QueryClientProvider>
+      </MantineProvider>,
+    )
+    act(() => navigate(pageOf(B)))
+    await waitFor(() => expect(select).toHaveBeenCalledWith("workspace:2"))
+  })
+
+  // A workspace created since that snapshot was taken is not in it at all,
+  // which looked the same from here: no matches, no switch.
+  it("switches to a workspace the stale cache has never heard of", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(["cmux"], { available: true, matches: {} })
+    cmux.mockResolvedValue(cmuxState(false))
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={qc}><CmuxFollower /></QueryClientProvider>
+      </MantineProvider>,
+    )
+    act(() => navigate(pageOf(B)))
+    await waitFor(() => expect(select).toHaveBeenCalledWith("workspace:2"))
+  })
+
   it("leaves cmux alone for a worktree with no workspace", async () => {
     wrap(<CmuxFollower />)
     act(() => navigate(pageOf(C)))
@@ -210,6 +260,15 @@ describe("CmuxFollower, two-way sync", () => {
     wrap(<CmuxFollower />)
     act(() => navigate(pageOf(B)))
     await waitFor(() => expect(select).toHaveBeenCalled())
+    focus(A)
+    expect(window.location.pathname).toBe(pageOf(B))
+  })
+
+  it("still ignores a stale focus event for the worktree just left, after the user opened it themselves", async () => {
+    wrap(<CmuxFollower />)
+    act(() => navigate(pageOf(B)))
+    await waitFor(() => expect(select).toHaveBeenCalledWith("workspace:2"))
+    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
     focus(A)
     expect(window.location.pathname).toBe(pageOf(B))
   })
@@ -420,92 +479,21 @@ describe("CmuxFollower with a modal open", () => {
   })
 })
 
-describe("FollowCmuxToggle", () => {
-  it("is hidden when the server is not running in cmux", async () => {
-    vi.spyOn(api, "cmux").mockResolvedValue({ available: false })
-    wrap(<FollowCmuxToggle />)
-    await act(async () => {})
-    expect(screen.queryByRole("switch", { name: /follow cmux/i })).toBeNull()
-  })
-
-  it("opens cmux's current worktree when turned on", async () => {
-    vi.spyOn(api, "cmux").mockResolvedValue({ available: true, matches: {} })
-    const focused = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
-    wrap(<><CmuxFollower /><FollowCmuxToggle /></>)
-    await userEvent.click(await screen.findByRole("switch", { name: /follow cmux/i }))
-    expect(focused).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(window.location.pathname).toBe(pageOf(B)))
-    // Its own navigation: following stays on.
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
-  })
-
-  it("does not ask cmux when turned off", async () => {
-    act(() => setFollowCmux(true))
-    vi.spyOn(api, "cmux").mockResolvedValue({ available: true, matches: {} })
-    const focused = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
-    wrap(<><CmuxFollower /><FollowCmuxToggle /></>)
-    await userEvent.click(await screen.findByRole("switch", { name: /follow cmux/i }))
-    expect(focused).not.toHaveBeenCalled()
-    expect(window.location.pathname).toBe(pageOf(A))
-  })
-
-  it("persists to sessionStorage when turned on", async () => {
-    vi.spyOn(api, "cmux").mockResolvedValue({ available: true, matches: {} })
-    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "", path: "" })
-    wrap(<FollowCmuxToggle />)
-    await userEvent.click(await screen.findByRole("switch", { name: /follow cmux/i }))
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("true")
-  })
-})
-
-describe("FollowingCmuxBanner", () => {
-  it("is hidden while following is off", () => {
-    wrap(<FollowingCmuxBanner />)
-    expect(screen.queryByRole("button", { name: /stop following/i })).toBeNull()
-  })
-
-  it("turns following off from its button", async () => {
-    act(() => setFollowCmux(true))
-    wrap(<FollowingCmuxBanner />)
-    await userEvent.click(screen.getByRole("button", { name: /stop following/i }))
-    expect(window.sessionStorage.getItem(FOLLOW_CMUX_KEY)).toBe("false")
-    expect(screen.queryByRole("button", { name: /stop following/i })).toBeNull()
-  })
-
-  it("offers two-way sync, off by default", () => {
-    act(() => setFollowCmux(true))
-    wrap(<FollowingCmuxBanner />)
-    expect(screen.getByRole("switch", { name: "Two-way sync" })).not.toBeChecked()
-    expect(screen.getByText(/^Following cmux:/)).toBeInTheDocument()
-  })
-
-  it("turning it on persists and changes the text", async () => {
-    act(() => setFollowCmux(true))
-    wrap(<FollowingCmuxBanner />)
-    await userEvent.click(screen.getByRole("switch", { name: "Two-way sync" }))
-    expect(window.sessionStorage.getItem("worktree.cmuxTwoWaySync")).toBe("true")
-    expect(screen.getByText(
-      /^Synced with cmux: switching workspaces there opens their worktrees here, and opening a worktree here switches cmux to it\.$/,
-    )).toBeInTheDocument()
-  })
-
-  it("stop following keeps the two-way choice", async () => {
-    act(() => setFollowCmux(true))
-    act(() => setCmuxTwoWaySync(true))
-    wrap(<FollowingCmuxBanner />)
-    await userEvent.click(screen.getByRole("button", { name: /stop following/i }))
-    expect(screen.queryByRole("switch", { name: "Two-way sync" })).toBeNull()
-    expect(isCmuxTwoWaySync()).toBe(true)
-  })
-})
-
 describe("catching up after being away", () => {
   const regainFocus = async () => {
     await act(async () => { window.dispatchEvent(new Event("focus")) })
   }
 
+  // The window has heard where cmux is — a live event, or the banner's
+  // load-time check. A catch-up acts only on a workspace that differs from
+  // it, so these tests name one explicitly rather than inheriting whatever
+  // the previous test left on the bus.
+  beforeEach(() => {
+    act(() => emitCmuxFocus({ workspace_id: "W0", path: A }))
+  })
+
   it("goes to cmux's worktree when the window regains focus", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await regainFocus()
@@ -514,7 +502,7 @@ describe("catching up after being away", () => {
   })
 
   it("does not ask cmux at all while following is off", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     wrap(<CmuxFollower />)
     await regainFocus()
     expect(asked).not.toHaveBeenCalled()
@@ -522,15 +510,26 @@ describe("catching up after being away", () => {
   })
 
   it("stays put when cmux is already on this worktree", async () => {
-    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: A })
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: A })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await regainFocus()
     expect(window.location.pathname).toBe(pageOf(A))
   })
 
+  // The id alone is not the position: a workspace keeps its id while the
+  // worktree it matches changes under it (one registered or unregistered
+  // while this window was away), and that is a switch to catch up on.
+  it("catches up when cmux's workspace keeps its id but matches another worktree", async () => {
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W0", path: B })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    await waitFor(() => expect(window.location.pathname).toBe(pageOf(B)))
+  })
+
   it("stays put when cmux's workspace has no worktree", async () => {
-    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: "" })
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: "" })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await regainFocus()
@@ -538,7 +537,7 @@ describe("catching up after being away", () => {
   })
 
   it("asks before discarding unsaved changes rather than catching up", async () => {
-    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     act(() => setFollowCmux(true))
     wrap(<><Dirty /><CmuxFollower /></>)
     await regainFocus()
@@ -547,7 +546,7 @@ describe("catching up after being away", () => {
   })
 
   it("asks cmux once when focus and visibilitychange both fire", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: A })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: A })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await act(async () => {
@@ -558,7 +557,7 @@ describe("catching up after being away", () => {
   })
 
   it("asks again once the debounce window has passed", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: A })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: A })
     const now = vi.spyOn(Date, "now")
     now.mockReturnValue(1_000)
     act(() => setFollowCmux(true))
@@ -569,7 +568,7 @@ describe("catching up after being away", () => {
     expect(asked).toHaveBeenCalledTimes(2)
   })
 
-  it("ignores an empty answer, so a cmux lookup failure does not blank the banner", async () => {
+  it("ignores an empty answer, so a cmux lookup failure does not blank the sync icon's state", async () => {
     // The server reports a failed cmux lookup as an empty message, the same
     // shape as "no workspace". Emitting it would overwrite a recorded
     // workspace name and the banner's yellow no-worktree state on every focus.
@@ -582,7 +581,7 @@ describe("catching up after being away", () => {
   })
 
   it("stays silent while the document is hidden", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
@@ -591,74 +590,36 @@ describe("catching up after being away", () => {
     hidden.mockRestore()
   })
 
+  it("stays put when cmux has not moved since this window last heard from it", async () => {
+    // Follow on, two-way sync off — the default. Nothing this window does is
+    // ever sent to cmux, so cmux keeps answering the workspace the tab
+    // started on and no two-way guard is ever set. Without a change check,
+    // every window focus drags the tab back off wherever the user went, for
+    // ever, with no cmux switch at all.
+    act(() => emitCmuxFocus({ workspace_id: "WA", path: A }))
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "WA", path: A })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    act(() => navigate(pageOf(B)))
+    await regainFocus()
+    expect(window.location.pathname).toBe(pageOf(B))
+  })
+
+  it("still follows a switch that really happened while the window was away", async () => {
+    act(() => emitCmuxFocus({ workspace_id: "WA", path: A }))
+    vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "WB", path: B })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    await regainFocus()
+    await waitFor(() => expect(window.location.pathname).toBe(pageOf(B)))
+  })
+
   it("does not catch up merely on mount, so a deep link is not yanked away", async () => {
-    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W", path: B })
+    const asked = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: B })
     act(() => setFollowCmux(true))
     wrap(<CmuxFollower />)
     await act(async () => {})
     expect(asked).not.toHaveBeenCalled()
     expect(window.location.pathname).toBe(pageOf(A))
-  })
-})
-
-describe("under the mac bridge", () => {
-  const macBridge = () => vi.stubGlobal("webkit", { messageHandlers: { worktree: { postMessage: vi.fn() } } })
-  afterEach(() => vi.unstubAllGlobals())
-
-  // Seeds the cmux query rather than mocking the fetch: without data the
-  // toggle hides anyway, and a test that cannot tell "hidden by the bridge"
-  // from "hidden because cmux is unknown" proves nothing.
-  const wrapWithCmux = (children: React.ReactNode, available = true) => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
-    qc.setQueryData(["cmux"], { available })
-    return render(
-      <MantineProvider>
-        <QueryClientProvider client={qc}>{children}</QueryClientProvider>
-      </MantineProvider>,
-    )
-  }
-
-  it("still renders the Follow cmux toggle in a browser", () => {
-    wrapWithCmux(<FollowCmuxToggle />)
-    expect(screen.getByLabelText("Follow cmux")).toBeInTheDocument()
-  })
-
-  it("hides the page's Follow cmux toggle under the mac bridge", () => {
-    macBridge()
-    wrapWithCmux(<FollowCmuxToggle />)
-    expect(screen.queryByLabelText("Follow cmux")).not.toBeInTheDocument()
-  })
-
-  it("keeps the banner's Stop following in a browser", () => {
-    act(() => setFollowCmux(true))
-    wrapWithCmux(<FollowingCmuxBanner />)
-    expect(screen.getByRole("button", { name: "Stop following" })).toBeInTheDocument()
-  })
-
-  it("hides the banner's Stop following under the mac bridge, keeping two-way sync", () => {
-    macBridge()
-    act(() => setFollowCmux(true))
-    wrapWithCmux(<FollowingCmuxBanner />)
-    expect(screen.getByLabelText("Two-way sync")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Stop following" })).not.toBeInTheDocument()
-  })
-
-  it("brings Stop following back when cmux goes away under the mac bridge", () => {
-    // The toolbar toggle hides when cmux is unavailable, so if the banner's
-    // button stayed hidden too there would be no way at all to stop
-    // following - and sessionStorage survives a reload, so it would stick.
-    macBridge()
-    act(() => setFollowCmux(true))
-    wrapWithCmux(<FollowingCmuxBanner />, false)
-    expect(screen.getByRole("button", { name: "Stop following" })).toBeInTheDocument()
-  })
-
-  it("keeps the banner's yellow no-worktree state under the mac bridge", async () => {
-    macBridge()
-    act(() => setFollowCmux(true))
-    wrapWithCmux(<FollowingCmuxBanner />)
-    act(() => emitCmuxFocus({ workspace_id: "W", path: "" }))
-    await waitFor(() =>
-      expect(document.querySelector("[data-following-cmux-banner][data-no-worktree]")).not.toBeNull())
   })
 })

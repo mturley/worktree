@@ -333,3 +333,39 @@ body,
     display: none;
   }
 }
+
+/*
+ * A recents strip entry's pin and close buttons: out of the way at rest, so
+ * the workspace and worktree names get that width, and back on hover or when
+ * something inside has focus (the keyboard's way in). `visibility`, not
+ * `display`, so they keep their space and nothing shifts as they arrive.
+ */
+.recent-entry .recent-entry-actions {
+  visibility: hidden;
+}
+
+/*
+ * Hover and pressed feedback. Switching tabs takes a moment — the page
+ * unmounts and the next one fetches — so the press has to answer
+ * immediately, or the click feels lost and gets repeated. `:active` on an
+ * ancestor covers a press anywhere in the entry, including on the link
+ * itself. No transform: dnd-kit owns this element's transform while
+ * dragging.
+ *
+ * The active entry paints its own background inline, which wins over these,
+ * so pressing the tab you are already on stays quiet — as it should, since
+ * it goes nowhere.
+ */
+.recent-entry:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.recent-entry:active {
+  background: var(--mantine-color-default-filled);
+  color: var(--mantine-color-text);
+}
+
+.recent-entry:hover .recent-entry-actions,
+.recent-entry:focus-within .recent-entry-actions {
+  visibility: visible;
+}

@@ -7,10 +7,12 @@ import { useMacNavigateHook } from "./hooks/useMacNavigateHook"
 import { useTabPresence } from "./hooks/useTabPresence"
 import { useUnreadFavicon } from "./hooks/useUnreadFavicon"
 import { useTooltipLayer } from "./hooks/useTooltipLayer"
+import { useRecentsRouter } from "./hooks/useRecentsRouter"
 import { useMacFollowBridge } from "./hooks/useMacFollowBridge"
 import { CmuxFollower } from "./components/CmuxFollower"
 import { MacSteerPrompt } from "./components/MacSteerPrompt"
 import { HomeWorktreeBanner } from "./components/HomeWorktreeBanner"
+import { RecentsStrip } from "./components/recents/RecentsStrip"
 import { JobToasts } from "./components/jobs/JobToasts"
 import { JobModalHost } from "./components/jobs/JobModalHost"
 import { UpdateBanner } from "./components/UpdateBanner"
@@ -80,6 +82,12 @@ function MacNavigateHook() {
   return <MacSteerPrompt pending={pending} onGo={go} onStay={stay} />
 }
 
+// Same reason as MacNavigateHook: it reads the Router's location.
+function RecentsRouterHook() {
+  useRecentsRouter()
+  return null
+}
+
 function FullApp() {
   useSSE()
   // Tells the server where this tab is, so a browser notification comes out
@@ -107,10 +115,19 @@ function FullApp() {
         current location to decide.
       */}
       <HomeWorktreeBanner />
+      {/*
+        Below the banner and above every page's own content, which the strip
+        sticks over: it is primary navigation, so it stays in view. It hides
+        itself with fewer than two worktree entries, and the worktree detail
+        page reads its height and that decision from lib/recentsStrip.
+      */}
+      <RecentsStrip />
       {/* Every page, for the same reason; it navigates, so it needs the Router. */}
       <CmuxFollower />
       {/* Full UI only: the mac app steers a window through it (not MiniApp). */}
       <MacNavigateHook />
+      {/* Records each worktree the location lands on for the recents strip. */}
+      <RecentsRouterHook />
       {/* One Settings modal for every page: the home page's cog and the
           worktree page's "Re-enable it in Settings" links both open it. */}
       <SettingsProvider>

@@ -747,12 +747,15 @@ describe("cmux tab", () => {
     await waitFor(() => selected(/notes/i))
   })
 
-  it("opens the first worktree on the cmux tab while following cmux", async () => {
+  // It used to open on the cmux tab while syncing, the page being the
+  // terminal's companion. Syncing is how you move between worktrees, so that
+  // put you on a tab you had not asked for on every switch.
+  it("opens on Notes while syncing, not on the cmux tab", async () => {
     window.sessionStorage.setItem("worktree.followCmuxFocus", "true")
     worktreeInfo.mockResolvedValue(info())
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(tree(client, summary()))
-    await waitFor(() => selected(/cmux/i))
+    await waitFor(() => selected(/notes/i))
   })
 
   // cmux moving the page to another worktree is not the user asking for a
@@ -763,7 +766,7 @@ describe("cmux tab", () => {
     const user = userEvent.setup()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const { rerender } = render(tree(client, summary()))
-    await waitFor(() => selected(/cmux/i))
+    await waitFor(() => selected(/notes/i))
     await user.click(screen.getByRole("tab", { name: /environment/i }))
     rerender(tree(client, summary({ path: "/wt/bar" })))
     await waitFor(() => selected(/environment/i))
@@ -779,7 +782,9 @@ describe("cmux tab", () => {
     act(() => setFollowCmux(false))
     act(() => setFollowCmux(true))
     rerender(tree(client, summary({ path: "/wt/bar" })))
-    await waitFor(() => selected(/cmux/i))
+    // Back to the default, which is Notes, rather than the Environment tab
+    // chosen during the previous spell of syncing.
+    await waitFor(() => selected(/notes/i))
   })
 
   it("opens on Notes while following cmux when cmux isn't there", async () => {

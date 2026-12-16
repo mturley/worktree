@@ -208,7 +208,7 @@ export function MiniPage() {
           <Group gap="sm" wrap="nowrap">
             {/* Unreads only is with the activity feed's other toggles. Settings
                 stays out: the mac app has its own. */}
-            <HeaderActions settings={false} fullScreenLogs />
+            <HeaderActions settings={false} cmuxSync={false} fullScreenLogs />
             <Button size="compact-xs" variant="default" onClick={() => openFullUi("/")}>
               Open full UI ↗
             </Button>

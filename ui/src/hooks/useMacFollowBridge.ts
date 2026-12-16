@@ -15,7 +15,7 @@ import { useFollowCmux } from "./useFollowCmux"
  * toolbar asserting the old value.
  *
  * `available` rides along because the toolbar hides the toggle when the
- * server is not running inside cmux, exactly as FollowCmuxToggle does.
+ * server is not running inside cmux, as CmuxSyncButton does in the page.
  *
  * A no-op without the bridge, so nothing about a browser tab changes.
  */

@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   list = []
   document.head.innerHTML = `<link rel="icon" href="${BASE_FAVICON}">`
-  document.title = "worktree"
+  document.title = "Worktree"
 })
 
 afterEach(() => {
@@ -45,14 +45,14 @@ describe("useUnreadFavicon", () => {
     render(<Probe />)
     act(() => void vi.advanceTimersByTime(BLINK_MS * 3))
     expect(icon()).toBe(BASE_FAVICON)
-    expect(document.title).toBe("worktree")
+    expect(document.title).toBe("Worktree")
   })
 
   it("alternates the icon and badges the title while unread", () => {
     list = [wt(true, 3)]
     render(<Probe />)
     expect(icon()).toBe(UNREAD_FAVICON)
-    expect(document.title).toBe("(3) worktree")
+    expect(document.title).toBe("Worktree (3 unread)")
 
     act(() => void vi.advanceTimersByTime(BLINK_MS))
     expect(icon()).toBe(BASE_FAVICON)
@@ -82,7 +82,7 @@ describe("useUnreadFavicon", () => {
     list = [wt(false)]
     view.rerender(<Probe />)
     expect(icon()).toBe(BASE_FAVICON)
-    expect(document.title).toBe("worktree")
+    expect(document.title).toBe("Worktree")
     // The ticker is stopped, so the icon no longer comes back on.
     act(() => void vi.advanceTimersByTime(BLINK_MS * 3))
     expect(icon()).toBe(BASE_FAVICON)
@@ -94,7 +94,7 @@ describe("useUnreadFavicon", () => {
     expect(icon()).toBe(UNREAD_FAVICON)
     view.unmount()
     expect(icon()).toBe(BASE_FAVICON)
-    expect(document.title).toBe("worktree")
+    expect(document.title).toBe("Worktree")
   })
 
   it("flashes the header logo in step with the tab", () => {

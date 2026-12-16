@@ -1,11 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { Anchor, Badge, Box, Grid, Group, MantineThemeProvider, Stack, Tabs, Title } from "@mantine/core"
 import { Link, useLocation, useRoute } from "wouter"
 import { useQueryClient } from "@tanstack/react-query"
 import { api } from "../api/client"
 import { NotifySwitch } from "../components/NotifySwitch"
-import { FollowingCmuxBanner } from "../components/FollowingCmuxBanner"
-import { FollowCmuxToggle } from "../components/FollowCmuxToggle"
 import { Logo } from "../components/Logo"
 import { IconChevronLeft } from "@tabler/icons-react"
 import { useNotifyMode } from "../hooks/useNotifyMode"
@@ -48,6 +46,7 @@ import { useHumansOnly } from "../hooks/useHumansOnly"
 import { useUnreadOnly } from "../hooks/useUnreadOnly"
 import { useUnreadOnlyHotkey } from "../hooks/useUnreadOnlyHotkey"
 import { useBannerShown, usePublishEscLeaves } from "../lib/escapeHint"
+import { useRecentsStripChrome } from "../lib/recentsStrip"
 import { KeyHint } from "../components/search/KeyHint"
 import { hasUnread } from "../lib/unread"
 import { matchesSources } from "../lib/sourceFilter"
@@ -163,6 +162,10 @@ export function WorktreeDetailPage() {
     },
   }), [search.terms, unreadOnly, filtersOn, escClears, queryOn, everything, setSources, setHumansOnly])
   const bannerShown = useBannerShown()
+  // The header hints Esc when leaving is what it will do next, and the
+  // banner is not already saying where that is.
+  const headerEscHint = escLeaves && !bannerShown
+
   const wide = useIsWide()
   // The details card and a selected resource's tab bar are pinned while
   // the page or the resource column scrolls — but only with room to spare. On
@@ -303,7 +306,12 @@ export function WorktreeDetailPage() {
   // marks that resource's tasks in the list (and sends new tasks to it), so an
   // expanded panel stays expanded through it and back.
   const taskScope = useMemo(() => ({ kind: "worktree" as const, path }), [path])
-  // The page header's measured height (see the ResizeObserver below).
+  // The recents strip, which is app chrome above this page: its height is
+  // part of what content has to clear, and its Home entry holds the back link
+  // while it is showing (see the header below).
+  const strip = useRecentsStripChrome()
+  // The page header's measured height, the strip above it included (see the
+  // ResizeObserver below).
   const headerRef = useRef<HTMLDivElement>(null)
   const [headerHeight, setHeaderHeight] = useState(0)
   // The details card, while it is in the page flow above the Grid (off the
@@ -320,20 +328,33 @@ export function WorktreeDetailPage() {
   // the details card's tabs differ in height. A hardcoded offset would leave
   // the list overlapping the header or floating below it, so measure the real
   // thing.
-  useEffect(() => {
+  //
+  // A LAYOUT effect, so the height is in hand in the commit that renders the
+  // header rather than a painted frame later — the strip publishes its own in
+  // a layout effect too (see RecentsStrip), and a passive measurement here
+  // would put the gap back on the other side. Cheap and throw-free: it runs
+  // before every paint.
+  useLayoutEffect(() => {
     const el = headerRef.current
-    if (!el || typeof ResizeObserver === "undefined") return
-    const ro = new ResizeObserver(() => {
-      // getBoundingClientRect, NOT entry.contentRect: contentRect excludes
-      // padding, and this header carries a padding-top equal to the shell's
-      // gutter so its sticky box covers it. Using contentRect left the offset
-      // exactly that padding too small, and the list overlapped the bottom of
-      // the header by 16px.
-      setHeaderHeight(Math.round(el.getBoundingClientRect().height))
-    })
+    if (!el) return
+    // getBoundingClientRect, NOT entry.contentRect: contentRect excludes
+    // padding, and this header carries a padding-top equal to the shell's
+    // gutter so its sticky box covers it. Using contentRect left the offset
+    // exactly that padding too small, and the list overlapped the bottom of
+    // the header by 16px.
+    //
+    // The strip's height is added rather than measured: the header sticks
+    // below the strip, so together they are what content has to clear.
+    const measure = () => setHeaderHeight(strip.height + Math.round(el.getBoundingClientRect().height))
+    // Appearing or disappearing, the strip does not resize this header, so
+    // the observer would never fire for it. Hence a measurement per change of
+    // its height as well as per resize of the header.
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [strip.height])
 
   const threadActions = {
     // Opens the add-resource modal pre-filled rather than adding outright,
@@ -721,9 +742,6 @@ export function WorktreeDetailPage() {
   const cmuxButton = summary && (
     <Group gap="xs" wrap="nowrap" style={{ flex: "none" }}>
       <CmuxWorkspaceActions path={path} branch={summary.branch} />
-      {/* Wide only: on a phone the header has no room to spare, and the
-          home page's toggle (or the banner, while following) covers it. */}
-      {wide && <FollowCmuxToggle />}
     </Group>
   )
 
@@ -814,7 +832,8 @@ export function WorktreeDetailPage() {
         data-page-header
         style={{
           position: "sticky",
-          top: 0,
+          // Below the strip, which sticks at the top of the viewport itself.
+          top: strip.height,
           // Mantine's z-index scale for app chrome (100), NOT a small number.
           // SegmentedControl's inner control/innerLabel are `position:relative;
           // z-index:2` and its ROOT is z-index:auto, so it creates no stacking
@@ -841,24 +860,29 @@ export function WorktreeDetailPage() {
         }}
       >
         <Stack gap="md">
-          {/* In the sticky header, so the way to stop following stays in view. */}
-          <FollowingCmuxBanner />
           <Group justify="space-between" wrap="nowrap" align="center" data-detail-header>
             <Group wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
-              {/* The chevron and logo are one link back to the list. */}
-              <Anchor
-                component={Link}
-                href="/"
-                aria-label="All worktrees"
-                underline="never"
-                className="back-home"
-              >
-                <IconChevronLeft size={16} />
-                <Logo exceptPath={path} />
-                {escLeaves && !bannerShown && (
-                  <span aria-hidden="true" style={{ display: "inline-flex", marginLeft: 4 }}><KeyHint>Esc</KeyHint></span>
-                )}
-              </Anchor>
+              {/* The chevron and logo are one link back to the list — but
+                  only while the strip is hidden. Showing, its Home entry is
+                  that link, and the same logo there carries the "unreads
+                  elsewhere" flash, so a second dead copy stays out of the
+                  header. The Esc hint belongs to the header either way: Esc
+                  behaviour is unchanged. */}
+              {strip.shown ? null : (
+                <Anchor
+                  component={Link}
+                  href="/"
+                  aria-label="All worktrees"
+                  underline="never"
+                  className="back-home"
+                >
+                  <IconChevronLeft size={16} />
+                  <Logo exceptPath={path} />
+                  {headerEscHint && (
+                    <span aria-hidden="true" style={{ display: "inline-flex", marginLeft: 4 }}><KeyHint>Esc</KeyHint></span>
+                  )}
+                </Anchor>
+              )}
               {/* Inside cmux the workspace is the headline and the worktree
                   name steps down beneath it, as on the home page's cards;
                   outside cmux the name is the full-size title. */}
@@ -890,7 +914,7 @@ export function WorktreeDetailPage() {
                     one, else the worktree name. Static, unlike the logo:
                     these are this worktree's own unreads, which the logo
                     deliberately leaves out. */}
-                <CmuxWorkspaceTitles path={path} unread={!!summary?.has_unread} />
+                <CmuxWorkspaceTitles path={path} unread={!!summary?.has_unread} overflow="wrap" />
                 <Group gap="xs" wrap="wrap" style={{ minWidth: 0 }}>
                   <Title
                     order={hasWorkspace ? 6 : 4}

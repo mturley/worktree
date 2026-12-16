@@ -127,7 +127,26 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
-        window.toolbarStyle = .unified
+        // Compact: a shorter bar, with AppKit choosing the glyph size and the
+        // bezel to match. Deliberately NO symbol configuration on the item
+        // images — setting one makes each image report that exact size, and a
+        // bordered item's bezel hugs its image, so the bezel shrank with the
+        // glyph and the padding inside it never appeared however small the
+        // symbol got. Left alone, the icons come out compact AND spaced.
+        window.toolbarStyle = .unifiedCompact
+
+        // The title bar in the favicon's purple, so this window is findable
+        // among a screen of others. A transparent titlebar lets the window's
+        // own background colour through it; the web view covers the rest, so
+        // the colour is only ever the bar.
+        //
+        // darkAqua with it: the traffic lights, the toolbar glyphs and the
+        // title are all drawn for a dark background, which #5b21b6 is. Left
+        // on the system appearance they would come out dark-on-dark in light
+        // mode. The page itself is dark-only anyway (forceColorScheme).
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = StatusIcon.faviconPurple
         // The controls sit at the leading edge, so the title cannot: in
         // .unified style AppKit draws window.title there and pushes the items
         // right of it. Hiding it frees that edge, and titleItem puts the text
@@ -368,23 +387,35 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         case Item.reload:
             return button(identifier, "Reload", "arrow.clockwise", #selector(toolbarReload))
         case Item.openInBrowser:
-            return button(identifier, "Open in browser", "safari", #selector(toolbarOpenInBrowser))
+            // A bare arrow, not Safari's compass, which was unreadable small —
+            // and not "arrow.up.right.square", which would hand back the same
+            // problem in a different shape.
+            return button(identifier, "Open in browser", "arrow.up.right",
+                          #selector(toolbarOpenInBrowser))
         case Item.followCmux:
             // A push-on/push-off button rather than the plain `button` helper:
             // NSToolbarItem carries no on/off state of its own, so the state
             // has to live on a control, and a latching button shows it without
             // needing a label beside it.
             let item = NSToolbarItem(itemIdentifier: identifier)
-            let label = "Sync with cmux"
+            let label = Self.followOffTitle
             let toggle = NSButton(frame: .zero)
             toggle.setButtonType(.pushOnPushOff)
             toggle.bezelStyle = .texturedRounded
-            toggle.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath",
-                                   accessibilityDescription: label)
+            // Two arrows passing each other, as the page's own icon is.
+            // "arrow.triangle.2.circlepath" read as a reload button, and
+            // there is a real one three items to its left.
+            toggle.image = Self.paddedSymbol("arrow.left.arrow.right", label)
             toggle.title = label
             toggle.imagePosition = toggle.image == nil ? .noImage : .imageLeading
             toggle.target = self
             toggle.action = #selector(toolbarToggleFollowCmux)
+            // Keeps the glyph and the word at full strength in both states:
+            // AppKit dims a borderless button's content, which is the same
+            // trap the navigation items fell into (see paddedSymbol).
+            toggle.contentTintColor = Self.inkColor
+            // Measured bordered, which is the taller of the two states, and
+            // kept as the height for both.
             toggle.sizeToFit()
             item.view = toggle
             item.label = label
@@ -407,6 +438,63 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         }
     }
 
+    /// The ink, and the canvas it is centred in. The canvas is what gives the
+    /// glyphs room: a bordered item's bezel hugs its IMAGE, so configuring the
+    /// symbol smaller shrank the bezel with it and the glyph went on filling
+    /// the box however small both got. Drawing small ink into a larger square
+    /// is what separates the two.
+    ///
+    /// The navigation items are borderless, so for them the canvas is plain
+    /// spacing — which is why the ink can be close to the canvas here and
+    /// still look right, where inside a bezel the same pair looked tiny.
+    private static let inkSize: CGFloat = 15
+    private static let canvasSize = NSSize(width: 21, height: 21)
+
+    /// Full strength, and the dimmed version for a button with nowhere to go.
+    /// Plain white rather than `labelColor` because this window's appearance
+    /// is pinned to darkAqua for the purple bar, and a colour baked into an
+    /// image cannot re-resolve itself later anyway.
+    private static let inkColor = NSColor.white
+
+
+    /// A symbol drawn small, centred in a larger transparent square, so the
+    /// bezel that hugs it comes out roomy rather than tight.
+    ///
+    /// NOT a template image: AppKit draws a template in a BORDERLESS toolbar
+    /// item at a dimmed tint, with no way to ask for full strength, so the
+    /// navigation buttons read as disabled when they were not.
+    ///
+    /// Full strength in the image, and AppKit's own dimming for the disabled
+    /// state on top of it — which is the right division. Baking the dimming
+    /// in as well made it dim twice over, until the glyph was dark enough
+    /// against the purple to look like a hole; and keeping the item enabled to
+    /// stop that left it clickable, with a pressed flash that gave the game
+    /// away.
+    private static func paddedSymbol(_ name: String, _ label: String) -> NSImage? {
+        guard let ink = NSImage(systemSymbolName: name, accessibilityDescription: label)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: inkSize, weight: .regular))
+        else { return nil }
+        let padded = NSImage(size: canvasSize, flipped: false) { rect in
+            let size = ink.size
+            // Rounded: (canvas - ink) / 2 is fractional whenever the two have
+            // different parity, and drawing a symbol at a half-point origin
+            // blurs it. The handler is re-run per scale factor, so the glyph
+            // itself stays vector-sharp — only the offset had to be fixed.
+            ink.draw(at: NSPoint(x: ((rect.width - size.width) / 2).rounded(),
+                                 y: ((rect.height - size.height) / 2).rounded()),
+                     from: .zero, operation: .sourceOver, fraction: 1)
+            // Tint what was just drawn: sourceAtop paints the colour only
+            // where the glyph has ink.
+            inkColor.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        padded.isTemplate = false
+        padded.accessibilityDescription = label
+        return padded
+    }
+
+
     /// A toolbar button that validates nothing of its own: back and forward
     /// are enabled by refreshChrome(), the other two always are.
     private func button(_ identifier: NSToolbarItem.Identifier, _ label: String,
@@ -414,11 +502,15 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         let item = NSToolbarItem(itemIdentifier: identifier)
         item.label = label
         item.toolTip = label
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.image = Self.paddedSymbol(symbol, label)
         item.target = self
         item.action = action
         item.autovalidates = false
-        item.isBordered = true
+        // Borderless: these are actions, and four bezels in a row was a lot of
+        // furniture for a short bar. The sync toggle keeps its bezel — it
+        // carries an on/off state, which a latched borderless button shows
+        // nothing of.
+        item.isBordered = false
         return item
     }
 
@@ -454,9 +546,41 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     /// Hidden rather than disabled when the server is not running inside cmux:
     /// the page's own toggle hides for the same reason, and a greyed control
     /// invites a hunt for why.
+    /// Offering it, and reporting it: a latched button says "on" by looking
+    /// pressed, which is easy to miss, so the word carries it too.
+    static let followOffTitle = "Sync with cmux"
+    static let followOnTitle = "Synced with cmux"
+
     private func applyFollowCmux() {
         followItem?.isHidden = !cmuxAvailable
         followButton?.state = followingCmux ? .on : .off
+        // Bezel only while it is on: off, it is an offer and sits as flat as
+        // the navigation buttons beside it; on, the bezel is what says so at
+        // a glance, alongside the word.
+        followButton?.isBordered = followingCmux
+        let title = followingCmux ? Self.followOnTitle : Self.followOffTitle
+        // The plain title first, and the measurement from it: sizeToFit reads
+        // `title`, not `attributedTitle`, so a button carrying only the
+        // attributed one measures as empty — which is how this button
+        // vanished altogether.
+        followButton?.title = title
+        followButton?.sizeToFit()
+        // Then the attributed title, for its colour alone: a pushed-on
+        // textured button draws a plain title dark against the accent fill —
+        // black on blue — and contentTintColor does not reach it. Set after
+        // the measurement, so it cannot affect the size.
+        followButton?.attributedTitle = NSAttributedString(string: title, attributes: [
+            .foregroundColor: Self.inkColor,
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
+        ])
+        followItem?.label = title
+
+        // The content sits a point or two higher without its bezel, which has
+        // internal insets a borderless button does not. Left alone
+        // deliberately: pinning the button's frame, pinning its height with a
+        // constraint, and centring it in a fixed-height host were all tried,
+        // the last of which collapsed the button to nothing. The shift is on
+        // one control, only when toggled, and the cure kept being worse.
     }
 
     @objc private func toolbarToggleFollowCmux() {

@@ -15,6 +15,7 @@ import { useUnreadOnly } from "../hooks/useUnreadOnly"
 import { useUnreadOnlyHotkey } from "../hooks/useUnreadOnlyHotkey"
 import { useHumansOnly } from "../hooks/useHumansOnly"
 import { usePublishEscLeaves } from "../lib/escapeHint"
+import { useRecentsStripChrome } from "../lib/recentsStrip"
 import { homeWorktreeHref, useEscHome } from "../lib/homeWorktree"
 import { unreadBadge } from "../lib/unreadBadge"
 import { NewWorktreeModal } from "../components/NewWorktreeModal"
@@ -23,7 +24,6 @@ import { useSeeEverything } from "../hooks/useSeeEverything"
 import { NarrowingContext } from "../components/search/NarrowingContext"
 import { EMPTY_FILTER } from "../lib/resourceListFilter"
 import { HomeHeader } from "../components/HomeHeader"
-import { FollowingCmuxBanner } from "../components/FollowingCmuxBanner"
 import { SearchBar } from "../components/search/SearchBar"
 import { SearchContext } from "../components/search/SearchContext"
 import { buildSuggestions } from "../components/search/suggestions"
@@ -95,15 +95,19 @@ export function HomePage() {
   const sources = activity.sources
   // Wide: the header sits above the columns, which shrink by its height.
   const { ref: headerRef, height: headerH } = useElementSize()
+  // ...and by the recents strip's, which is chrome above this page. This page
+  // is built not to scroll, and its own header is opaque and NOT sticky, so a
+  // page scroll would slide it up over the strip and hide the nav.
+  const stripH = useRecentsStripChrome().height
   // Each column is its own scroller. The page is the header (measured as its
   // border box, so its own md top padding is already in headerH) plus the
   // Grid: its sm top and md bottom padding, around a row whose -md/2
   // margins cancel the columns' md/2 padding, leaving the row exactly a
-  // column's height H. Page = headerH + sm + H - md + md = 100dvh, so
-  // H = 100dvh - headerH - sm, and the page itself does not scroll (unless a
-  // banner above it adds its own height).
+  // column's height H. Page = stripH + headerH + sm + H - md + md = 100dvh,
+  // so H = 100dvh - stripH - headerH - sm, and the page itself does not
+  // scroll (unless a banner above it adds its own height).
   const columnStyle = {
-    height: `calc(100dvh - ${headerH}px - var(--mantine-spacing-sm))`,
+    height: `calc(100dvh - ${stripH + headerH}px - var(--mantine-spacing-sm))`,
     overflowY: "auto",
   } as const
   const wide = useIsWide()
@@ -338,16 +342,10 @@ export function HomePage() {
       archivedToggle={{ value: archived, onChange: setArchived }}
     />
   )
-  // The following banner heads the page too, not only worktree pages: with
-  // two-way sync on, coming here keeps following on, and the banner is the
-  // way to see that and to stop. Inside the measured header box when wide,
-  // so the columns size to what is left under it.
-  const header = (
-    <Stack gap="sm">
-      <FollowingCmuxBanner />
-      <HomeHeader search={searchBar} />
-    </Stack>
-  )
+  // Inside the measured header box when wide, so the columns size to what is
+  // left under it. Cmux syncing shows and stops from the icon in this
+  // header's actions, on this page as on a worktree's.
+  const header = <HomeHeader search={searchBar} />
   const detailsModal = (
     <>
       {activity.modals}
