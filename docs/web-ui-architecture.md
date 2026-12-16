@@ -997,12 +997,14 @@ stored in the worktree-owned `worktree_notes` table (keyed by registry path).
   (`hooks/useDetailTab.ts`), not the card, and switching between the
   placements remounts the card. The tab is not remembered across worktrees:
   each worktree's page opens on Notes, or on Code when landing in the `?diff`
-  drill-down. While "Follow cmux" is on it is remembered, in sessionStorage
+  drill-down. While cmux syncing is on it is remembered, in sessionStorage
   (`FOLLOW_CMUX_TAB_KEY`) because the page is remounted per worktree: cmux
   moving the page to another worktree is not the user asking for a different
-  page, so the tab they were reading stays. Until they have picked one the
-  page is the terminal's companion and opens on cmux, and turning following
-  off forgets the choice. Narrow has no side
+  page, so the tab they were reading stays. Turning syncing off forgets the
+  choice. It used to open on the **cmux** tab until one was picked, the page
+  being the terminal's companion; syncing is how you move between worktrees,
+  though, so that landed you on a tab you had not asked for on every switch.
+  Notes either way now. Narrow has no side
   column: the card is always under the header. Clicking the worktree title to
   reset the page also returns the card to Notes.
 - **Task checkboxes are clickable in the read-only view**, like a GitHub
@@ -1385,9 +1387,11 @@ would miss their unreads.
 Mounted once beside `useSSE` in `App.tsx`, it folds the worktree list through
 `lib/unreadBadge.ts` and, while anything is unread, blinks the favicon between
 `/favicon.svg?v=2` and `/favicon-unread.svg` (the same tile with a blue dot)
-and badges the title — `(3) worktree`, or `• worktree` when the unread has no
-countable tally behind it (only an older cached response now — Slack threads
-count at least 1 while unread). It has no
+and badges the title — `Worktree (3 unread)`, or `Worktree (unread)` when the
+unread has no countable tally behind it (only an older cached response now —
+Slack threads count at least 1 while unread). Spelled out rather than a bare
+`(3)` because the macOS window takes its title from this too, where it reads
+as a sentence in the Window menu and the window switcher. It has no
 polling of its own: the `["worktrees"]` query the pages already use is
 invalidated by the stream, so the tab starts on the event and stops on the
 mark-read. A GLOBAL task's unread (a task in no worktree's scope) is not in

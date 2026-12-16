@@ -44,15 +44,19 @@ function writeFollowTab(tab: DetailTab | null): void {
  * chosen for one worktree says nothing about the next. Landing in the diff
  * drill-down opens on Code, the tab that drill-down belongs to.
  *
- * While following cmux, though, the worktree changes under the user because
- * the terminal moved, not because they asked for another page — so the tab
- * they were reading stays put (see FOLLOW_CMUX_TAB_KEY). Until they have
- * chosen one, the page is the terminal's companion and opens on cmux.
+ * While syncing with cmux, though, the worktree changes under the user
+ * because the terminal moved, not because they asked for another page — so
+ * the tab they were reading stays put (see FOLLOW_CMUX_TAB_KEY).
+ *
+ * It used to open on the cmux tab while syncing, on the grounds that the page
+ * was then the terminal's companion. Syncing is how you move between
+ * worktrees, though, so that landed you on a tab you had not asked for every
+ * time you switched. Notes either way now; the cmux tab is one click.
  */
 function initialTab(following: boolean, inDiff: boolean): DetailTab {
   if (inDiff) return "code"
   if (!following) return "notes"
-  return readFollowTab() ?? "cmux"
+  return readFollowTab() ?? "notes"
 }
 
 /**
@@ -84,15 +88,15 @@ export function useDetailTab(path: string, inDiff: boolean): { tab: DetailTab; s
   // straight back to it instead of staying on Notes.
   //
   // Only once the data has actually said the tab is gone, though: before it
-  // loads, the cmux tab a following page opens on is waiting to be shown,
-  // not missing.
+  // loads, a cmux tab carried over from the last worktree is waiting to be
+  // shown, not missing.
   const absenceKnown = tab === "cmux" && cmuxQuery.data !== undefined
   useEffect(() => {
     if (activeTab !== tab && absenceKnown) setState({ path, tab: activeTab })
   }, [activeTab, tab, absenceKnown, path])
 
-  // A tab is only remembered for as long as following lasts: turning it back
-  // on makes the page the terminal's companion again, so it opens on cmux.
+  // A tab is only remembered for as long as syncing lasts: with syncing off
+  // each worktree starts on Notes again, so a stale memory would surprise.
   useEffect(() => {
     if (!following) writeFollowTab(null)
   }, [following])

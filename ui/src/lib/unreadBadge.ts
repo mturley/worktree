@@ -48,17 +48,18 @@ export function otherUnread(worktrees: WorktreeSummary[] | undefined, path: stri
 }
 
 /** The tab title with no badge on it. */
-export const BASE_TITLE = "worktree"
+export const BASE_TITLE = "Worktree"
 
 /**
- * The document title for a badge state.
+ * The document title for a badge state: "Worktree (12 unread)".
  *
- * The count leads when there is one, because it survives the window switcher
- * and the history menu, where the favicon is too small to read. Unread with no
- * count (an older cached response) gets a dot instead — "(0) worktree" would
+ * Spelled out rather than a bare "(12)", because this is also the macOS
+ * window's title — it reads as a sentence in the Window menu and the window
+ * switcher, where the favicon is too small to say anything. Unread with no
+ * count (an older cached response) says just "(unread)": "(0 unread)" would
  * read as nothing to look at.
  */
 export function badgeTitle({ unread, count }: UnreadBadge): string {
   if (!unread) return BASE_TITLE
-  return count > 0 ? `(${count}) ${BASE_TITLE}` : `• ${BASE_TITLE}`
+  return count > 0 ? `${BASE_TITLE} (${count} unread)` : `${BASE_TITLE} (unread)`
 }

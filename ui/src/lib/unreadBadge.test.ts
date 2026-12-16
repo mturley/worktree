@@ -42,14 +42,18 @@ describe("unreadBadge", () => {
 
 describe("badgeTitle", () => {
   it("is the bare title when nothing is unread", () => {
-    expect(badgeTitle({ unread: false, count: 0 })).toBe("worktree")
+    expect(badgeTitle({ unread: false, count: 0 })).toBe("Worktree")
   })
 
-  it("prefixes the count when there is one", () => {
-    expect(badgeTitle({ unread: true, count: 3 })).toBe("(3) worktree")
+  it("spells the count out after the name", () => {
+    expect(badgeTitle({ unread: true, count: 12 })).toBe("Worktree (12 unread)")
   })
 
-  it("falls back to a dot when unread without a countable tally", () => {
-    expect(badgeTitle({ unread: true, count: 0 })).toBe("• worktree")
+  it("says one unread in the singular", () => {
+    expect(badgeTitle({ unread: true, count: 1 })).toBe("Worktree (1 unread)")
+  })
+
+  it("says just unread without a countable tally", () => {
+    expect(badgeTitle({ unread: true, count: 0 })).toBe("Worktree (unread)")
   })
 })
