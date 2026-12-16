@@ -21,7 +21,7 @@ The CLI lets you and your AI agents create, manage and navigate worktrees and ev
 
 ### The local web UI
 
-The UI gives each worktree a live inbox of its outside activity with configurable push notifications, an environment view (vars, listening ports and kubeconfig context), a code view (diff, PR comments and local comments for your AI), a lightweight embedded Slack thread client for quick replies, a hierarchy tree for Jira issues, a feature-rich to-do list and a notes field. Its home page gives you a combined view across all worktrees and a powerful search bar. It works great on your phone. It also has a ton of optional integrations with [cmux](https://cmux.com/), like a tab/pane manager and two-way focus sync so you can keep the worktree details for the active cmux workspace up on a second screen.
+The UI gives each worktree a live inbox of its outside activity with configurable push notifications, an environment view (vars, listening ports and kubeconfig context), a code view (diff, PR comments and local comments for your AI), a lightweight embedded Slack thread client for quick replies, a hierarchy tree for Jira issues, a feature-rich to-do list and a notes field. Its home page gives you a combined view across all worktrees and a powerful search bar. A strip of recently-visited worktrees keeps the ones you're moving between a click apart. It works great on your phone. It also has a ton of optional integrations with [cmux](https://cmux.com/), like a tab/pane manager and two-way focus sync so you can keep the worktree details for the active cmux workspace up on a second screen.
 
 ### The macOS app
 
@@ -117,6 +117,10 @@ The home page lists every worktree as a card. Each card shows its repo and branc
 
 Beside the cards, the **Activity** feed merges events from every followed PR, Jira issue and Slack thread, newest first. Each event is tagged with the worktrees it belongs to. You can filter by source and event type, show only unread events, or show only humans: bot activity is marked with a robot. Open an event for its details. When someone edits a PR or Jira description, the details show exactly what changed as a diff, down to the words. The **Resources** tab lists everything you follow across all worktrees. Hover a resource and the worktrees that follow it light up, and the other way around.
 
+### Recent worktrees, a click away
+
+Once you've visited two or more worktrees, a strip of them appears above the page. Each one is headed by its cmux workspace and name, with its unread count, and clicking it takes you there. A worktree's place in the strip is its own: opening one focuses its entry rather than repurposing another, and clicking an entry never moves it out from under the pointer. Pin the ones you keep coming back to, close the ones you don't, and drag to reorder. It remembers per window, so two windows can hold different sets, and pins outlive the session.
+
 ### One worktree, one page
 
 ![Worktree detail page with a PR selected](docs/images/worktree-detail.png)
@@ -187,7 +191,7 @@ Each worktree's **Code** tab shows its git state (merge base, ahead/behind, trac
 When `worktree ui` runs inside [cmux](https://cmux.com/), the two work together:
 
 - **Workspaces on every card.** Each worktree card is headed by its cmux workspace's name and color, with a button to jump to its terminals, or to create a workspace if it has none.
-- **Follow cmux.** Turn this on and the browser tab follows along, showing whichever worktree you switch to in cmux.
+- **Sync with cmux.** The ⇄ button next to Settings keeps the tab and cmux on the same worktree, both ways: switch workspaces in cmux and the tab follows, open a worktree in the tab and cmux switches to its workspace. Hover the button for what it's doing right now; it turns yellow when cmux is on a workspace that has no worktree, so a tab that didn't move reads as deliberate rather than broken.
 - **The cmux tab** on a worktree's page draws its workspace's pane layout. You can focus, close, move and rename tabs from there, and hover a tab to peek at its screen.
 
 ![cmux tab](docs/images/cmux.png)
@@ -204,12 +208,12 @@ On a Mac, setup can install a small mac app. It keeps your activity feed and tas
 - **Activity and Tasks in a dropdown.** Click the icon for both, with search. Task and event details open right in the dropdown.
 - **Side by side or tabbed.** Show Activity and Tasks as two columns, or one at a time.
 - **Fits your screen.** Drag the dropdown's corner to resize it, and it remembers a size for each view.
-- **The full UI in its own window.** "Open full UI" opens the whole web UI in a window the app owns, signed in already, with Back, Forward, Reload and **Open in browser** in its toolbar. Cmd+N gives another window, Cmd+W closes one, and closing the last leaves the icon where it is.
+- **The full UI in its own window.** "Open full UI" opens the whole web UI in a window the app owns, signed in already, with Back, Forward, Reload, **Open in browser** and **Sync with cmux** in its toolbar. Cmd+N gives another window, Cmd+W closes one, and closing the last leaves the icon where it is.
 - **No new tab every time.** Opening the full UI from the menu bar goes to the window you used last rather than piling up near-identical browser tabs. Links to a PR, Jira issue or Slack thread still open in your real browser.
 - **Optionally starts at login.** Right-click the icon for that and its other options.
 
 ![The mac app's full window](docs/images/mac-window.png)
-<!-- SCREENSHOT TODO: mac-window.png — dark mode. The app's full window on a worktree page, its toolbar (Back, Forward, Reload, Open in browser) visible, with the Dock icon present. -->
+<!-- SCREENSHOT TODO: mac-window.png — dark mode. The app's full window on a worktree page, its toolbar (Back, Forward, Reload, Open in browser, Sync with cmux) visible, with the Dock icon present. -->
 
 The app is built on your machine from source embedded in worktree, so it needs `swiftc` (Xcode Command Line Tools), and `worktree ui` must be running. Run `worktree setup` interactively to install it, and setup rebuilds it whenever an update changes it. See the [setup guide](docs/setup.md#the-mac-app) for details.
 
@@ -302,7 +306,7 @@ The CLI covers everything the UI does with worktrees, resources and tasks, and e
 | **GitHub** | PR status and activity, review threads in the diff view, writing to PRs, creating a worktree from a PR |
 | **Jira** | Issue status and activity, detecting issue keys, the issue hierarchy in Linked Resources |
 | **Slack** | Threads as resources, read and answered inline, with unread mirrored from Slack |
-| **[cmux](https://cmux.com/)** | Workspaces for worktrees, follow cmux, the cmux tab, notifications, 📬 on workspace titles |
+| **[cmux](https://cmux.com/)** | Workspaces for worktrees, two-way sync, the cmux tab, notifications, 📬 on workspace titles |
 
 All of them are optional, and `worktree setup` connects each one. The GitHub token can be taken from the GitHub CLI if you're logged in to it. The Slack session is captured by logging in through a browser that setup opens. You can also enter them in the UI's Settings. Credentials live in `~/.config/worktree/watcher-auth.yaml` (mode `0600`), worktree's own file.
 
