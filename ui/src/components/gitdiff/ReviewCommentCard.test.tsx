@@ -56,7 +56,10 @@ function wrap(ui: React.ReactNode) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  // reset, not clear: vi.clearAllMocks() wipes call records but leaves any
+  // UNCONSUMED *Once implementation queued, where it would be served to the
+  // next test instead of that test's own stub.
+  vi.resetAllMocks()
   apiMock.reviewComments.mockResolvedValue({ comments: [] })
   apiMock.prComments.mockResolvedValue(summary({ state: "no_pr", pr: undefined }))
   apiMock.prWriteCheck.mockResolvedValue({ review: { postable: true }, single: { postable: true } })

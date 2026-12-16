@@ -58,7 +58,10 @@ const sidebar = (over: Partial<React.ComponentProps<typeof ReviewSidebar>> = {})
 )
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  // reset, not clear: vi.clearAllMocks() wipes call records but leaves any
+  // UNCONSUMED *Once implementation queued, where it would be served to the
+  // next test instead of that test's own stub.
+  vi.resetAllMocks()
   setReviewSidebarTab("local")
   window.localStorage.removeItem(SHOW_PR_COMMENTS_KEY)
 })

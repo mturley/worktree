@@ -34,7 +34,10 @@ const saveResponse = (notes: string, at = "2026-01-01T00:00:05Z") => ({
 afterEach(() => {
   cleanup() // unmounting sends pending edits; let that happen before the mocks reset
   vi.useRealTimers()
-  vi.clearAllMocks()
+  // reset, not clear: vi.clearAllMocks() wipes call records but leaves any
+  // UNCONSUMED *Once implementation queued, where it would be served to the
+  // next test instead of that test's own stub.
+  vi.resetAllMocks()
 })
 
 async function mount(text: string) {
@@ -96,6 +99,10 @@ describe("useWorktreeNotes base text", () => {
     // on, which is right whether or not that save reached the server.
     it("still sends while a save is in flight, with the pre-flight base", async () => {
       apiMock.saveWorktreeNotes.mockImplementationOnce(() => new Promise(() => {}))
+      // The keepalive save that beforeunload sends is the second call, and
+      // the hook chains onto its promise: it needs an implementation of its
+      // own, as it has in every other test here.
+      apiMock.saveWorktreeNotes.mockResolvedValue(saveResponse("mine"))
       const { result } = await mount("loaded")
       act(() => result.current.setNotes("mine"))
       act(() => { void result.current.flush() })

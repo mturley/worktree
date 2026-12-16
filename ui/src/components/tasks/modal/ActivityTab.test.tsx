@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { api } from "../../../api/client"
 import type { TaskDetailLink, TaskEventLink, TimelineEvent } from "../../../api/types"
+import { TASK_ACTIVITY_PAGE_SIZE } from "../../../hooks/useTaskDetail"
 import { ActivityTab } from "./ActivityTab"
 import { detail, renderDetail } from "./detailsTestUtils"
 
@@ -58,10 +59,24 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
-  vi.clearAllMocks()
+  // reset, not clear: vi.clearAllMocks() wipes call records but leaves any
+  // UNCONSUMED mockResolvedValueOnce queued, and a queued once outranks the
+  // fallback that beforeEach sets. A test that failed before consuming its
+  // own queue would then feed its leftovers to the next test.
+  vi.resetAllMocks()
 })
 
 const show = () => renderDetail(base, (d) => <ActivityTab task={d} />)
+
+/**
+ * The feed's "Load more", by its text rather than by role + name. A role
+ * query with a `name` filter computes the accessible name of EVERY button in
+ * the document, and a full page of rows puts hundreds of them there: two such
+ * scans cost more than rendering the page itself and are enough on their own
+ * to push the full-page test past the 5s default timeout under load.
+ * LoadMoreButton's role and label are covered by TimelineFeed.test.tsx.
+ */
+const loadMore = () => screen.queryByText("Load more")?.closest("button") ?? null
 
 describe("ActivityTab", () => {
   it("shows everything by default", async () => {
@@ -161,26 +176,30 @@ describe("ActivityTab", () => {
   })
 
   it("a full page offers the feeds' Load more, which asks for the rows before its cursor and appends them", async () => {
-    const full = Array.from({ length: 200 }, (_, i) =>
+    // A page is "full" — and so has a next page — only when it holds the
+    // whole page size; see pageCursor in useTimeline.
+    const full = Array.from({ length: TASK_ACTIVITY_PAGE_SIZE }, (_, i) =>
       ev({ id: `full-${i}`, title: `Row ${i}`, ts: "2026-10-20T00:00:00Z" }))
     vi.mocked(api.taskActivity)
       .mockResolvedValueOnce({ events: full, next_cursor: "2026-10-20T00:00:00Z" })
       .mockResolvedValueOnce({ events: [ev({ id: "older", title: "Older row", ts: "2026-10-19T00:00:00Z" })], next_cursor: "2026-10-19T00:00:00Z" })
     const user = userEvent.setup()
     show()
-    await screen.findByText("Row 199")
-    await user.click(screen.getByRole("button", { name: "Load more" }))
+    await screen.findByText(`Row ${TASK_ACTIVITY_PAGE_SIZE - 1}`)
+    const button = loadMore()
+    expect(button).not.toBeNull()
+    await user.click(button as HTMLButtonElement)
     await waitFor(() => expect(api.taskActivity).toHaveBeenLastCalledWith(1, "all", undefined, "2026-10-20T00:00:00Z"))
     expect(await screen.findByText("Older row")).toBeInTheDocument()
     expect(screen.getByText("Row 0")).toBeInTheDocument()
     // A short page is the end.
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull()
+    expect(loadMore()).toBeNull()
   })
 
   it("a short page offers no Load more", async () => {
     show()
     await screen.findByText("Comment one")
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull()
+    expect(loadMore()).toBeNull()
   })
 
   it("a failed link says why", async () => {
