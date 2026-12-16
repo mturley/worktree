@@ -26,10 +26,22 @@ function activePath(location: string): string | undefined {
 }
 
 /**
+ * Whether a set of entries is worth a strip. Two is the usual bar: a single
+ * entry is the page you are on, and a bar to reach it is in the way. A PIN is
+ * different — the user put that tab there on purpose and expects it to stay,
+ * so one pinned entry holds the strip up on its own. That is what keeps the
+ * strip (and its pin) in reach after "Clear recents" sweeps everything else.
+ */
+function holdsPlace(entries: { pinned: boolean }[]): boolean {
+  return entries.length >= 2 || entries.some((e) => e.pinned)
+}
+
+/**
  * The recents strip: Home, then the worktrees visited in this window, pinned
  * first. Navigating to a worktree focuses its entry rather than repurposing
- * another. Renders nothing until two worktrees are listed, so with one it
- * stays out of the way. Sticky, because it is primary navigation.
+ * another. Renders nothing until two worktrees are listed (or one is pinned,
+ * see `holdsPlace`), so with a single passing visit it stays out of the way.
+ * Sticky, because it is primary navigation.
  *
  * Home carries the back link and the "unreads elsewhere" flash that the
  * detail header's logo used to.
@@ -75,9 +87,7 @@ export function RecentsStrip() {
   // hold its place; the entries themselves arrive with the data. Visits only:
   // a pin is durable and global, so a pinned worktree that has since been
   // deleted would otherwise flash a strip on every cold load, for ever.
-  const shown = query.isPending
-    ? recents.filter((r) => r.visitedAt > 0).length >= 2
-    : entries.length >= 2
+  const shown = query.isPending ? holdsPlace(recents.filter((r) => r.visitedAt > 0)) : holdsPlace(entries)
   const stripRef = useRef<HTMLDivElement>(null)
 
   // The page below needs this height, and the hide rule changes it

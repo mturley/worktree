@@ -228,6 +228,34 @@ describe("RecentsStrip", () => {
     renderStrip(ALL)
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
   })
+
+  it("renders with a single entry when it is pinned", () => {
+    visitRecent("/wt/a")
+    setRecentPinned("/wt/a", true)
+    renderStrip(ALL)
+    expect(screen.getByRole("navigation")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Unpin a" })).toBeInTheDocument()
+  })
+
+  it("stays up when clearing leaves a single pin", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    setRecentPinned("/wt/a", true)
+    renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fb")
+    fireEvent.click(screen.getByRole("button", { name: "Clear recents" }))
+    expect(screen.getByRole("navigation")).toBeInTheDocument()
+    expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual([
+      "/",
+      "/worktree/%2Fwt%2Fa",
+    ])
+    clearRecents()
+  })
+
+  it("still does not render for a lone pin whose worktree is gone", () => {
+    setRecentPinned("/wt/gone", true)
+    renderStrip(ALL)
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
+  })
 })
 
 describe("RecentsStrip, on a narrow window", () => {

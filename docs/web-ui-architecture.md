@@ -3241,10 +3241,13 @@ which decisions were the user's and what each cost.
   lets entries unmount, which is why there is no hidden-pages machinery —
   and why the seven call sites that navigate with a payload needed no
   changes.
-- **The hide rule:** fewer than two worktree entries and `RecentsStrip`
-  renders `null`, giving the back-home affordance back to
-  `WorktreeDetailPage`'s header. An entry whose worktree is no longer in
-  `useWorktrees()` is skipped and does not count toward the two — the store
+- **The hide rule** (`holdsPlace`): fewer than two worktree entries and
+  `RecentsStrip` renders `null`, giving the back-home affordance back to
+  `WorktreeDetailPage`'s header — unless one of them is **pinned**, which
+  holds the strip up on its own, so clearing recents down to a single pin
+  leaves that tab (and its pin) in reach. An entry whose worktree is no longer
+  in `useWorktrees()` is skipped and does not count toward the two or as the
+  pin — the store
   keeps the pin, so the entry returns if the worktree does. While that query
   is still pending the strip holds its place from this window's **visits**
   (`visitedAt > 0`), not its pins: a pin outlives its worktree, so counting

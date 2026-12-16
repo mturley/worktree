@@ -119,7 +119,7 @@ Beside the cards, the **Activity** feed merges events from every followed PR, Ji
 
 ### Recent worktrees, a click away
 
-Once you've visited two or more worktrees, a strip of them appears above the page. Each one is headed by its cmux workspace and name, with its unread count, and clicking it takes you there. A worktree's place in the strip is its own: opening one focuses its entry rather than repurposing another, and clicking an entry never moves it out from under the pointer. Pin the ones you keep coming back to, close the ones you don't, and drag to reorder. It remembers per window, so two windows can hold different sets, and pins outlive the session.
+Once you've visited two or more worktrees, a strip of them appears above the page, and a pinned one keeps it there on its own. Each one is headed by its cmux workspace and name, with its unread count, and clicking it takes you there. A worktree's place in the strip is its own: opening one focuses its entry rather than repurposing another, and clicking an entry never moves it out from under the pointer. Pin the ones you keep coming back to, close the ones you don't, and drag to reorder. It remembers per window, so two windows can hold different sets, and pins outlive the session.
 
 ### One worktree, one page
 
