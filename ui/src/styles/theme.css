@@ -256,6 +256,27 @@ body,
   background-color: var(--mantine-color-default-hover);
 }
 
+/* A closed Select that sizes to the option it shows. Mantine's Select is a
+   readonly <input>, which — unlike a native <select> — has no intrinsic
+   content width, so fitWidth.ts estimates one into --fit-width. Where the
+   browser can do it itself, field-sizing hands the job back: no estimate, no
+   constants, exactly how a native select behaves. Chrome has it; WebKit and
+   older browsers fall through to the estimate, which is why both live here.
+   The input must size itself AND the root stop stretching it, or the two
+   fight over the width. */
+.task-fit-select {
+  width: var(--fit-width);
+}
+@supports (field-sizing: content) {
+  .task-fit-select {
+    width: max-content;
+  }
+  .task-fit-select input {
+    field-sizing: content;
+    width: auto;
+  }
+}
+
 /* A task's own controls (state checkbox, star, priority mark) show
    they can be clicked. Scoped under a host to outrank ActionIcon's own
    transparent-variant hover: a task row, or the detail modal's title bar,

@@ -26,6 +26,16 @@ export function fitSelectWidth(label: string, { extra = 40, perChar = 1 }: FitWi
   return `calc(${label.length * perChar}ch + ${extra}px)`
 }
 
+/**
+ * fitSelectWidth for the WIDEST option, for a dropdown: its width should not
+ * follow the selection (Mantine's default is the input's width, which for a
+ * Select sized to its value would leave the list cramped and jumping).
+ */
+export function fitWidestWidth(options: { value: string; label: string }[], fit?: FitWidth): string {
+  const widest = options.reduce((a, b) => (b.label.length > a.label.length ? b : a), options[0])
+  return fitSelectWidth(widest.label, fit)
+}
+
 /** fitSelectWidth for the option `value` names, falling back to the first. */
 export function fitOptionWidth(options: { value: string; label: string }[], value: string, fit?: FitWidth): string {
   return fitSelectWidth((options.find((o) => o.value === value) ?? options[0]).label, fit)

@@ -1944,7 +1944,10 @@ to break.
   disabled while completed tasks are off; there is no
   priority filter: Priority sort groups by priority), `TaskPriorityMenu` (the row's priority mark as a menu),
   `TaskQuickAdd`, `fitWidth.ts` (a closed Select sized to the option it
-  shows, shared by the toolbar's Sort and quick add's two pickers),
+  shows — an ESTIMATE, because Mantine's Select is a readonly `<input>` with
+  no intrinsic content width; `.task-fit-select` in theme.css prefers CSS
+  `field-sizing: content` where the browser has it and falls back to the
+  estimate elsewhere),
   `TaskCountBadge` (plus `openTasksLabel`) and
   `TasksSection.tsx` (the panel, below). `taskDrag.ts` holds the row's
   dnd-kit id (`task:<id>`; rows are the only drop targets) and turns a drop

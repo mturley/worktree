@@ -4,7 +4,7 @@ import type { Priority, TaskState } from "../../api/types"
 import { iconOption } from "./iconOption"
 import { PRIORITY_MARK, PriorityGlyph } from "./TaskPriorityMenu"
 import { StateBox, TASK_STATE_LABEL } from "./TaskStateCheckbox"
-import { fitOptionWidth } from "./fitWidth"
+import { fitOptionWidth, fitWidestWidth } from "./fitWidth"
 
 /**
  * WebKit (Safari, the cmux browser pane) does not focus a button on click, so
@@ -34,6 +34,12 @@ const STATE_OPTIONS: { value: TaskState; label: string }[] = [
 const GLYPH_WIDTH = 26
 /** Both pickers' sizing; `extra` gains the glyph's column when one shows. */
 const pickerFit = (glyph: boolean) => ({ extra: glyph ? 40 + GLYPH_WIDTH : 40, perChar: 0.8 })
+/**
+ * The open list always draws the glyph column, and is sized for its widest
+ * option rather than for the input: the input follows the selection, and a
+ * list that resized with it (or matched a narrow input) would be cramped.
+ */
+const MENU_FIT = pickerFit(true)
 
 /**
  * No priority has no mark, so the closed priority Select drops its left
@@ -151,7 +157,8 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
         <>
           <Select
             size="xs"
-            w={fitOptionWidth(STATE_OPTIONS, state, pickerFit(true))}
+            classNames={{ root: "task-fit-select" }}
+            style={{ "--fit-width": fitOptionWidth(STATE_OPTIONS, state, pickerFit(true)) } as React.CSSProperties}
             leftSectionWidth={GLYPH_WIDTH}
             aria-label="New task status"
             data={STATE_OPTIONS}
@@ -160,7 +167,7 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
             disabled={busy}
             leftSection={<StateBox state={state} size={14} priority={priority} />}
             renderOption={({ option: o }) => iconOption(<StateBox state={o.value as TaskState} size={14} priority={priority} />, o.label)}
-            comboboxProps={{ withinPortal: false, width: "max-content" }}
+            comboboxProps={{ withinPortal: false, width: fitWidestWidth(STATE_OPTIONS, MENU_FIT) }}
             onChange={(v) => v && setState(v as TaskState)}
           />
           <ActionIcon
@@ -178,7 +185,10 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
           </ActionIcon>
           <Select
             size="xs"
-            w={fitOptionWidth(PRIORITY_OPTIONS, priority, pickerFit(priorityGlyphWidth(priority) > 0))}
+            classNames={{ root: "task-fit-select" }}
+            style={{
+              "--fit-width": fitOptionWidth(PRIORITY_OPTIONS, priority, pickerFit(priorityGlyphWidth(priority) > 0)),
+            } as React.CSSProperties}
             leftSectionWidth={priorityGlyphWidth(priority) || undefined}
             aria-label="New task priority"
             data={PRIORITY_OPTIONS}
@@ -188,7 +198,7 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
             leftSection={PRIORITY_MARK[priority] ? <PriorityGlyph priority={priority} /> : undefined}
             renderOption={({ option: o }) => iconOption(<PriorityGlyph priority={o.value as Priority} />, o.label)}
             // In place, so picking an option never moves focus out of this group.
-            comboboxProps={{ withinPortal: false, width: "max-content" }}
+            comboboxProps={{ withinPortal: false, width: fitWidestWidth(PRIORITY_OPTIONS, MENU_FIT) }}
             onChange={(v) => v && setPriority(v as Priority)}
           />
         </>
