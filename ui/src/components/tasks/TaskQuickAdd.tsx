@@ -24,6 +24,14 @@ const STATE_OPTIONS: { value: TaskState; label: string }[] = [
 ]
 
 /**
+ * Both pickers' width. One value for the two, so they match side by side,
+ * wide enough for the longest label either shows ("In progress", "No
+ * priority"): at xs the text takes ~62px, the left section and the chevron
+ * ~30px each. 115 clipped "No priority".
+ */
+const PICKER_WIDTH = 140
+
+/**
  * The quick add spells "none" out as "No priority" rather than the shared
  * PRIORITY_LABEL's bare "None": here the control carries no "Priority:" label
  * of its own, so the closed Select has to say what the word is about. The
@@ -130,7 +138,7 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
         <>
           <Select
             size="xs"
-            w={122}
+            w={PICKER_WIDTH}
             aria-label="New task status"
             data={STATE_OPTIONS}
             value={state}
@@ -156,7 +164,7 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
           </ActionIcon>
           <Select
             size="xs"
-            w={115}
+            w={PICKER_WIDTH}
             aria-label="New task priority"
             data={PRIORITY_OPTIONS}
             value={priority}
