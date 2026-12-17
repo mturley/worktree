@@ -32,7 +32,8 @@ const STATE_OPTIONS: { value: TaskState; label: string }[] = [
  * Mantine's own leftSection width varies with the input size.
  */
 const GLYPH_WIDTH = 26
-const PICKER_EXTRA = 40 + GLYPH_WIDTH
+/** Both pickers' sizing; `extra` gains the glyph's column when one shows. */
+const pickerFit = (glyph: boolean) => ({ extra: glyph ? 40 + GLYPH_WIDTH : 40, perChar: 0.8 })
 
 /**
  * No priority has no mark, so the closed priority Select drops its left
@@ -150,7 +151,7 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
         <>
           <Select
             size="xs"
-            w={fitOptionWidth(STATE_OPTIONS, state, PICKER_EXTRA)}
+            w={fitOptionWidth(STATE_OPTIONS, state, pickerFit(true))}
             leftSectionWidth={GLYPH_WIDTH}
             aria-label="New task status"
             data={STATE_OPTIONS}
@@ -177,7 +178,7 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
           </ActionIcon>
           <Select
             size="xs"
-            w={fitOptionWidth(PRIORITY_OPTIONS, priority, 40 + priorityGlyphWidth(priority))}
+            w={fitOptionWidth(PRIORITY_OPTIONS, priority, pickerFit(priorityGlyphWidth(priority) > 0))}
             leftSectionWidth={priorityGlyphWidth(priority) || undefined}
             aria-label="New task priority"
             data={PRIORITY_OPTIONS}

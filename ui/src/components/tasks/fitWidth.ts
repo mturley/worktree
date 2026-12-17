@@ -1,19 +1,32 @@
+/** How wide to make a closed Select; see `fitSelectWidth`. */
+export type FitWidth = {
+  /** Px for the input's own chrome. Default 40: a plain Select's padding and
+   *  chevron. A Select with a leftSection adds that section's width. */
+  extra?: number
+  /**
+   * `ch` per character. `1ch` is the width of the ZERO glyph, which is wider
+   * than average text, so a long label overshoots by roughly a pixel and a
+   * half a character: 0.8 tracks real text closely, where 1 left "No
+   * priority" with ~30px of air on its right. Default 1, for callers sized
+   * against the old behaviour.
+   */
+  perChar?: number
+}
+
 /**
  * A closed Select just wide enough for the option it shows, so its width
- * follows the choice instead of being padded out for the longest one. The
- * label in `ch`, plus `extra` px for the input's own chrome. Its open list
- * sizes itself (`comboboxProps.width: "max-content"`).
+ * follows the choice instead of being padded out for the longest one. Its
+ * open list sizes itself (`comboboxProps.width: "max-content"`).
  *
- * `extra` is 40 for a plain Select (padding + chevron). A Select with a
- * leftSection needs that section's width on top, so it passes a bigger one —
- * and should pin `leftSectionWidth`, since Mantine's default varies with the
- * size and would make the allowance a guess.
+ * An estimate, not a measurement: it never reads layout, so it costs nothing
+ * and works the same in tests. Tune `perChar`/`extra` rather than reaching
+ * for a hidden sizer.
  */
-export function fitSelectWidth(label: string, extra = 40): string {
-  return `calc(${label.length}ch + ${extra}px)`
+export function fitSelectWidth(label: string, { extra = 40, perChar = 1 }: FitWidth = {}): string {
+  return `calc(${label.length * perChar}ch + ${extra}px)`
 }
 
 /** fitSelectWidth for the option `value` names, falling back to the first. */
-export function fitOptionWidth(options: { value: string; label: string }[], value: string, extra?: number): string {
-  return fitSelectWidth((options.find((o) => o.value === value) ?? options[0]).label, extra)
+export function fitOptionWidth(options: { value: string; label: string }[], value: string, fit?: FitWidth): string {
+  return fitSelectWidth((options.find((o) => o.value === value) ?? options[0]).label, fit)
 }
