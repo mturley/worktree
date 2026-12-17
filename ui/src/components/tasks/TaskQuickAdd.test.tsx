@@ -106,6 +106,16 @@ describe("TaskQuickAdd priority", () => {
     fireEvent.click(select)
     expect(await screen.findByRole("option", { name: "No priority" })).toBeInTheDocument()
     expect(screen.queryByRole("option", { name: "None" })).toBeNull()
+    // No mark, so the closed input holds no empty glyph space...
+    const section = () => select.closest(".mantine-Select-root, .mantine-InputWrapper-root")!.querySelector("[data-position=left]")
+    expect(section()).toBeNull()
+    // ...while the options keep the column that lines their labels up: an
+    // empty glyph span of the mark's width, as High's holds "!!!".
+    const glyph = (name: string) =>
+      screen.getByRole("option", { name }).querySelector<HTMLElement>("[aria-hidden]")
+    expect(glyph("No priority")).not.toBeNull()
+    expect(glyph("No priority")).toHaveTextContent("")
+    expect(glyph("No priority")!.style.width).toBe(glyph("High")!.style.width)
     expect(await screen.findByRole("option", { name: /High/ })).toHaveTextContent("!!!")
     expect(screen.getByRole("option", { name: /Medium/ })).toHaveTextContent("!!")
     fireEvent.click(screen.getByRole("option", { name: /High/ }))

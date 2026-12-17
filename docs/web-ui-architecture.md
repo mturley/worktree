@@ -1943,7 +1943,9 @@ to break.
   progress / Starred pins, show completed and include archived, the last
   disabled while completed tasks are off; there is no
   priority filter: Priority sort groups by priority), `TaskPriorityMenu` (the row's priority mark as a menu),
-  `TaskQuickAdd`, `TaskCountBadge` (plus `openTasksLabel`) and
+  `TaskQuickAdd`, `fitWidth.ts` (a closed Select sized to the option it
+  shows, shared by the toolbar's Sort and quick add's two pickers),
+  `TaskCountBadge` (plus `openTasksLabel`) and
   `TasksSection.tsx` (the panel, below). `taskDrag.ts` holds the row's
   dnd-kit id (`task:<id>`; rows are the only drop targets) and turns a drop
   into `planDrop`'s arguments. All pure list logic — sections, sorting, filters,
@@ -2198,6 +2200,18 @@ to break.
   "No priority", not the shared `PRIORITY_LABEL`'s bare "None": the control
   carries no "Priority:" label of its own, so the closed Select has to say
   what the word is about. The band tags word it the same way.
+- **Quick add's pickers size to the option they show**, so their widths
+  change with the choice ("Low" takes far less room than "No priority") and
+  the input keeps the rest. `fitWidth.ts`'s `fitSelectWidth` /
+  `fitOptionWidth` is the one place that formula lives — the label in `ch`
+  plus `extra` px of input chrome (40 for a plain Select, as the toolbar's
+  Sort uses; plus the glyph's width for these) — and the open lists size
+  themselves (`comboboxProps.width: "max-content"`). Both pin
+  `leftSectionWidth`, since Mantine's own varies with the input size and
+  would make the allowance a guess. **No priority drops the left section
+  altogether**, and its `extra` with it, rather than holding empty space
+  beside the words; the OPTIONS keep the column, where `PriorityGlyph`
+  renders an empty span of the mark's width to line every label up.
 - **Quick add's status picker** ("New task status") offers Not started (the
   default) and In progress only — nothing is created completed, and
   `tasks.prepareNew` refuses `done` with `ErrInvalid` (a 400). Picking In

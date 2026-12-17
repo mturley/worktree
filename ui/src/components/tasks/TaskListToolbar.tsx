@@ -1,6 +1,7 @@
 import { Button, Group, Popover, Select, Stack, Switch, Text } from "@mantine/core"
 import { IconChevronDown, IconPlus } from "@tabler/icons-react"
 import type { TaskListPrefs, TaskSort } from "../../lib/taskSections"
+import { fitOptionWidth } from "./fitWidth"
 
 const SORT_OPTIONS: { value: TaskSort; label: string }[] = [
   { value: "priority", label: "Priority" },
@@ -9,14 +10,6 @@ const SORT_OPTIONS: { value: TaskSort; label: string }[] = [
   { value: "updated", label: "Updated" },
   { value: "custom", label: "Custom" },
 ]
-
-/**
- * A closed Select just wide enough for the option it shows: the text in `ch`,
- * plus room for the input's padding and chevron. Its open list sizes itself
- * (`comboboxProps.width: "max-content"`).
- */
-const fitWidth = (options: { value: string; label: string }[], value: string) =>
-  `calc(${(options.find((o) => o.value === value) ?? options[0]).label.length}ch + 40px)`
 
 /**
  * Sort, and a View options dropdown (show completed + include archived, and
@@ -46,7 +39,7 @@ export function TaskListToolbar({ prefs, onChange, onAddTask }: {
         <Text size="xs" c="dimmed">Sort:</Text>
         <Select
           size="xs"
-          w={fitWidth(SORT_OPTIONS, prefs.sort)}
+          w={fitOptionWidth(SORT_OPTIONS, prefs.sort)}
           comboboxProps={{ width: "max-content" }}
           aria-label="Sort tasks"
           data={SORT_OPTIONS}
