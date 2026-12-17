@@ -6,8 +6,20 @@ export interface RecentEntry {
   visitedAt: number
 }
 
-/** Unpinned entries kept; pinned entries are exempt from the cap. */
-export const RECENTS_CAP = 8
+/**
+ * How many entries the strip holds, **pins included**: a pinned tab takes a
+ * place like any other, because what the cap is for is the strip's width, and
+ * a pin is exactly as wide as a visit. Nine, so every tab has a number key
+ * (`HOTKEY_ENTRIES`).
+ *
+ * Eviction only ever takes an UNPINNED entry, so a strip full of pins leaves
+ * no room for recency rather than quietly unpinning something. The one way
+ * past the cap is deliberate: with nine pins, the worktree you are on still
+ * gets a tenth tab (nothing may evict the page you are looking at), and
+ * pinning that tab is a tenth pin. Pins are also global and durable, so a
+ * window inherits however many were pinned elsewhere.
+ */
+export const RECENTS_CAP = 9
 /** sessionStorage: this window's recency, `Array<{path, visitedAt}>`, in display order. */
 export const RECENTS_KEY = "worktree.recents"
 /** localStorage: the pinned paths, `string[]`, in display order. Global and durable. */
@@ -150,13 +162,18 @@ export function visitRecent(path: string): void {
   let visits = keepPlace
     ? previous.map((v) => (v.path === path ? { path, visitedAt: lastVisitedAt } : v))
     : [{ path, visitedAt: lastVisitedAt }, ...previous.filter((v) => v.path !== path)]
-  // Evict the least-recently-visited unpinned entries, never the path just visited.
+  // Evict the least-recently-visited unpinned entries, never a pinned one and
+  // never the path just visited. Pinned entries COUNT toward the cap, even
+  // the ones this window never visited (they are in `pins`, not in `visits`),
+  // so the room left for recency is what the pins have not taken. With no
+  // unpinned entry left to drop the list simply runs one over: the worktree
+  // being visited keeps its tab either way.
   for (;;) {
     const unpinned = visits.filter((v) => !pins.has(v.path))
-    if (unpinned.length <= RECENTS_CAP) break
-    const victim = unpinned
-      .filter((v) => v.path !== path)
-      .reduce((a, b) => (b.visitedAt < a.visitedAt ? b : a))
+    if (pins.size + unpinned.length <= RECENTS_CAP) break
+    const victims = unpinned.filter((v) => v.path !== path)
+    if (victims.length === 0) break
+    const victim = victims.reduce((a, b) => (b.visitedAt < a.visitedAt ? b : a))
     visits = visits.filter((v) => v !== victim)
   }
   writeVisits(visits)

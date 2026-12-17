@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Box, Group, Stack, Text, Tooltip } from "@mantine/core"
+import { ActionIcon, Anchor, Box, Group, Kbd, Stack, Text, Tooltip } from "@mantine/core"
 import { IconPin, IconPinFilled, IconX } from "@tabler/icons-react"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
@@ -14,6 +14,16 @@ import { WorktreeGlyph } from "../WorktreeGlyph"
 import { WorktreePreview } from "../WorktreeName"
 
 export const ENTRY_MAX_WIDTH = 300
+
+/**
+ * The width of an entry's trailing slot: the pin and close buttons, and the
+ * Cmd+number hint that stands in for them while Cmd is held. Exactly two
+ * `size="xs"` ActionIcons (18px each), stated here because the hint has to
+ * match it — the whole point of swapping one for the other in a fixed slot is
+ * that no entry changes width, so the strip never shifts under the pointer
+ * as the key goes down.
+ */
+export const ENTRY_ACTIONS_WIDTH = 36
 
 /**
  * One worktree in the strip, headed the way the detail page heads itself: the
@@ -37,17 +47,26 @@ export const ENTRY_MAX_WIDTH = 300
  *
  * Closing is the strip's to do, not this entry's: closing the active entry
  * also moves to its neighbour, and only the strip knows the order.
+ *
+ * While Cmd is held (`hotkey`) the entry's Cmd+number takes the buttons'
+ * place in the same fixed-width slot, so the shortcuts can be read off the
+ * strip without it growing sideways or any tab moving. A pinned entry's pin
+ * goes with them for that moment: the number is the more useful thing to know
+ * while the key that uses it is down.
  */
 export function RecentEntryView({
   worktree,
   pinned,
   active,
   onClose,
+  hotkey,
 }: {
   worktree: WorktreeSummary
   pinned: boolean
   active: boolean
   onClose: () => void
+  /** The entry's Cmd+number, shown in place of the buttons while Cmd is held. */
+  hotkey?: number
 }) {
   const { path } = worktree
   const name = worktreeName(path)
@@ -108,7 +127,35 @@ export function RecentEntryView({
           <UnreadBadge unread={unread} count={count} />
         </Anchor>
       </WorktreePreview>
-      <Box className="recent-entry-actions" style={{ display: "flex", flex: "none" }}>
+      {hotkey !== undefined ? (
+        /*
+          The hint is decorative — the entry's accessible name is its
+          worktree, and a number read out after it would say nothing about
+          where the link goes. It replaces the buttons rather than joining
+          them because the strip must not grow sideways: entries already
+          scroll within it on a narrow window.
+        */
+        <Box
+          aria-hidden="true"
+          style={{
+            display: "flex",
+            flex: "none",
+            width: ENTRY_ACTIONS_WIDTH,
+            justifyContent: "center",
+            alignItems: "center",
+          }}
+        >
+          {/*
+            Tighter than a stock xs Kbd, which at its own padding would not
+            fit two glyphs into the slot. Non-breaking space-free and nowrap:
+            "⌘" and the digit are one key, not two words.
+          */}
+          <Kbd size="xs" style={{ paddingInline: 4, fontSize: 10, lineHeight: 1.5, whiteSpace: "nowrap" }}>
+            ⌘{hotkey}
+          </Kbd>
+        </Box>
+      ) : (
+      <Box className="recent-entry-actions" style={{ display: "flex", flex: "none", width: ENTRY_ACTIONS_WIDTH }}>
         <Tooltip label={pinned ? "Unpin" : "Pin"} openDelay={300} withinPortal>
           <ActionIcon
             className="recent-entry-pin"
@@ -133,6 +180,7 @@ export function RecentEntryView({
           </ActionIcon>
         </Tooltip>
       </Box>
+      )}
     </Group>
   )
 }

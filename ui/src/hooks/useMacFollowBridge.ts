@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { useCmux } from "../api/cmux"
 import { hasMacBridge, postToMac } from "../lib/macBridge"
-import { useFollowCmux } from "./useFollowCmux"
+import { startFollowCmux, useFollowCmux } from "./useFollowCmux"
 
 /**
  * Keeps the macOS window's toolbar toggle and this page's "Follow cmux" state
@@ -21,7 +21,7 @@ import { useFollowCmux } from "./useFollowCmux"
  */
 export function useMacFollowBridge(): void {
   const available = useCmux().data?.available ?? false
-  const [following, setFollowing] = useFollowCmux()
+  const [following] = useFollowCmux()
 
   useEffect(() => {
     if (!hasMacBridge()) return
@@ -30,16 +30,17 @@ export function useMacFollowBridge(): void {
 
   useEffect(() => {
     if (!hasMacBridge()) return
-    // `setFollowing` is sessionFlag's own module-level function, the same
-    // reference every render, so installing it once is safe.
-    const set = setFollowing
+    // A module-level function, the same reference every render, so
+    // installing it once is safe. The same one CmuxSyncButton's click calls,
+    // so the toolbar toggle also lands the window on cmux's current worktree.
+    const set = startFollowCmux
     window.__worktreeSetFollowCmux = set
     // Only this mount's own function, so a remount that has already installed
     // its own is not left without one (as useMacNavigateHook does).
     return () => {
       if (window.__worktreeSetFollowCmux === set) delete window.__worktreeSetFollowCmux
     }
-    // Listed rather than left empty: it is stable today, and naming it means a
-    // future change that made it otherwise reinstalls instead of going stale.
-  }, [setFollowing])
+    // Empty deps: startFollowCmux is a module-level import, so there is
+    // nothing render-scoped to list.
+  }, [])
 }

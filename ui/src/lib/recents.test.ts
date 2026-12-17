@@ -57,7 +57,38 @@ describe("recents store", () => {
     setRecentPinned("/pinned", true)
     for (let i = 0; i < RECENTS_CAP + 3; i++) visitRecent(`/w${i}`)
     expect(paths()).toContain("/pinned")
-    expect(readRecents().filter((e) => !e.pinned)).toHaveLength(RECENTS_CAP)
+    expect(readRecents()).toHaveLength(RECENTS_CAP)
+  })
+
+  it("counts pins toward the cap, so pins leave less room for recency", () => {
+    const pinned = ["/p0", "/p1", "/p2"]
+    for (const p of pinned) {
+      visitRecent(p)
+      setRecentPinned(p, true)
+    }
+    for (let i = 0; i < RECENTS_CAP; i++) visitRecent(`/w${i}`)
+    const entries = readRecents()
+    expect(entries).toHaveLength(RECENTS_CAP)
+    expect(entries.filter((e) => e.pinned).map((e) => e.path)).toEqual(pinned)
+    expect(entries.filter((e) => !e.pinned)).toHaveLength(RECENTS_CAP - pinned.length)
+  })
+
+  it("keeps the worktree just visited even with the cap full of pins, and no more than that", () => {
+    for (let i = 0; i < RECENTS_CAP; i++) {
+      visitRecent(`/p${i}`)
+      setRecentPinned(`/p${i}`, true)
+    }
+    expect(readRecents()).toHaveLength(RECENTS_CAP)
+    // Nothing may evict the page being looked at, and nothing may unpin a
+    // pin, so this one arrival takes the list one over the cap.
+    visitRecent("/new")
+    expect(paths()).toContain("/new")
+    expect(readRecents()).toHaveLength(RECENTS_CAP + 1)
+    expect(readRecents().filter((e) => e.pinned)).toHaveLength(RECENTS_CAP)
+    // And it stays there: the next arrival evicts the one before it.
+    visitRecent("/newer")
+    expect(readRecents()).toHaveLength(RECENTS_CAP + 1)
+    expect(paths()).not.toContain("/new")
   })
 
   it("never evicts the entry just visited, even when the cap is full of unpinned entries", () => {
