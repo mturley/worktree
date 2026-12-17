@@ -25,11 +25,10 @@ const STATE_OPTIONS: { value: TaskState; label: string }[] = [
 
 /**
  * Both pickers' width. One value for the two, so they match side by side,
- * wide enough for the longest label either shows ("In progress", "No
- * priority"): at xs the text takes ~62px, the left section and the chevron
- * ~30px each. 115 clipped "No priority".
+ * and the narrowest that fits the longest label either shows ("In progress",
+ * "No priority"): 115 clipped "No priority".
  */
-const PICKER_WIDTH = 140
+const PICKER_WIDTH = 122
 
 /**
  * The quick add spells "none" out as "No priority" rather than the shared
