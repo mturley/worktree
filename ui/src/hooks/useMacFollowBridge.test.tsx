@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { useMacFollowBridge } from "./useMacFollowBridge"
 import { setFollowCmux } from "./useFollowCmux"
+import { onCmuxFocus } from "../lib/cmuxFocusBus"
+import { api } from "../api/client"
 
 const wrapperFor = (available: boolean) => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
@@ -21,6 +23,7 @@ const bridge = () => {
 }
 
 beforeEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   window.sessionStorage.clear()
 })
@@ -65,6 +68,25 @@ describe("useMacFollowBridge", () => {
     act(() => { window.__worktreeSetFollowCmux?.(false) })
     await waitFor(() =>
       expect(post).toHaveBeenLastCalledWith({ type: "cmuxFollow", available: true, following: false }))
+  })
+
+  // The toolbar toggle must land the page where cmux already is, exactly as
+  // clicking CmuxSyncButton does: without this the app's toggle turned
+  // syncing on and then sat still until cmux's next workspace switch.
+  it("asks cmux where it is when the setter turns following on", async () => {
+    const focused = vi.spyOn(api, "cmuxFocused").mockResolvedValue({ workspace_id: "W1", path: "/wt/repo/a" })
+    const seen = vi.fn()
+    const off = onCmuxFocus(seen)
+    bridge()
+    const { wrapper } = wrapperFor(true)
+    renderHook(() => useMacFollowBridge(), { wrapper })
+    act(() => { window.__worktreeSetFollowCmux?.(true) })
+    await waitFor(() => expect(seen).toHaveBeenCalledWith({ workspace_id: "W1", path: "/wt/repo/a" }))
+    expect(focused).toHaveBeenCalledTimes(1)
+    // Turning it off asks nothing: there is nowhere to catch up to.
+    act(() => { window.__worktreeSetFollowCmux?.(false) })
+    expect(focused).toHaveBeenCalledTimes(1)
+    off()
   })
 
   it("deletes the setter on unmount", () => {

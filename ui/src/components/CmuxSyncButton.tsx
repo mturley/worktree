@@ -1,10 +1,9 @@
 import { ActionIcon, HoverCard, Text } from "@mantine/core"
 import { IconAlertTriangle, IconArrowsExchange } from "@tabler/icons-react"
 import { useLocation } from "wouter"
-import { api } from "../api/client"
 import { useCmux } from "../api/cmux"
-import { useFollowCmux } from "../hooks/useFollowCmux"
-import { emitCmuxFocus, useLastCmuxFocus } from "../lib/cmuxFocusBus"
+import { startFollowCmux, useFollowCmux } from "../hooks/useFollowCmux"
+import { useLastCmuxFocus } from "../lib/cmuxFocusBus"
 import { worktreeName } from "../lib/homeWorktree"
 import { worktreeAt } from "./CmuxFollower"
 import { WorktreeGlyph } from "./WorktreeGlyph"
@@ -32,7 +31,7 @@ import { WorktreeGlyph } from "./WorktreeGlyph"
  */
 export function CmuxSyncButton() {
   const available = useCmux().data?.available ?? false
-  const [follow, setFollow] = useFollowCmux()
+  const [follow] = useFollowCmux()
   const focus = useLastCmuxFocus()
   const [location] = useLocation()
 
@@ -40,14 +39,8 @@ export function CmuxSyncButton() {
 
   const noWorktree = follow && focus !== null && focus.workspace_id !== "" && focus.path === ""
   const here = worktreeAt(location)
-  const toggle = () => {
-    const on = !follow
-    setFollow(on)
-    // Go where cmux already is, rather than waiting for the next switch.
-    // Handed to CmuxFollower as an ordinary focus change, so the same rules
-    // apply: no-op when already there, ask over unsaved edits.
-    if (on) void api.cmuxFocused().then(emitCmuxFocus, () => {})
-  }
+  // Turning it on also goes where cmux already is: see startFollowCmux.
+  const toggle = () => startFollowCmux(!follow)
 
   return (
     <HoverCard openDelay={200} closeDelay={100} position="bottom-end" shadow="md" withinPortal>

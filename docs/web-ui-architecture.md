@@ -5432,7 +5432,12 @@ of spawning another near-identical browser tab.
   granularity following is defined at. So `useMacFollowBridge`
   (`ui/src/hooks/useMacFollowBridge.ts`) posts `cmuxFollow`
   `{available, following}` on mount **and** on every change, and installs
-  `window.__worktreeSetFollowCmux(on)` for the toolbar to call. Reporting on
+  `window.__worktreeSetFollowCmux(on)` for the toolbar to call. The installed
+  setter is `startFollowCmux` (`ui/src/hooks/useFollowCmux.ts`), the very
+  function `CmuxSyncButton`'s click calls, so turning syncing on from the
+  toolbar also asks cmux where it is and hands that to `CmuxFollower` as an
+  ordinary focus change — the toolbar once set the flag alone, which left the
+  window syncing but parked until cmux's next workspace switch. Reporting on
   mount matters: the app's copy is a cache, and a window reloaded by ⌘R or by
   recovering from the offline view would otherwise leave the toggle asserting
   the old value. `AppDelegate` routes `cmuxFollow` to the **sending** window
