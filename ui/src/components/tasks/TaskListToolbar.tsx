@@ -40,7 +40,10 @@ export function TaskListToolbar({ prefs, onChange, onAddTask }: {
         <Select
           size="xs"
           w={fitOptionWidth(SORT_OPTIONS, prefs.sort)}
-          comboboxProps={{ width: "max-content" }}
+          // bottom-start: Combobox has no position default, so Popover's
+          // centred "bottom" applies, and this dropdown is not the input's
+          // width.
+          comboboxProps={{ position: "bottom-start", width: "max-content" }}
           aria-label="Sort tasks"
           data={SORT_OPTIONS}
           value={prefs.sort}

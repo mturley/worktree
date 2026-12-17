@@ -31,15 +31,25 @@ const STATE_OPTIONS: { value: TaskState; label: string }[] = [
  * covers the two — the status box is 14px and the priority mark 22px, and
  * Mantine's own leftSection width varies with the input size.
  */
-const GLYPH_WIDTH = 26
-/** Both pickers' sizing; `extra` gains the glyph's column when one shows. */
-const pickerFit = (glyph: boolean) => ({ extra: glyph ? 40 + GLYPH_WIDTH : 40, perChar: 0.8 })
+/**
+ * Each glyph's own width, and the air around it. Mantine centres a
+ * leftSection in its width, so the SECTION has to be the glyph plus the
+ * padding — one 26px section for both would leave the 22px priority mark 2px
+ * from the edge where the 14px state box gets 6px.
+ */
+const STATE_GLYPH = 14
+const MARK_GLYPH = 22
+const GLYPH_PAD = 12
+const sectionWidth = (glyph: number) => glyph + GLYPH_PAD
+
+/** A picker's sizing: `extra` carries its left section, when it has one. */
+const pickerFit = (section: number) => ({ extra: 40 + section, perChar: 0.8 })
 /**
  * The open list always draws the glyph column, and is sized for its widest
  * option rather than for the input: the input follows the selection, and a
  * list that resized with it (or matched a narrow input) would be cramped.
  */
-const MENU_FIT = pickerFit(true)
+const MENU_FIT = pickerFit(sectionWidth(MARK_GLYPH))
 
 /**
  * No priority has no mark, so the closed priority Select drops its left
@@ -48,7 +58,7 @@ const MENU_FIT = pickerFit(true)
  * PriorityGlyph renders an empty span of the mark's width, which is what
  * lines every label up.
  */
-const priorityGlyphWidth = (p: Priority) => (PRIORITY_MARK[p] ? GLYPH_WIDTH : 0)
+const prioritySection = (p: Priority) => (PRIORITY_MARK[p] ? sectionWidth(MARK_GLYPH) : 0)
 
 /**
  * The quick add spells "none" out as "No priority" rather than the shared
@@ -158,16 +168,18 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
           <Select
             size="xs"
             classNames={{ root: "task-fit-select" }}
-            style={{ "--fit-width": fitOptionWidth(STATE_OPTIONS, state, pickerFit(true)) } as React.CSSProperties}
-            leftSectionWidth={GLYPH_WIDTH}
+            style={{
+              "--fit-width": fitOptionWidth(STATE_OPTIONS, state, pickerFit(sectionWidth(STATE_GLYPH))),
+            } as React.CSSProperties}
+            leftSectionWidth={sectionWidth(STATE_GLYPH)}
             aria-label="New task status"
             data={STATE_OPTIONS}
             value={state}
             allowDeselect={false}
             disabled={busy}
-            leftSection={<StateBox state={state} size={14} priority={priority} />}
-            renderOption={({ option: o }) => iconOption(<StateBox state={o.value as TaskState} size={14} priority={priority} />, o.label)}
-            comboboxProps={{ withinPortal: false, width: fitWidestWidth(STATE_OPTIONS, MENU_FIT) }}
+            leftSection={<StateBox state={state} size={STATE_GLYPH} priority={priority} />}
+            renderOption={({ option: o }) => iconOption(<StateBox state={o.value as TaskState} size={STATE_GLYPH} priority={priority} />, o.label)}
+            comboboxProps={{ withinPortal: false, position: "bottom-start", width: fitWidestWidth(STATE_OPTIONS, MENU_FIT) }}
             onChange={(v) => v && setState(v as TaskState)}
           />
           <ActionIcon
@@ -187,9 +199,9 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
             size="xs"
             classNames={{ root: "task-fit-select" }}
             style={{
-              "--fit-width": fitOptionWidth(PRIORITY_OPTIONS, priority, pickerFit(priorityGlyphWidth(priority) > 0)),
+              "--fit-width": fitOptionWidth(PRIORITY_OPTIONS, priority, pickerFit(prioritySection(priority))),
             } as React.CSSProperties}
-            leftSectionWidth={priorityGlyphWidth(priority) || undefined}
+            leftSectionWidth={prioritySection(priority) || undefined}
             aria-label="New task priority"
             data={PRIORITY_OPTIONS}
             value={priority}
@@ -198,7 +210,7 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
             leftSection={PRIORITY_MARK[priority] ? <PriorityGlyph priority={priority} /> : undefined}
             renderOption={({ option: o }) => iconOption(<PriorityGlyph priority={o.value as Priority} />, o.label)}
             // In place, so picking an option never moves focus out of this group.
-            comboboxProps={{ withinPortal: false, width: fitWidestWidth(PRIORITY_OPTIONS, MENU_FIT) }}
+            comboboxProps={{ withinPortal: false, position: "bottom-start", width: fitWidestWidth(PRIORITY_OPTIONS, MENU_FIT) }}
             onChange={(v) => v && setPriority(v as Priority)}
           />
         </>
