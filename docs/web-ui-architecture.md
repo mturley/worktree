@@ -2168,8 +2168,7 @@ to break.
   query was the SAME scope (`sameScope`). Another worktree's or resource's
   tasks are never a stand-in for this one's.
 - **Quick add's controls use `onMouseDown` + `preventDefault`.** The status
-  picker, star toggle, priority picker and Add button (in that order, the
-  star between the two Selects) only exist while the
+  picker, star toggle, priority picker and Add button only exist while the
   input is focused or has text. WebKit (Safari, and every iOS browser) does not
   focus a button on click, so the input's blur fired with no
   `relatedTarget`, collapsed the controls, and the click landed on nothing.
@@ -2196,29 +2195,9 @@ to break.
   menus are portalled, so their clicks must not bubble to the row (which
   opens the modal). Quick add's star keeps ONE
   label and lets `aria-pressed` carry the state.
-- **Quick add spells "none" out.** Its priority Select labels `none`
-  "No priority", not the shared `PRIORITY_LABEL`'s bare "None": the control
-  carries no "Priority:" label of its own, so the closed Select has to say
-  what the word is about. The band tags word it the same way.
-- **Quick add's pickers size to the option they show**, so their widths
-  change with the choice ("Low" takes far less room than "No priority") and
-  the input keeps the rest. `fitWidth.ts`'s `fitSelectWidth` /
-  `fitOptionWidth` is the one place that formula lives — the label in `ch`
-  plus `extra` px of input chrome (40 for a plain Select, as the toolbar's
-  Sort uses; plus the glyph's width for these) — and the open lists size
-  themselves (`comboboxProps.width: "max-content"`). Both pin
-  `leftSectionWidth`, since Mantine's own varies with the input size and
-  would make the allowance a guess. **No priority drops the left section
-  altogether**, and its `extra` with it, rather than holding empty space
-  beside the words; the OPTIONS keep the column, where `PriorityGlyph`
-  renders an empty span of the mark's width to line every label up.
-- **Quick add's status picker** ("New task status") offers Not started (the
-  default) and In progress only — nothing is created completed, and
-  `tasks.prepareNew` refuses `done` with `ErrInvalid` (a 400). Picking In
-  progress sends `state` to `POST /api/tasks`, which creates the task already
-  started (`started_at` set) and records the created + state-changed pair
-  above. Like the star and the priority it is kept for the next task rather
-  than reset after an add.
+- **Nothing is created completed.** Quick add's status picker offers Not
+  started and In progress only, and `tasks.prepareNew` refuses `done` with
+  `ErrInvalid` (a 400) however `state` reaches `POST /api/tasks`.
 - **"+ Add task" reaches the quick add through a handle.** The toolbar and
   the list are different components: `TaskList` takes a `quickAddRef`, which
   `TaskQuickAdd` fills with a `TaskQuickAddHandle` (`useImperativeHandle`),
@@ -2228,9 +2207,7 @@ to break.
   an expanded panel that leaves the input below the fold makes one jump, not
   two; focusing is what opens the controls. The button is only rendered with
   `onAddTask`, so the mini view's toolbar has none, and nothing renders it
-  while the panel is collapsed. It is an ordinary `size="xs"`
-  `variant="subtle"` Button, as quick add's own "Add & open" is, not the
-  toolbar's `compact-xs` `variant="default"` (which "View options" keeps).
+  while the panel is collapsed.
 - **Where quick add puts a task** (`quickAddAnchor` in `lib/taskSections.ts`):
   after the last visible open task in Custom, Priority and State sort, where
   the display is (per section) master order; in Due and Updated, after the visible
