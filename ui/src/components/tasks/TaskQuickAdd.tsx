@@ -23,11 +23,17 @@ const STATE_OPTIONS: { value: TaskState; label: string }[] = [
   { value: "in_progress", label: TASK_STATE_LABEL.in_progress },
 ]
 
+/**
+ * The quick add spells "none" out as "No priority" rather than the shared
+ * PRIORITY_LABEL's bare "None": here the control carries no "Priority:" label
+ * of its own, so the closed Select has to say what the word is about. The
+ * band tags word it the same way.
+ */
 const PRIORITY_OPTIONS: { value: Priority; label: string }[] = [
   { value: "high", label: "High" },
   { value: "medium", label: "Medium" },
   { value: "low", label: "Low" },
-  { value: "none", label: "None" },
+  { value: "none", label: "No priority" },
 ]
 
 /** What a host can do to the quick add from outside it (TaskList's `quickAddRef`). */
@@ -38,7 +44,7 @@ export type TaskQuickAddHandle = {
 
 /**
  * The input at the bottom of every task list. Just the input until it is
- * focused or holds text; then a star toggle, a status picker and a priority
+ * focused or holds text; then a status picker, a star toggle and a priority
  * picker appear to its left and Add (and, with `onOpen`, "Add & open") to its
  * right. Enter or Add creates the task, clears the input and keeps focus for
  * the next one; "Add & open" creates it and opens its modal.
@@ -122,19 +128,6 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
     >
       {expanded && (
         <>
-          <ActionIcon
-            variant="transparent"
-            size="sm"
-            // A fixed name: aria-pressed alone says whether it is on.
-            aria-label="Star new task"
-            aria-pressed={starred}
-            disabled={busy}
-            onMouseDown={keepInputFocus}
-            onClick={() => setStarred((s) => !s)}
-            style={{ color: starred ? "var(--task-accent)" : "var(--mantine-color-dark-3)", flex: "none" }}
-          >
-            {starred ? "★" : "☆"}
-          </ActionIcon>
           <Select
             size="xs"
             w={122}
@@ -148,6 +141,19 @@ export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
             comboboxProps={{ withinPortal: false }}
             onChange={(v) => v && setState(v as TaskState)}
           />
+          <ActionIcon
+            variant="transparent"
+            size="sm"
+            // A fixed name: aria-pressed alone says whether it is on.
+            aria-label="Star new task"
+            aria-pressed={starred}
+            disabled={busy}
+            onMouseDown={keepInputFocus}
+            onClick={() => setStarred((s) => !s)}
+            style={{ color: starred ? "var(--task-accent)" : "var(--mantine-color-dark-3)", flex: "none" }}
+          >
+            {starred ? "★" : "☆"}
+          </ActionIcon>
           <Select
             size="xs"
             w={115}

@@ -224,3 +224,20 @@ describe("TaskModalHeader priority", () => {
     expect(onUpdate).toHaveBeenCalledWith({ priority: "high" })
   })
 })
+
+describe("TaskModalHeader control hover", () => {
+  it("scopes the row's hover styling to the title bar: all three controls carry it", () => {
+    wrap(detail({ priority: "none" }))
+    const state = screen.getByRole("button", { name: "State of “task 5”: Not started" })
+    const star = screen.getByRole("button", { name: "Star “task 5”" })
+    const priority = screen.getByRole("button", { name: "Priority of “task 5”: None" })
+    for (const el of [state, star, priority]) {
+      expect(el).toHaveClass("task-row-control")
+      // The scope that makes those classes bite outside a task row.
+      expect(el.closest("[data-task-controls]")).not.toBeNull()
+    }
+    // A no-priority task's placeholder is the clickable target here, so it
+    // must not be the row's hover-only one.
+    expect(priority).toHaveClass("task-priority-none")
+  })
+})

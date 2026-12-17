@@ -256,14 +256,17 @@ body,
   background-color: var(--mantine-color-default-hover);
 }
 
-/* A task row's own controls (state checkbox, star, priority mark) show
-   they can be clicked. Scoped under the row to outrank ActionIcon's own
-   transparent-variant hover. */
-[data-task-row] .task-row-control {
+/* A task's own controls (state checkbox, star, priority mark) show
+   they can be clicked. Scoped under a host to outrank ActionIcon's own
+   transparent-variant hover: a task row, or the detail modal's title bar,
+   which carries the same three controls. */
+[data-task-row] .task-row-control,
+[data-task-controls] .task-row-control {
   border-radius: 4px;
   transition: background-color 120ms ease;
 }
-[data-task-row] .task-row-control:hover {
+[data-task-row] .task-row-control:hover,
+[data-task-controls] .task-row-control:hover {
   background-color: var(--mantine-color-default-hover);
 }
 /* A worktree link chip opens that worktree's page. */
@@ -288,7 +291,8 @@ body,
 }
 
 /* The checkbox is exactly its box: pad the hover area without moving it. */
-[data-task-row] .task-row-control-pad {
+[data-task-row] .task-row-control-pad,
+[data-task-controls] .task-row-control-pad {
   padding: 3px;
   margin: -3px;
 }
@@ -299,6 +303,11 @@ body,
 [data-task-row]:hover .task-priority-none,
 [data-task-row]:focus-within .task-priority-none,
 [data-task-row][data-cross-hover="true"] .task-priority-none {
+  opacity: 0.35;
+}
+/* Outside a row there is nothing to hover to find it, and the modal's title
+   bar has one task, not a list of them: its placeholder always shows. */
+[data-task-controls] .task-priority-none {
   opacity: 0.35;
 }
 

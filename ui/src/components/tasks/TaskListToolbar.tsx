@@ -34,9 +34,9 @@ export function TaskListToolbar({ prefs, onChange, onAddTask }: {
     <Group gap="sm" wrap="wrap" justify="flex-end">
       {onAddTask && (
         <Button
-          size="compact-xs"
-          variant="default"
-          leftSection={<IconPlus size={12} />}
+          size="xs"
+          variant="subtle"
+          leftSection={<IconPlus size={14} />}
           onClick={onAddTask}
         >
           Add task

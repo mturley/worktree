@@ -100,7 +100,12 @@ describe("TaskQuickAdd priority", () => {
     render(<MantineProvider><TaskQuickAdd onAdd={vi.fn().mockResolvedValue(undefined)} /></MantineProvider>)
     act(() => screen.getByRole("textbox", { name: "New task" }).focus())
     const select = screen.getByRole("textbox", { name: "New task priority" })
+    // "No priority", not the shared PRIORITY_LABEL's bare "None": the closed
+    // Select carries no label of its own.
+    expect(select).toHaveValue("No priority")
     fireEvent.click(select)
+    expect(await screen.findByRole("option", { name: "No priority" })).toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: "None" })).toBeNull()
     expect(await screen.findByRole("option", { name: /High/ })).toHaveTextContent("!!!")
     expect(screen.getByRole("option", { name: /Medium/ })).toHaveTextContent("!!")
     fireEvent.click(screen.getByRole("option", { name: /High/ }))
@@ -137,6 +142,11 @@ describe("TaskQuickAdd status", () => {
     act(() => input.focus())
     const select = screen.getByRole("textbox", { name: "New task status" })
     expect(select).toHaveValue("Not started")
+    // Status, then the star, then priority.
+    const star = screen.getByRole("button", { name: "Star new task" })
+    expect(select.compareDocumentPosition(star)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(star.compareDocumentPosition(screen.getByRole("textbox", { name: "New task priority" })))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     fireEvent.click(select)
     // Done is never offered: nothing is created completed.
     expect(await screen.findByRole("option", { name: /In progress/ })).toBeInTheDocument()

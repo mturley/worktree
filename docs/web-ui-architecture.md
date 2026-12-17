@@ -2165,13 +2165,22 @@ to break.
   `placeholderData` keeps the previous data — but only when the previous
   query was the SAME scope (`sameScope`). Another worktree's or resource's
   tasks are never a stand-in for this one's.
-- **Quick add's controls use `onMouseDown` + `preventDefault`.** The star
-  toggle, status picker, priority picker and Add button only exist while the
+- **Quick add's controls use `onMouseDown` + `preventDefault`.** The status
+  picker, star toggle, priority picker and Add button (in that order, the
+  star between the two Selects) only exist while the
   input is focused or has text. WebKit (Safari, and every iOS browser) does not
   focus a button on click, so the input's blur fired with no
   `relatedTarget`, collapsed the controls, and the click landed on nothing.
   Preventing the mousedown default keeps focus in the input; keep it on any
   control added there.
+- **`.task-row-control` needs a host.** Its hover styling (theme.css) is
+  scoped to `[data-task-row]` OR `[data-task-controls]`, so it outranks
+  ActionIcon's own transparent-variant hover; the modal's title bar carries
+  the second attribute, since it holds the same three controls. Watch
+  `.task-priority-none`, whose `opacity: 0` is NOT scoped: a no-priority mark
+  is invisible outside a host that reveals it. Under `[data-task-controls]`
+  it is always 0.35 — the modal shows one task, with nothing to hover to find
+  the control.
 - **Row controls name their task.** The state checkbox is `State of
   “<title>”: In progress`, the star `Star “<title>”` / `Unstar “<title>”`
   with `aria-pressed`, the grip `Drag to reorder <title>`. The state menu
@@ -2185,6 +2194,10 @@ to break.
   menus are portalled, so their clicks must not bubble to the row (which
   opens the modal). Quick add's star keeps ONE
   label and lets `aria-pressed` carry the state.
+- **Quick add spells "none" out.** Its priority Select labels `none`
+  "No priority", not the shared `PRIORITY_LABEL`'s bare "None": the control
+  carries no "Priority:" label of its own, so the closed Select has to say
+  what the word is about. The band tags word it the same way.
 - **Quick add's status picker** ("New task status") offers Not started (the
   default) and In progress only — nothing is created completed, and
   `tasks.prepareNew` refuses `done` with `ErrInvalid` (a 400). Picking In
@@ -2201,7 +2214,9 @@ to break.
   an expanded panel that leaves the input below the fold makes one jump, not
   two; focusing is what opens the controls. The button is only rendered with
   `onAddTask`, so the mini view's toolbar has none, and nothing renders it
-  while the panel is collapsed.
+  while the panel is collapsed. It is an ordinary `size="xs"`
+  `variant="subtle"` Button, as quick add's own "Add & open" is, not the
+  toolbar's `compact-xs` `variant="default"` (which "View options" keeps).
 - **Where quick add puts a task** (`quickAddAnchor` in `lib/taskSections.ts`):
   after the last visible open task in Custom, Priority and State sort, where
   the display is (per section) master order; in Due and Updated, after the visible

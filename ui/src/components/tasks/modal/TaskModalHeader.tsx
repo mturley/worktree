@@ -27,9 +27,12 @@ export function TaskModalHeader({ task, onUpdate, onState, onClose }: {
   onClose: () => void
 }) {
   return (
-    <Group gap="xs" wrap="nowrap" align="center">
+    // data-task-controls: the three controls below are the row's own, and it
+    // scopes their hover styling (theme.css) outside a task row.
+    <Group gap="xs" wrap="nowrap" align="center" data-task-controls>
       <TaskStateCheckbox state={task.state} priority={task.priority} title={task.title} onPick={onState} />
       <ActionIcon
+        className="task-row-control"
         variant="transparent"
         size="md"
         aria-label={task.starred ? `Unstar “${task.title}”` : `Star “${task.title}”`}
