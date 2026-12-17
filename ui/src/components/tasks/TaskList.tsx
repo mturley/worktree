@@ -27,7 +27,7 @@ import {
 import { useSearchContext } from "../search/SearchContext"
 import { useTaskModal } from "./modal/TaskModalProvider"
 import { PRIORITY_LABEL, PRIORITY_MARK } from "./TaskPriorityMenu"
-import { TaskQuickAdd } from "./TaskQuickAdd"
+import { TaskQuickAdd, type TaskQuickAddHandle } from "./TaskQuickAdd"
 import { TaskRow } from "./TaskRow"
 import { TASK_STATE_LABEL } from "./TaskStateCheckbox"
 import { taskUndoMessage, useOfferTaskUndo } from "./taskUndo"
@@ -285,7 +285,7 @@ function SectionBlock({ section, band, dropTarget, children }: {
  * expanded one (`maxRows` ignored) offers "Show less"; both call `onToggle`,
  * and the host owns the level.
  */
-export function TaskList({ scope, selectedResource, maxRows, expand }: {
+export function TaskList({ scope, selectedResource, maxRows, expand, quickAddRef }: {
   scope: TaskScope
   /**
    * The resource selected on the page. Its tasks are marked in the list, and
@@ -293,6 +293,11 @@ export function TaskList({ scope, selectedResource, maxRows, expand }: {
    */
   selectedResource?: ResourceKey
   maxRows?: number
+  /**
+   * Handed the list's quick add, so whoever hosts the toolbar (which is not
+   * this component) can focus it from an "Add task" button.
+   */
+  quickAddRef?: React.Ref<TaskQuickAddHandle>
   expand?: {
     expanded: boolean
     onToggle: () => void
@@ -407,7 +412,7 @@ export function TaskList({ scope, selectedResource, maxRows, expand }: {
     setIndicator(null)
   }
 
-  const add = (input: { title: string; priority: Task["priority"]; starred: boolean }) => {
+  const add = (input: { title: string; priority: Task["priority"]; starred: boolean; state: TaskState }) => {
     setError(null)
     return addMutations.create(anchor ? { ...input, after: anchor.id } : input).catch((e: unknown) => {
       setError(errorText(e))
@@ -523,7 +528,7 @@ export function TaskList({ scope, selectedResource, maxRows, expand }: {
           {expand.expanded ? "Show less" : `Show all (${shownCount})`}
         </Button>
       )}
-      <TaskQuickAdd onAdd={add} onOpen={(id) => open(id)} target={addTarget} />
+      <TaskQuickAdd onAdd={add} onOpen={(id) => open(id)} target={addTarget} handleRef={quickAddRef} />
     </Stack>
   )
 }

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MantineProvider } from "@mantine/core"
-import { TaskQuickAdd } from "./TaskQuickAdd"
+import { createRef } from "react"
+import { TaskQuickAdd, type TaskQuickAddHandle } from "./TaskQuickAdd"
 
 afterEach(cleanup)
 
@@ -39,7 +40,7 @@ describe("TaskQuickAdd under WebKit focus rules", () => {
     expect(fireEvent.mouseDown(add)).toBe(false)
     webkitClick(add, input)
     expect(input).toHaveFocus()
-    expect(onAdd).toHaveBeenCalledWith({ title: "x", priority: "none", starred: false })
+    expect(onAdd).toHaveBeenCalledWith({ title: "x", priority: "none", starred: false, state: "not_started" })
   })
 
   it("Add & open keeps focus on press, creates the task, then opens the new id", async () => {
@@ -52,7 +53,7 @@ describe("TaskQuickAdd under WebKit focus rules", () => {
     const addOpen = screen.getByRole("button", { name: "Add & open" })
     expect(fireEvent.mouseDown(addOpen)).toBe(false)
     webkitClick(addOpen, input)
-    expect(onAdd).toHaveBeenCalledWith({ title: "y", priority: "none", starred: false })
+    expect(onAdd).toHaveBeenCalledWith({ title: "y", priority: "none", starred: false, state: "not_started" })
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith(42))
     expect(input).toHaveValue("")
   })
@@ -125,5 +126,42 @@ describe("TaskQuickAdd target", () => {
   it("without a target keeps the plain placeholder", () => {
     render(<MantineProvider><TaskQuickAdd onAdd={vi.fn().mockResolvedValue(undefined)} /></MantineProvider>)
     expect(screen.getByRole("textbox", { name: "New task" })).toHaveAttribute("placeholder", "Add a task…")
+  })
+})
+
+describe("TaskQuickAdd status", () => {
+  it("defaults to Not started and creates an in-progress task once In progress is picked", async () => {
+    const onAdd = vi.fn().mockResolvedValue(undefined)
+    render(<MantineProvider><TaskQuickAdd onAdd={onAdd} /></MantineProvider>)
+    const input = screen.getByRole("textbox", { name: "New task" })
+    act(() => input.focus())
+    const select = screen.getByRole("textbox", { name: "New task status" })
+    expect(select).toHaveValue("Not started")
+    fireEvent.click(select)
+    // Done is never offered: nothing is created completed.
+    expect(await screen.findByRole("option", { name: /In progress/ })).toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: /Done/ })).toBeNull()
+    fireEvent.click(screen.getByRole("option", { name: /In progress/ }))
+    fireEvent.change(input, { target: { value: "x" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith({ title: "x", priority: "none", starred: false, state: "in_progress" }))
+    // Kept for the next task, as the star and the priority are.
+    expect(screen.getByRole("textbox", { name: "New task status" })).toHaveValue("In progress")
+  })
+
+  it("is hidden until the row is focused", () => {
+    render(<MantineProvider><TaskQuickAdd onAdd={vi.fn()} /></MantineProvider>)
+    expect(screen.queryByRole("textbox", { name: "New task status" })).toBeNull()
+  })
+})
+
+describe("TaskQuickAdd handleRef", () => {
+  it("focuses the input, which opens the controls", () => {
+    const ref = createRef<TaskQuickAddHandle>()
+    render(<MantineProvider><TaskQuickAdd onAdd={vi.fn()} handleRef={ref} /></MantineProvider>)
+    expect(screen.queryByRole("button", { name: "Star new task" })).toBeNull()
+    act(() => ref.current!.focus())
+    expect(screen.getByRole("textbox", { name: "New task" })).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Star new task" })).toBeInTheDocument()
   })
 })

@@ -26,6 +26,9 @@ export function TaskSidebar({ task, onUpdate, onState, onDelete }: {
 }) {
   return (
     <Stack gap="sm">
+      {/* First: logging work is what the sidebar is opened for most often,
+          and it is an action, not one of the fields under it. */}
+      <LogWorkButton taskId={task.id} />
       <Select
         label="State"
         size="xs"
@@ -36,7 +39,6 @@ export function TaskSidebar({ task, onUpdate, onState, onDelete }: {
         renderOption={({ option: o }) => iconOption(<StateBox state={o.value as TaskState} size={14} priority={task.priority} />, o.label)}
         onChange={(v) => v && onState(v as TaskState)}
       />
-      <LogWorkButton taskId={task.id} />
       <Select
         label="Priority"
         size="xs"

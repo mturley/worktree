@@ -218,11 +218,15 @@ type createTaskRequest struct {
 	Title    string `json:"title"`
 	Priority string `json:"priority"`
 	Starred  bool   `json:"starred"`
-	Path     string `json:"path"` // Focus worktree link
-	Type     string `json:"type"` // with ID: Focus resource link
-	ID       string `json:"id"`
-	After    int64  `json:"after"`
-	Before   int64  `json:"before"`
+	// "" (absent) or "not_started" creates a not-started task;
+	// "in_progress" creates one already started, which also records a
+	// state-changed event. Anything else is a 400.
+	State  string `json:"state"`
+	Path   string `json:"path"` // Focus worktree link
+	Type   string `json:"type"` // with ID: Focus resource link
+	ID     string `json:"id"`
+	After  int64  `json:"after"`
+	Before int64  `json:"before"`
 }
 
 // handleCreateTask: POST /api/tasks. The creating context becomes a Focus
@@ -238,7 +242,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	n := tasks.NewTask{
 		Title: req.Title, Priority: tasks.Priority(req.Priority), Starred: req.Starred,
-		After: req.After, Before: req.Before,
+		State: tasks.State(req.State), After: req.After, Before: req.Before,
 	}
 	if req.Path != "" {
 		n.Focus = append(n.Focus, tasks.LinkTarget{Kind: tasks.LinkWorktree, Worktree: req.Path})

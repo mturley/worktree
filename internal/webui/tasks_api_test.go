@@ -388,3 +388,28 @@ func TestStreamEmitsNotesChanged(t *testing.T) {
 		t.Fatal("the same fingerprint must not fire twice")
 	}
 }
+
+func TestTasksAPICreateInProgress(t *testing.T) {
+	t.Parallel()
+	s, _ := tasksServer(t)
+	a := decodeTask(t, serveTasks(t, s, http.MethodPost, "/api/tasks", map[string]any{"title": "a", "state": "in_progress"}))
+	if a.State != "in_progress" || a.StartedAt == "" {
+		t.Fatalf("a = %+v", a)
+	}
+	evs, err := tasks.Events(s.DB, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 2 || evs[0].Type != tasks.EventTaskStateChanged || evs[1].Type != tasks.EventTaskCreated {
+		t.Fatalf("events = %+v", evs)
+	}
+	// An unsent state still creates a not-started task.
+	b := decodeTask(t, serveTasks(t, s, http.MethodPost, "/api/tasks", map[string]any{"title": "b"}))
+	if b.State != "not_started" || b.StartedAt != "" {
+		t.Fatalf("b = %+v", b)
+	}
+	rec := serveTasks(t, s, http.MethodPost, "/api/tasks", map[string]any{"title": "c", "state": "done"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("state done = %d %s", rec.Code, rec.Body.String())
+	}
+}

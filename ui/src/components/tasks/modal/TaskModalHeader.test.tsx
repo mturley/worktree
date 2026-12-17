@@ -38,7 +38,7 @@ const unreadPR = { type: "pr", id: "o/r#1", url: "u", primary: true, unread_coun
   unread_through_ts: "2099-03-02T00:00:00Z" } as ResourceDTO
 
 let qc: QueryClient
-function wrap(task: TaskDetail) {
+function wrap(task: TaskDetail, onUpdate: (patch: { priority?: string; starred?: boolean; title?: string }) => void = () => {}) {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <MantineProvider>
@@ -47,7 +47,7 @@ function wrap(task: TaskDetail) {
         {/* The title is a Modal.Title, which needs a modal around it. */}
         <Modal.Root opened onClose={() => {}}>
           <Modal.Content>
-            <TaskModalHeader task={task} onUpdate={() => {}} onState={() => {}} onClose={() => {}} />
+            <TaskModalHeader task={task} onUpdate={onUpdate} onState={() => {}} onClose={() => {}} />
           </Modal.Content>
         </Modal.Root>
       </QueryClientProvider>
@@ -206,5 +206,21 @@ describe("TaskModalHeader id", () => {
     wrap(detail())
     const id = screen.getByText("T5")
     expect(id.nextElementSibling).toBe(screen.getByRole("button", { name: "Close task" }))
+  })
+})
+
+describe("TaskModalHeader priority", () => {
+  it("shows the row's priority menu after the star and saves a pick", async () => {
+    const user = userEvent.setup()
+    const onUpdate = vi.fn()
+    wrap(detail({ priority: "medium" }), onUpdate)
+    // Named as the row names it, since it is the row's own control.
+    const mark = screen.getByRole("button", { name: "Priority of “task 5”: Medium" })
+    expect(mark).toHaveTextContent("!!")
+    const star = screen.getByRole("button", { name: "Star “task 5”" })
+    expect(star.compareDocumentPosition(mark)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    await user.click(mark)
+    await user.click(await screen.findByRole("menuitem", { name: /High/ }))
+    expect(onUpdate).toHaveBeenCalledWith({ priority: "high" })
   })
 })

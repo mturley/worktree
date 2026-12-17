@@ -123,6 +123,14 @@ describe("TaskDetailModal", () => {
     expect(screen.getByText("Created")).toBeInTheDocument()
   })
 
+  it("leads the sidebar with Log work, above State", async () => {
+    wrap()
+    await titleButton()
+    const logWork = screen.getByRole("button", { name: "Log work" })
+    expect(logWork.compareDocumentPosition(screen.getByRole("textbox", { name: "State" })))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it("badges the Activity tab with the combined unread count", async () => {
     vi.mocked(api.taskDetail).mockResolvedValue(detail(9, { combined_unread_count: 3 }))
     wrap()

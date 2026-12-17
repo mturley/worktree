@@ -154,7 +154,7 @@ Open a worktree to see only its world: its resources, their activity, its notes,
 
 Tasks are to-dos that live with the context they're about. Link a task to a worktree, a PR, a Jira issue or a Slack thread. Then, whenever you're looking at that worktree or resource, its tasks are right beside its activity. The home page lists every task in one hand-ordered list, and each task's links take you straight to the worktree or resource it's about.
 
-- **Quick add** from any task list, or turn an event or a Slack message into a task with **＋ task**. On a worktree's page with a resource selected, the worktree's task list stays in place, the selected resource's tasks are highlighted, and quick add links new tasks to that resource.
+- **Quick add** from any task list, or turn an event or a Slack message into a task with **＋ task**. Focusing it (the task panel's **+ Add task** jumps there) reveals a star, a status and a priority: pick *In progress* to create a task you have already started. On a worktree's page with a resource selected, the worktree's task list stays in place, the selected resource's tasks are highlighted, and quick add links new tasks to that resource.
 - **Drag to reorder.** Dragging also stars a task or changes its priority, depending on where you drop it. In-progress and starred tasks can be pinned to the top.
 - **The detail view** holds a description, subtasks, links, the events the task came from, and its full history. Open any entry for its details.
 - **Log work** on a task as you go. Log entries join its history, and you can edit or delete them later.

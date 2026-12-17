@@ -174,6 +174,8 @@ export const api = {
     title: string
     priority?: Priority
     starred?: boolean
+    /** Absent or "not_started" creates a not-started task; "in_progress" one already started. */
+    state?: TaskState
     path?: string
     type?: string
     id?: string

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { Box, Group, Stack, Text, UnstyledButton } from "@mantine/core"
 import { IconChevronDown, IconChevronRight, IconChevronsDown } from "@tabler/icons-react"
 import { useLocation } from "wouter"
@@ -10,6 +10,7 @@ import { openSummary } from "../../lib/taskSections"
 import type { ResourceKey } from "../../lib/resourceKey"
 import { scopeContext } from "../../lib/taskScope"
 import { TaskList } from "./TaskList"
+import type { TaskQuickAddHandle } from "./TaskQuickAdd"
 import { TaskListToolbar } from "./TaskListToolbar"
 
 /** Rows the normal panel shows before its list scrolls inside itself. */
@@ -47,6 +48,9 @@ export function useTasksPanel(
 ): { panel: ReactNode; expanded: boolean; tasks: Task[] } {
   const [prefs, setPrefs] = useTaskListPrefs()
   const { collapsed } = prefs
+  // The list's quick add, so the toolbar's "Add task" can focus it. Both are
+  // rendered here, but by different components.
+  const quickAdd = useRef<TaskQuickAddHandle>(null)
   // The same query (and cache entry) the list itself uses.
   const query = useTasks(scope, { completed: prefs.showCompleted, archived: prefs.includeArchived })
   const open = openSummary(query.data ?? [])
@@ -128,12 +132,17 @@ export function useTasksPanel(
       <Stack gap={6}>
         <Group gap="md" wrap="wrap">
           {toggle}
-          {!collapsed && <Box ml="auto"><TaskListToolbar prefs={prefs} onChange={setPrefs} /></Box>}
+          {!collapsed && (
+            <Box ml="auto">
+              <TaskListToolbar prefs={prefs} onChange={setPrefs} onAddTask={() => quickAdd.current?.focus()} />
+            </Box>
+          )}
         </Group>
         {!collapsed && (
           <TaskList
             scope={scope}
             selectedResource={opts?.selectedResource}
+            quickAddRef={quickAdd}
             maxRows={NORMAL_ROWS}
             expand={{ expanded, onToggle: () => setExpandedKey(expanded ? null : key), onOverflow: setOverflows }}
           />

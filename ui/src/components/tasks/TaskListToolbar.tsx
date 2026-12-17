@@ -1,5 +1,5 @@
 import { Button, Group, Popover, Select, Stack, Switch, Text } from "@mantine/core"
-import { IconChevronDown } from "@tabler/icons-react"
+import { IconChevronDown, IconPlus } from "@tabler/icons-react"
 import type { TaskListPrefs, TaskSort } from "../../lib/taskSections"
 
 const SORT_OPTIONS: { value: TaskSort; label: string }[] = [
@@ -20,14 +20,28 @@ const fitWidth = (options: { value: string; label: string }[], value: string) =>
 
 /**
  * Sort, and a View options dropdown (show completed + include archived, and
- * the In progress / Starred pins), for every task list at once.
+ * the In progress / Starred pins), for every task list at once. With
+ * `onAddTask`, an "Add task" button leads, which focuses the list's quick add
+ * (scrolling to it: an expanded panel can leave it below the fold).
  */
-export function TaskListToolbar({ prefs, onChange }: {
+export function TaskListToolbar({ prefs, onChange, onAddTask }: {
   prefs: TaskListPrefs
   onChange(p: Partial<TaskListPrefs>): void
+  /** Focuses the list's quick add. Without it the button is not rendered. */
+  onAddTask?: () => void
 }) {
   return (
     <Group gap="sm" wrap="wrap" justify="flex-end">
+      {onAddTask && (
+        <Button
+          size="compact-xs"
+          variant="default"
+          leftSection={<IconPlus size={12} />}
+          onClick={onAddTask}
+        >
+          Add task
+        </Button>
+      )}
       <Group gap={4} wrap="nowrap">
         <Text size="xs" c="dimmed">Sort:</Text>
         <Select

@@ -332,3 +332,37 @@ describe("useTasksPanel does not scroll the page", () => {
     expect(panel().style.scrollMarginTop).toBe("")
   })
 })
+
+describe("useTasksPanel Add task", () => {
+  const scrolled: Element[] = []
+  beforeEach(() => {
+    scrolled.length = 0
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+  })
+  afterEach(() => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  it("focuses the list's quick add and scrolls to it", async () => {
+    const user = userEvent.setup()
+    wrap(<Host />)
+    await within(panel()).findByText("task 1")
+    const input = screen.getByRole("textbox", { name: "New task" })
+    expect(input).not.toHaveFocus()
+    await user.click(within(panel()).getByRole("button", { name: "Add task" }))
+    expect(input).toHaveFocus()
+    expect(scrolled).toEqual([input])
+    // Focusing opens the quick add's controls, status among them.
+    expect(screen.getByRole("textbox", { name: "New task status" })).toBeInTheDocument()
+  })
+
+  it("is gone while the panel is collapsed", async () => {
+    const user = userEvent.setup()
+    wrap(<Host />)
+    await within(panel()).findByText("task 1")
+    await user.click(screen.getByRole("button", { name: /Collapse task list/ }))
+    expect(screen.queryByRole("button", { name: "Add task" })).toBeNull()
+  })
+})

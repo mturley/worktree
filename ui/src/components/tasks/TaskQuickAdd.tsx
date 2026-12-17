@@ -1,8 +1,9 @@
-import { useRef, useState } from "react"
+import { useImperativeHandle, useRef, useState } from "react"
 import { ActionIcon, Button, Group, Select, TextInput, Tooltip } from "@mantine/core"
-import type { Priority } from "../../api/types"
+import type { Priority, TaskState } from "../../api/types"
 import { iconOption } from "./iconOption"
 import { PriorityGlyph } from "./TaskPriorityMenu"
+import { StateBox, TASK_STATE_LABEL } from "./TaskStateCheckbox"
 
 /**
  * WebKit (Safari, the cmux browser pane) does not focus a button on click, so
@@ -13,6 +14,15 @@ import { PriorityGlyph } from "./TaskPriorityMenu"
  */
 const keepInputFocus = (e: React.MouseEvent) => e.preventDefault()
 
+/**
+ * The states a task can be created in. Done is not one of them: a task is not
+ * completed before it exists, and the server refuses it (tasks.prepareNew).
+ */
+const STATE_OPTIONS: { value: TaskState; label: string }[] = [
+  { value: "not_started", label: TASK_STATE_LABEL.not_started },
+  { value: "in_progress", label: TASK_STATE_LABEL.in_progress },
+]
+
 const PRIORITY_OPTIONS: { value: Priority; label: string }[] = [
   { value: "high", label: "High" },
   { value: "medium", label: "Medium" },
@@ -20,19 +30,29 @@ const PRIORITY_OPTIONS: { value: Priority; label: string }[] = [
   { value: "none", label: "None" },
 ]
 
+/** What a host can do to the quick add from outside it (TaskList's `quickAddRef`). */
+export type TaskQuickAddHandle = {
+  /** Scrolls the input into view and focuses it, which opens its controls. */
+  focus(): void
+}
+
 /**
  * The input at the bottom of every task list. Just the input until it is
- * focused or holds text; then a star toggle and a priority picker appear to
- * its left and Add (and, with `onOpen`, "Add & open") to its right. Enter or
- * Add creates the task, clears the input and keeps focus for the next one;
- * "Add & open" creates it and opens its modal.
+ * focused or holds text; then a star toggle, a status picker and a priority
+ * picker appear to its left and Add (and, with `onOpen`, "Add & open") to its
+ * right. Enter or Add creates the task, clears the input and keeps focus for
+ * the next one; "Add & open" creates it and opens its modal.
+ *
+ * Status is how the task starts: "In progress" creates one already started
+ * (the server records created and started both). Like the star and the
+ * priority, it is kept for the next task rather than reset after an add.
  *
  * While a create is in flight the controls are disabled, but the input is
  * only read-only: disabling it would drop focus, and Enter must keep it.
  */
-export function TaskQuickAdd({ onAdd, onOpen, target }: {
+export function TaskQuickAdd({ onAdd, onOpen, target, handleRef }: {
   /** Creates the task; resolves to it (its id is what "Add & open" opens). */
-  onAdd(input: { title: string; priority: Priority; starred: boolean }): Promise<{ id: number } | void>
+  onAdd(input: { title: string; priority: Priority; starred: boolean; state: TaskState }): Promise<{ id: number } | void>
   /**
    * Opens a task's modal. When given, "Add & open" appears beside Add: it
    * creates the task, then opens it. Enter still adds and stays.
@@ -44,14 +64,29 @@ export function TaskQuickAdd({ onAdd, onOpen, target }: {
    * that creates somewhere other than what it shows.
    */
   target?: string
+  /** Lets a host focus the input from its own UI (the panel's "+ Add task"). */
+  handleRef?: React.Ref<TaskQuickAddHandle>
 }) {
   const [title, setTitle] = useState("")
   const [starred, setStarred] = useState(false)
+  const [state, setState] = useState<TaskState>("not_started")
   const [priority, setPriority] = useState<Priority>("none")
   const [focused, setFocused] = useState(false)
   const [busy, setBusy] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const expanded = focused || title !== ""
+
+  useImperativeHandle(handleRef, () => ({
+    focus() {
+      const el = inputRef.current
+      if (!el) return
+      // Scroll first, then focus without the browser's own scroll: an
+      // expanded panel can leave the input well below the fold, and one jump
+      // reads better than two. scrollIntoView is missing in jsdom.
+      el.scrollIntoView?.({ block: "nearest" })
+      el.focus({ preventScroll: true })
+    },
+  }), [])
 
   const submit = async (andOpen = false) => {
     const t = title.trim()
@@ -59,7 +94,7 @@ export function TaskQuickAdd({ onAdd, onOpen, target }: {
     setBusy(true)
     let opened = false
     try {
-      const created = await onAdd({ title: t, priority, starred })
+      const created = await onAdd({ title: t, priority, starred, state })
       setTitle("")
       if (andOpen && onOpen && created) {
         onOpen(created.id)
@@ -100,6 +135,19 @@ export function TaskQuickAdd({ onAdd, onOpen, target }: {
           >
             {starred ? "★" : "☆"}
           </ActionIcon>
+          <Select
+            size="xs"
+            w={122}
+            aria-label="New task status"
+            data={STATE_OPTIONS}
+            value={state}
+            allowDeselect={false}
+            disabled={busy}
+            leftSection={<StateBox state={state} size={14} priority={priority} />}
+            renderOption={({ option: o }) => iconOption(<StateBox state={o.value as TaskState} size={14} priority={priority} />, o.label)}
+            comboboxProps={{ withinPortal: false }}
+            onChange={(v) => v && setState(v as TaskState)}
+          />
           <Select
             size="xs"
             w={115}

@@ -55,7 +55,7 @@ export function useTaskMutations(scope: TaskScope) {
     return tasks
   }
 
-  const create = async (input: { title: string; priority: Priority; starred: boolean; after?: number; before?: number }) => {
+  const create = async (input: { title: string; priority: Priority; starred: boolean; state?: TaskState; after?: number; before?: number }) => {
     const ctx =
       scope.kind === "worktree"
         ? { path: scope.path }

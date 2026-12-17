@@ -489,3 +489,60 @@ func TestVersionBumpsOnEveryWrite(t *testing.T) {
 		t.Fatalf("after SetState: v = %d, want %d", v, v3+1)
 	}
 }
+
+func TestCreateInProgressRecordsCreatedAndStarted(t *testing.T) {
+	conn := newDB(t)
+	tk, err := Create(conn, user, NewTask{Title: "Already going", State: StateInProgress})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.State != StateInProgress {
+		t.Fatalf("state = %q, want %q", tk.State, StateInProgress)
+	}
+	if tk.StartedAt == "" || tk.CompletedAt != "" {
+		t.Fatalf("timestamps wrong: started %q completed %q", tk.StartedAt, tk.CompletedAt)
+	}
+	evs, err := Events(conn, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Newest first, and both share the create's timestamp: the state change
+	// (the later id) comes first.
+	if len(evs) != 2 || evs[0].Type != EventTaskStateChanged || evs[1].Type != EventTaskCreated {
+		t.Fatalf("events = %+v, want task_state_changed then task_created", evs)
+	}
+	p := stateEventPayload(t, conn, tk.ID, evs[0].ID)
+	if p.From != StateNotStarted || p.To != StateInProgress {
+		t.Fatalf("payload = %+v, want not_started → in_progress", p)
+	}
+	if p.PrevStartedAt == nil || *p.PrevStartedAt != "" || p.PrevCompletedAt == nil || *p.PrevCompletedAt != "" {
+		t.Fatalf("payload prev timestamps = %+v, want empty", p)
+	}
+	if evs[0].Actor != ActorUser || evs[1].Actor != ActorUser {
+		t.Fatalf("actors = %q, %q, want both %q", evs[0].Actor, evs[1].Actor, ActorUser)
+	}
+}
+
+func TestCreateNotStartedRecordsOnlyCreated(t *testing.T) {
+	conn := newDB(t)
+	tk, err := Create(conn, user, NewTask{Title: "Later", State: StateNotStarted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs, err := Events(conn, tk.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 1 || evs[0].Type != EventTaskCreated {
+		t.Fatalf("events = %+v, want only task_created", evs)
+	}
+}
+
+func TestCreateRejectsDoneAndUnknownState(t *testing.T) {
+	conn := newDB(t)
+	for _, s := range []State{StateDone, "elsewhere"} {
+		if _, err := Create(conn, user, NewTask{Title: "No", State: s}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("Create with state %q: err = %v, want ErrInvalid", s, err)
+		}
+	}
+}

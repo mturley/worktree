@@ -4,13 +4,17 @@ import { MarkAllReadButton } from "../../MarkAllReadButton"
 import { OpenInFullUiButton } from "../../OpenInFullUiButton"
 import { taskFullUiHref } from "../../../lib/fullUiLink"
 import { ActionIcon, Box, CloseButton, Group, Modal, Text, TextInput, UnstyledButton } from "@mantine/core"
-import type { TaskDetail, TaskState } from "../../../api/types"
+import type { Priority, TaskDetail, TaskState } from "../../../api/types"
 import { TaskStateCheckbox } from "../TaskStateCheckbox"
+import { TaskPriorityMenu } from "../TaskPriorityMenu"
 import type { TaskPatch } from "./useOptimisticTask"
 
 /**
- * State checkbox · star · title (editable in place) · Mark all read (while
- * the task or its linked resources have unread it can mark) · id · close.
+ * State checkbox · star · priority mark · title (editable in place) · Mark
+ * all read (while the task or its linked resources have unread it can mark) ·
+ * id · close. The first three are the row's own controls, in the row's order,
+ * so the same task reads the same way in a list and in its modal; the sidebar
+ * keeps its Select for each of them.
  *
  * Mark all read covers what the combined_unread_count counts: the task's own
  * unread events and its resource links' own unread, each a checkbox in its
@@ -35,6 +39,11 @@ export function TaskModalHeader({ task, onUpdate, onState, onClose }: {
       >
         {task.starred ? "★" : "☆"}
       </ActionIcon>
+      <TaskPriorityMenu
+        priority={task.priority}
+        title={task.title}
+        onPick={(priority: Priority) => onUpdate({ priority })}
+      />
       <EditableTitle title={task.title} onSave={(title) => onUpdate({ title })} />
       {/* Always mounted: it renders nothing while nothing is markable, and
           a refetch dropping the count must not unmount an open confirm.

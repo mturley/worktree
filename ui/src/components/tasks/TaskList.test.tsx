@@ -132,12 +132,12 @@ describe("TaskList opens the modal", () => {
     await user.click(screen.getByRole("button", { name: "Add & open" }))
     await waitFor(() => expect(openId()).toBe("9"))
     expect(api.createTask).toHaveBeenCalledTimes(2)
-    expect(api.createTask).toHaveBeenLastCalledWith({ title: "go", priority: "none", starred: false, after: 2 })
+    expect(api.createTask).toHaveBeenLastCalledWith({ title: "go", priority: "none", starred: false, state: "not_started", after: 2 })
   })
 })
 
 describe("TaskList quick add", () => {
-  it("quick add reveals star and priority on focus and adds after the last visible task", async () => {
+  it("quick add reveals star, status and priority on focus and adds after the last visible task", async () => {
     const user = userEvent.setup()
     wrap(<TaskList scope={{ kind: "worktree", path: "/w" }} />)
     await screen.findByText("beta two")
@@ -147,6 +147,7 @@ describe("TaskList quick add", () => {
 
     await user.click(input)
     expect(screen.getByRole("button", { name: "Star new task" })).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "New task status" })).toBeInTheDocument()
     expect(screen.getByRole("textbox", { name: "New task priority" })).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Star new task" }))
@@ -154,7 +155,7 @@ describe("TaskList quick add", () => {
     await user.click(screen.getByRole("button", { name: "Add" }))
     await waitFor(() => expect(api.createTask).toHaveBeenCalled())
     expect(api.createTask).toHaveBeenCalledWith({
-      title: "gamma", priority: "none", starred: true, after: 2, path: "/w",
+      title: "gamma", priority: "none", starred: true, state: "not_started", after: 2, path: "/w",
     })
   })
 
@@ -166,7 +167,7 @@ describe("TaskList quick add", () => {
     await waitFor(() => expect(api.tasks).toHaveBeenCalled())
     await user.type(input, "first{Enter}")
     await waitFor(() => expect(api.createTask).toHaveBeenCalled())
-    expect(api.createTask).toHaveBeenCalledWith({ title: "first", priority: "none", starred: false })
+    expect(api.createTask).toHaveBeenCalledWith({ title: "first", priority: "none", starred: false, state: "not_started" })
   })
 
   it("in a non-draggable sort, adds after the open task last in MASTER order, not display order", async () => {
@@ -182,7 +183,7 @@ describe("TaskList quick add", () => {
     await screen.findByText("beta two")
     await user.type(screen.getByRole("textbox", { name: "New task" }), "next{Enter}")
     await waitFor(() => expect(api.createTask).toHaveBeenCalled())
-    expect(api.createTask).toHaveBeenCalledWith({ title: "next", priority: "none", starred: false, after: 2 })
+    expect(api.createTask).toHaveBeenCalledWith({ title: "next", priority: "none", starred: false, state: "not_started", after: 2 })
   })
 
   it("Enter keeps focus for the next task", async () => {
@@ -210,14 +211,29 @@ describe("TaskList priority menu", () => {
   })
 })
 
-function ToolbarHarness() {
+function ToolbarHarness({ onAddTask }: { onAddTask?: () => void } = {}) {
   const [prefs, set] = useTaskListPrefs()
-  return <TaskListToolbar prefs={prefs} onChange={set} />
+  return <TaskListToolbar prefs={prefs} onChange={set} onAddTask={onAddTask} />
 }
 
 describe("TaskListToolbar", () => {
   afterAll(() => {
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  it("has no Add task button without onAddTask, and calls it when there is one", async () => {
+    const user = userEvent.setup()
+    const { unmount } = wrap(<ToolbarHarness />)
+    expect(screen.queryByRole("button", { name: "Add task" })).toBeNull()
+    unmount()
+    const onAddTask = vi.fn()
+    wrap(<ToolbarHarness onAddTask={onAddTask} />)
+    const add = screen.getByRole("button", { name: "Add task" })
+    // It leads the toolbar: before Sort.
+    expect(add.compareDocumentPosition(screen.getByRole("textbox", { name: "Sort tasks" })))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    await user.click(add)
+    expect(onAddTask).toHaveBeenCalledTimes(1)
   })
 
   it("keeps the view options in a dropdown, Include archived disabled until Show completed", async () => {

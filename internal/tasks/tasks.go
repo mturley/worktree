@@ -88,13 +88,19 @@ type Task struct {
 	BlockerCount int
 }
 
-// NewTask is the input to Create. A zero Priority means PriorityNone.
+// NewTask is the input to Create. A zero Priority means PriorityNone, and a
+// zero State means StateNotStarted.
 type NewTask struct {
 	Title, Description string
 	Priority           Priority
 	Starred            bool
-	Due                string
-	Focus              []LinkTarget // the creating context, linked as Focus
+	// State the task starts in: StateNotStarted (the default) or
+	// StateInProgress, which also records a task_state_changed event, as
+	// though SetState had been called right after the create. StateDone is
+	// ErrInvalid: a task is not completed before it exists.
+	State State
+	Due   string
+	Focus []LinkTarget // the creating context, linked as Focus
 	// Placement, in the same transaction as the insert. Neither set means
 	// the bottom of the master order; both set is ErrInvalid.
 	After  int64 // place immediately after this task (as MoveAfter); 0 = unset
@@ -336,6 +342,12 @@ func prepareNew(a Actor, n NewTask) (preparedTask, error) {
 	if err := validPriority(n.Priority); err != nil {
 		return preparedTask{}, err
 	}
+	if n.State == "" {
+		n.State = StateNotStarted
+	}
+	if n.State != StateNotStarted && n.State != StateInProgress {
+		return preparedTask{}, fmt.Errorf("%w: state %q is not %q or %q", ErrInvalid, n.State, StateNotStarted, StateInProgress)
+	}
 	if err := validDue(n.Due); err != nil {
 		return preparedTask{}, err
 	}
@@ -383,10 +395,16 @@ func createTx(tx dbtx, a Actor, p preparedTask) (int64, error) {
 		return 0, err
 	}
 	ts := now()
+	// started_at only exists for a task created already in progress; nothing
+	// is ever created completed (prepareNew refuses StateDone).
+	started := ""
+	if p.State == StateInProgress {
+		started = ts
+	}
 	res, err := tx.ExecContext(bg,
-		`INSERT INTO tasks (title, description, state, priority, starred, due_date, rank, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.title, p.Description, StateNotStarted, p.Priority, bit(p.Starred), nullable(p.Due), rank, ts, ts)
+		`INSERT INTO tasks (title, description, state, priority, starred, due_date, rank, created_at, updated_at, started_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.title, p.Description, p.State, p.Priority, bit(p.Starred), nullable(p.Due), rank, ts, ts, nullable(started))
 	if err != nil {
 		return 0, err
 	}
@@ -396,6 +414,19 @@ func createTx(tx dbtx, a Actor, p preparedTask) (int64, error) {
 	}
 	if _, err := record(tx, a, id, ts, EventTaskCreated, nil); err != nil {
 		return 0, err
+	}
+	// Starting at creation is still a state change: it records the same
+	// event SetState would, so the history reads created-then-started and
+	// the undo rules need no case of their own. Both events share `ts`, so
+	// the later id orders it after the create.
+	if p.State != StateNotStarted {
+		empty := ""
+		if _, err := record(tx, a, id, ts, EventTaskStateChanged, stateChangePayload{
+			From: StateNotStarted, To: p.State,
+			PrevStartedAt: &empty, PrevCompletedAt: &empty,
+		}); err != nil {
+			return 0, err
+		}
 	}
 	for _, lt := range p.focus {
 		if err := insertLink(tx, id, lt, true, ts); err != nil {

@@ -434,7 +434,11 @@ Which task events exist: only `task_created`, `task_state_changed`,
 Every other edit (title, description, priority, due, star, subtask text or
 order, links, event links, adding or removing a blocker) records no event, and
 reorders none either, so the feeds and a task's history show only things that
-happened to it. `migrate` deletes existing rows of the eleven dropped types
+happened to it. A task created already in progress records BOTH, with the same
+timestamp: `task_created`, then a `task_state_changed` from `not_started` to
+`in_progress` (the later id, so the history reads created-then-started). Its
+payload's `prev_started_at`/`prev_completed_at` are empty, so the normal undo
+rules take it back to not started with no case of their own. `migrate` deletes existing rows of the eleven dropped types
 on every start.
 
 Task events in the feeds (`mergeTaskEvents`): both handlers merge task
@@ -1934,7 +1938,8 @@ to break.
   list-level `/api/task-unread` feed still counts own task events only.
 - **Files.** `components/tasks/` holds `TaskList` (sections, drag and drop,
   quick add at the bottom), `TaskRow`, `TaskStateCheckbox`,
-  `TaskListToolbar` (sort, and a "View options" popover with the In
+  `TaskListToolbar` (an "Add task" button leading, with `onAddTask`; sort;
+  and a "View options" popover with the In
   progress / Starred pins, show completed and include archived, the last
   disabled while completed tasks are off; there is no
   priority filter: Priority sort groups by priority), `TaskPriorityMenu` (the row's priority mark as a menu),
@@ -1997,8 +2002,8 @@ to break.
     open, unread activity)`), with `aria-expanded`. It is the same mounted
     element in every level, so it keeps the keyboard focus. Collapsed, the
     toolbar, list and quick add are not rendered; otherwise the toolbar
-    ("Sort:", a Select whose closed width fits the option it shows, and
-    "Show completed") sits right-aligned beside the summary.
+    ("+ Add task", then "Sort:", a Select whose closed width fits the option
+    it shows, and "Show completed") sits right-aligned beside the summary.
   - **expanded**: "Show all" removes the cap and the button reads "Show
     less". Wide, it also widens the panel's (right-hand) column: the home
     page and the worktree page split 4/8 instead of 6/6 while
@@ -2161,8 +2166,8 @@ to break.
   query was the SAME scope (`sameScope`). Another worktree's or resource's
   tasks are never a stand-in for this one's.
 - **Quick add's controls use `onMouseDown` + `preventDefault`.** The star
-  toggle, priority picker and Add button only exist while the input is
-  focused or has text. WebKit (Safari, and every iOS browser) does not
+  toggle, status picker, priority picker and Add button only exist while the
+  input is focused or has text. WebKit (Safari, and every iOS browser) does not
   focus a button on click, so the input's blur fired with no
   `relatedTarget`, collapsed the controls, and the click landed on nothing.
   Preventing the mousedown default keeps focus in the input; keep it on any
@@ -2180,6 +2185,23 @@ to break.
   menus are portalled, so their clicks must not bubble to the row (which
   opens the modal). Quick add's star keeps ONE
   label and lets `aria-pressed` carry the state.
+- **Quick add's status picker** ("New task status") offers Not started (the
+  default) and In progress only — nothing is created completed, and
+  `tasks.prepareNew` refuses `done` with `ErrInvalid` (a 400). Picking In
+  progress sends `state` to `POST /api/tasks`, which creates the task already
+  started (`started_at` set) and records the created + state-changed pair
+  above. Like the star and the priority it is kept for the next task rather
+  than reset after an add.
+- **"+ Add task" reaches the quick add through a handle.** The toolbar and
+  the list are different components: `TaskList` takes a `quickAddRef`, which
+  `TaskQuickAdd` fills with a `TaskQuickAddHandle` (`useImperativeHandle`),
+  and `useTasksPanel` holds the ref and hands the toolbar
+  `onAddTask={() => quickAdd.current?.focus()}`. `focus()` scrolls the input
+  into view (`block: "nearest"`) and then focuses it with `preventScroll`, so
+  an expanded panel that leaves the input below the fold makes one jump, not
+  two; focusing is what opens the controls. The button is only rendered with
+  `onAddTask`, so the mini view's toolbar has none, and nothing renders it
+  while the panel is collapsed.
 - **Where quick add puts a task** (`quickAddAnchor` in `lib/taskSections.ts`):
   after the last visible open task in Custom, Priority and State sort, where
   the display is (per section) master order; in Due and Updated, after the visible
@@ -2410,8 +2432,13 @@ URL param (`?task=<id>`) through **`TaskModalProvider`**
   `Modal.Stack` needs the modals as siblings in one place, which these are
   not.)
 - **Files.** `TaskDetailModal` (shell; keeps the last id mounted through the
-  close transition), `TaskModalHeader` (state menu, star, editable title, Mark all read),
-  `TaskSidebar` (state, priority, due, starred, and a Delete that asks inline
+  close transition), `TaskModalHeader` (state menu, star, priority menu,
+  editable title, Mark all read — the first three are `TaskRow`'s own
+  controls, in the row's order, so a task reads the same in a list and in its
+  modal),
+  `TaskSidebar` (Log work first, since it is the action the sidebar is most
+  often opened for and not one of the fields; then state, priority, due,
+  starred, and a Delete that asks inline
   "Delete? Yes / No" first and whose undo toast reopens the modal; the delete, its undo and its failure logic
   are in `TaskDetailModal`, the undo toasts in `tasks/taskUndo.ts`), and two tabs. `DetailsTab` stacks `DescriptionSection`, `SubtasksSection`,
   `LinksSection` (with `LinkPicker` and the pure `linkTargets.ts`) and
