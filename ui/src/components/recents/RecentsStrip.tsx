@@ -4,6 +4,7 @@ import { IconChevronLeft } from "@tabler/icons-react"
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core"
 import { SortableContext, arrayMove, horizontalListSortingStrategy } from "@dnd-kit/sortable"
 import { Link, useLocation } from "wouter"
+import { useIsWide } from "../../hooks/useIsWide"
 import { useWorktrees } from "../../hooks/useWorktrees"
 import { useBannerShown, useEscLeaves } from "../../lib/escapeHint"
 import { KeyHint } from "../search/KeyHint"
@@ -45,6 +46,12 @@ function holdsPlace(entries: { pinned: boolean }[]): boolean {
  * see `holdsPlace`), so with a single passing visit it stays out of the way.
  * Sticky, because it is primary navigation.
  *
+ * WIDE VIEWPORTS ONLY. A phone has no room for a row of tabs: the entries
+ * crowd out the heading and have to be scrolled sideways, and none of what
+ * makes the strip worth its height there (number keys, drag to reorder,
+ * hovering a tab) is reachable. Narrow, the back link goes back to
+ * `WorktreeDetailPage`'s own header, exactly as under `holdsPlace`.
+ *
  * Home carries the back link and the "unreads elsewhere" flash that the
  * detail header's logo used to.
  *
@@ -64,6 +71,7 @@ export function RecentsStrip() {
   const escLeaves = useEscLeaves()
   const homeBanner = useBannerShown()
   const escHint = escLeaves && !homeBanner
+  const wide = useIsWide()
   const query = useWorktrees()
   const worktrees = query.data
   const sensors = useSensors(
@@ -89,7 +97,8 @@ export function RecentsStrip() {
   // hold its place; the entries themselves arrive with the data. Visits only:
   // a pin is durable and global, so a pinned worktree that has since been
   // deleted would otherwise flash a strip on every cold load, for ever.
-  const shown = query.isPending ? holdsPlace(recents.filter((r) => r.visitedAt > 0)) : holdsPlace(entries)
+  const enoughEntries = query.isPending ? holdsPlace(recents.filter((r) => r.visitedAt > 0)) : holdsPlace(entries)
+  const shown = wide && enoughEntries
   const stripRef = useRef<HTMLDivElement>(null)
 
   // The page below needs this height, and the hide rule changes it

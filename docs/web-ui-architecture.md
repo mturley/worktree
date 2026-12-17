@@ -3253,6 +3253,15 @@ which decisions were the user's and what each cost.
   lets entries unmount, which is why there is no hidden-pages machinery —
   and why the seven call sites that navigate with a payload needed no
   changes.
+- **Wide viewports only** (`useIsWide`, the app's single responsive
+  predicate): narrow, `RecentsStrip` renders `null` and publishes
+  `{shown: false, height: 0}` whatever the entries say, so the logo and the
+  back link go back to `HomeHeader` and `WorktreeDetailPage`'s own header —
+  the same fallback the hide rule below already uses, and the reason this
+  needed no page-side change. A phone has no room for a row of tabs: they
+  crowd out the heading and have to be scrolled sideways, and nothing that
+  pays for the strip's height there (number keys, drag to reorder, hovering a
+  tab) is within reach.
 - **The hide rule** (`holdsPlace`): fewer than two worktree entries and
   `RecentsStrip` renders `null`, giving the back-home affordance back to
   `WorktreeDetailPage`'s header — unless one of them is **pinned**, which
