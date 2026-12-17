@@ -92,7 +92,7 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         // else — see Notifications.swift.
         config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page,
                                                              name: "worktreeAsk")
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = ZoomingWebView(frame: .zero, configuration: config)
 
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: FullWindow.defaultSize),

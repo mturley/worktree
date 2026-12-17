@@ -52,6 +52,14 @@ enum AppMenu {
         view.addItem(.separator())
         view.addItem(item("Back", #selector(AppDelegate.goBackFrontWindow), "[", target: target))
         view.addItem(item("Forward", #selector(AppDelegate.goForwardFrontWindow), "]", target: target))
+        view.addItem(.separator())
+        // The web views take these keys themselves (ZoomingWebView), which is
+        // what makes the plain Cmd+= spelling work as well as the ⌘+ shown
+        // here; the items are the discoverable half and the one that works
+        // with no page focused.
+        view.addItem(item("Zoom In", #selector(AppDelegate.zoomInFromMenu), "+", target: target))
+        view.addItem(item("Zoom Out", #selector(AppDelegate.zoomOutFromMenu), "-", target: target))
+        view.addItem(item("Actual Size", #selector(AppDelegate.actualSizeFromMenu), "0", target: target))
 
         let window = submenu(main, title: "Window")
         window.addItem(item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))

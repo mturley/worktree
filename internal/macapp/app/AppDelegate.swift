@@ -91,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
         config.userContentController.add(self, name: "worktree")
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page,
                                                              name: "worktreeAsk")
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = ZoomingWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
 
@@ -228,6 +228,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     @objc func goBackFrontWindow() { windows.front?.goBack() }
 
     @objc func goForwardFrontWindow() { windows.front?.goForward() }
+
+    // MARK: - Zoom
+
+    /// Zoom acts on every surface at once (see PageZoom), so unlike the items
+    /// above these need no front window and are never disabled.
+
+    @objc func zoomInFromMenu() { PageZoom.zoomIn() }
+
+    @objc func zoomOutFromMenu() { PageZoom.zoomOut() }
+
+    @objc func actualSizeFromMenu() { PageZoom.reset() }
 
     /// The View menu acts on the front window, so its items are off with no
     /// window open and back/forward follow its history.

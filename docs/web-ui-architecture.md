@@ -5523,12 +5523,28 @@ of spawning another near-identical browser tab.
   and so no menu at all otherwise — without one, a window answers to neither
   ⌘C/⌘V/⌘A nor ⌘W, and not even ⌘Q. App (About, Quit), File (New Window ⌘N,
   Close Window ⌘W), Edit (Undo/Redo/Cut/Copy/Paste/Select All), View (Reload
-  ⌘R, Back ⌘[, Forward ⌘]) and Window. The Edit items use the **standard
-  first-responder selectors with a nil target**, so AppKit routes them into the
-  web view; hand-rolling copy and paste breaks text fields subtly. The View
-  items act on `WindowManager.front` and `validateMenuItem` turns them off with
-  no window open or no history to walk. It is installed once at launch; the
+  ⌘R, Back ⌘[, Forward ⌘], Zoom In ⌘+, Zoom Out ⌘-, Actual Size ⌘0) and
+  Window. The Edit items use the **standard first-responder selectors with a
+  nil target**, so AppKit routes them into the web view; hand-rolling copy and
+  paste breaks text fields subtly. View's Reload, Back and Forward act on
+  `WindowManager.front` and `validateMenuItem` turns them off with no window
+  open or no history to walk; its zoom items act on every surface at once and
+  so are never disabled. It is installed once at launch; the
   menu bar only shows while the app is `.regular`.
+- **Page zoom** (`Zoom.swift`) works as it does in a browser: ⌘+ zooms in, ⌘-
+  out, ⌘0 back to actual size, stepping through fixed stops from 0.5 to 3.0.
+  There is **one level for every surface** — the dropdown and all windows move
+  together and a window opened later starts there — persisted as `pageZoom` in
+  the app's `UserDefaults`. Every surface's web view is a `ZoomingWebView`,
+  which applies the level on creation and on the `PageZoom.changed`
+  notification. It also **takes the shortcuts itself**, in
+  `performKeyEquivalent`, which is what makes the plain ⌘= spelling work: a
+  hidden `NSMenuItem` takes part in no command-key matching, so the second
+  spelling could not be a hidden item beside the ⌘+ one. The View menu items
+  stay for discoverability and for when no web view is first responder; only
+  one of the two paths sees a given event, so a keypress never zooms twice.
+  Shift is ignored (⌘+ *is* ⌘⇧= on most layouts), and both characters of each
+  key are matched (`=`/`+`, `-`/`_`), which also covers the numeric keypad.
 - **The status item's menu** opens the full UI in the front window ("Open full
   UI"), makes another ("New window"), and opens Settings in a window
   ("Settings" — it was "More settings in web UI", which stopped being true).
