@@ -118,7 +118,11 @@ mid-conversation.
 ## Decided
 
 - Cap: **8 unpinned entries**. Pinned are exempt and sort **ahead** of
-  unpinned. Home is always first. *(My call.)*
+  unpinned. Home is always first. *(My call.)* **Superseded 2026-12-17**: the
+  cap is **9 entries including pins**, so a wall of pins cannot widen the
+  strip and every tab has a Cmd+number key. Pins still sort ahead and are
+  still never evicted. See "Cap and eviction" in
+  `docs/web-ui-architecture.md`.
 - Eviction takes the **least-recently-visited unpinned** entry. *(My call.)*
 - Closing the active entry moves to its **neighbour**, falling back to Home.
   *(My call.)*

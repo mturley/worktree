@@ -7,6 +7,8 @@ import { Link, useLocation } from "wouter"
 import { useWorktrees } from "../../hooks/useWorktrees"
 import { useBannerShown, useEscLeaves } from "../../lib/escapeHint"
 import { KeyHint } from "../search/KeyHint"
+import { useCmdHeld } from "../../hooks/useCmdHeld"
+import { HOTKEY_ENTRIES, useRecentsHotkeys } from "../../hooks/useRecentsHotkeys"
 import { clearRecents, closeRecent, markStripNavigation, reorderRecents, useRecents } from "../../lib/recents"
 import { setRecentsStripChrome } from "../../lib/recentsStrip"
 import { Logo } from "../Logo"
@@ -119,10 +121,27 @@ export function RecentsStrip() {
   // Leaves nothing behind for the next page, whichever reason it unmounted for.
   useLayoutEffect(() => () => setRecentsStripChrome({ shown: false, height: 0 }), [])
 
-  if (!shown) return null
+  /**
+   * Opens an entry the way a click on its tab does: reached from inside the
+   * bar, so the entry holds its place rather than jumping to the left.
+   */
+  function goToEntry(path: string) {
+    markStripNavigation(path)
+    navigate(`/worktree/${encodeURIComponent(path)}`)
+  }
 
   const active = activePath(location)
   const paths = entries.map((e) => e.worktree.path)
+
+  // Above the early return, as every hook must be. Only while the strip
+  // shows, so the keys reach exactly the tabs on screen.
+  useRecentsHotkeys(paths, active, goToEntry, shown)
+  // Holding Cmd shows each tab's number in place of its buttons. Watched
+  // once here rather than per entry, and only while the strip shows.
+  const cmdHeld = useCmdHeld(shown)
+
+  if (!shown) return null
+
   const hasUnpinned = entries.some((e) => !e.pinned)
 
   // Closing the active entry would otherwise leave the page on a worktree
@@ -139,10 +158,8 @@ export function RecentsStrip() {
       navigate("/")
       return
     }
-    // Reached from inside the bar, like a click on its own tab, so the
-    // neighbour holds its place rather than jumping to the left.
-    markStripNavigation(neighbour)
-    navigate(`/worktree/${encodeURIComponent(neighbour)}`)
+    // Like a click on the neighbour's own tab: it holds its place.
+    goToEntry(neighbour)
   }
 
   function onDragEnd({ active: a, over }: DragEndEvent) {
@@ -218,13 +235,17 @@ export function RecentsStrip() {
             wrap="nowrap"
             style={{ minWidth: 0, flex: "0 1 auto", overflowX: "auto", overflowY: "hidden" }}
           >
-            {entries.map((e) => (
+            {entries.map((e, i) => (
               <RecentEntryView
                 key={e.worktree.path}
                 worktree={e.worktree}
                 pinned={e.pinned}
                 active={e.worktree.path === active}
                 onClose={() => onClose(e.worktree.path)}
+                // Only the entries a key actually reaches: past the ninth
+                // there is no number to promise, and the slot keeps the
+                // buttons (the same width either way, so nothing shifts).
+                hotkey={cmdHeld && i < HOTKEY_ENTRIES ? i + 1 : undefined}
               />
             ))}
           </Group>

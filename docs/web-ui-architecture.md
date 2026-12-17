@@ -3221,10 +3221,22 @@ which decisions were the user's and what each cost.
   preference. `readRecents` merges them: a pinned path this window never
   visited appears at `visitedAt: 0`. A `storage` listener on the pins key
   notifies the store, so pinning in one window updates another.
-- **Cap and eviction:** `RECENTS_CAP = 8` **unpinned**; pinned entries are
-  exempt and sort ahead; eviction takes the least-recently-visited unpinned
-  entry and never the path just visited. Because every arrival records a
+- **Cap and eviction:** `RECENTS_CAP = 9` entries, **pins included** — what
+  the cap is for is the strip's width, and a pin is exactly as wide as a
+  visit, so pins sort ahead but take a place like anything else and leave
+  that much less room for recency. Nine, so every tab has a number key
+  (`HOTKEY_ENTRIES`). Eviction takes the least-recently-visited **unpinned**
+  entry and never the path just visited; because every arrival records a
   visit, the active entry is always the newest and so is never the victim.
+  Pinned entries are never evicted, so a strip full of pins has no room for
+  recency rather than quietly unpinning something. **One case runs a single
+  entry over the cap**: with nine pins, the worktree being visited still gets
+  a tenth tab, since nothing may evict the page you are looking at and nothing
+  may unpin a pin. It stays at ten — the next arrival evicts that tab, the
+  only unpinned one. Pinning that tenth tab is then a tenth pin: the cap
+  governs what grows on its own, never an explicit pin, and pins are global
+  and durable, so a window also inherits however many were pinned elsewhere.
+  Those extra tabs are reachable by mouse, with no number.
 - **Routing observes the location** (`hooks/useRecentsRouter.ts`, mounted in
   `App.tsx` as `RecentsRouterHook` inside the Router, the same "a hook needs
   the Router" pattern as `MacNavigateHook`). It reads the location and calls
@@ -3295,6 +3307,48 @@ which decisions were the user's and what each cost.
   navigation too, so it does not jump left either. **Clearing** drops unpinned
   entries only; pins are global, so clearing one window's recents does not
   unpin everywhere.
+- **Keyboard** (`hooks/useRecentsHotkeys.ts`): **Cmd+1 … Cmd+9**
+  (`HOTKEY_ENTRIES`) focus the first nine entries in display order (pins
+  first, as shown), and **Ctrl+Tab** rotates forward through them,
+  **Ctrl+Shift+Tab** back, wrapping at both ends. Nine is `RECENTS_CAP`, so
+  under it every tab has a key; the cases that run past it (see "Cap and
+  eviction") leave the keys behind and the mouse takes over — deliberately
+  *not* a browser's "Cmd+9 is the last tab", since here the numbers are shown
+  on the tabs themselves while Cmd is held, and one that meant somewhere else
+  entirely would be a lie on screen. Ctrl+Tab off a worktree page opens the first
+  entry, and backwards the last. Ctrl is accepted for the digits as well as
+  Cmd; Shift is refused there (Cmd+Shift+1 is a screenshot) and required for
+  the backward rotation. `hotkeyTarget` is the pure mapping and is tested on
+  its own. The listener is registered **only while the strip shows**, so the
+  keys reach exactly the tabs on screen, and once per enablement rather than
+  per render — the entries come from a ref, so a drag or an unread badge does
+  not churn a document listener. Unlike the page's letter keys these work
+  **while typing** (a modifier cannot be meant as text) but stand aside for an
+  open modal, menu or listbox, which owns the keyboard: navigating out from
+  under a modal would leave it floating over a different page. A key naming
+  the active tab is spent without navigating, since that would be a reload.
+  Going there counts as a navigation *from inside the bar*, so the tab holds
+  its place exactly as a click does.
+
+  While **Cmd is held** (`hooks/useCmdHeld.ts`, watched once in the strip, not
+  per entry) each of those nine entries shows its `⌘1` … `⌘9` **in place of
+  its pin and close buttons**, in the same `ENTRY_ACTIONS_WIDTH` slot (36px,
+  exactly two `size="xs"` ActionIcons). The slot is fixed on both branches so
+  no entry changes width and no tab moves as the key goes down — the strip
+  already scrolls sideways on a narrow window, so it must not grow. A pinned
+  entry's always-visible pin goes with the buttons for that moment, and the
+  tenth entry onwards keeps its buttons, there being no number to promise. The
+  hint is `aria-hidden`: the link's accessible name is its worktree, and a
+  number after it says nothing about where it goes. `useCmdHeld` reads
+  `metaKey` off every key event rather than tracking the Meta key, so a Cmd
+  held through other keystrokes still counts, and ends on blur or a hidden
+  document as well — Cmd+Tab away delivers no keyup, which would otherwise
+  strand the hints on screen.
+
+  **A browser keeps Cmd+1 and Ctrl+Tab for
+  its own tabs and a page cannot take them back**, so in a browser tab these
+  are the mac app's keys in practice; nothing in `AppMenu.swift` claims them,
+  so the app's web view sees them.
 - **The Esc hint travels with the back-home link** (`lib/homeEscHint.ts`, the
   opposite direction to the chrome store). Esc on a worktree page does
   whatever is nearest to hand — close the diff, return the card to Notes,

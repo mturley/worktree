@@ -7,7 +7,7 @@ import { Router } from "wouter"
 import { memoryLocation } from "wouter/memory-location"
 import { RecentsStrip } from "./RecentsStrip"
 import { api } from "../../api/client"
-import { clearRecents, closeRecent, setRecentPinned, visitRecent, readRecents } from "../../lib/recents"
+import { RECENTS_CAP, clearRecents, closeRecent, setRecentPinned, visitRecent, readRecents } from "../../lib/recents"
 import { usePublishEscLeaves } from "../../lib/escapeHint"
 import { recentsStripChrome, setRecentsStripChrome, useRecentsStripChrome, type RecentsStripChrome } from "../../lib/recentsStrip"
 import type { CmuxResponse, WorktreeSummary } from "../../api/types"
@@ -42,6 +42,8 @@ function renderStrip(worktrees: WorktreeSummary[], cmux: CmuxResponse = NO_CMUX,
 }
 
 const ALL = [wt("/wt/a"), wt("/wt/b"), wt("/wt/c")]
+/** Ten worktrees: one more than the strip holds, and than the keys reach. */
+const TEN = Array.from({ length: 10 }, (_, i) => wt(`/wt/n${i}`))
 
 function reset() {
   for (const e of readRecents()) closeRecent(e.path)
@@ -170,6 +172,63 @@ describe("RecentsStrip", () => {
     const { loc } = renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fc")
     fireEvent.click(screen.getByRole("button", { name: "Close b" }))
     expect(loc.history?.at(-1)).toBe("/worktree/%2Fwt%2Fc")
+  })
+
+  it("opens the tab Cmd+2 names, and rotates with Ctrl+Tab, holding its place", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    visitRecent("/wt/c")
+    // Entries read most-recent first: c, b, a.
+    const { loc } = renderStrip(ALL, NO_CMUX, "/worktree/%2Fwt%2Fc")
+    fireEvent.keyDown(document, { key: "2", metaKey: true })
+    expect(loc.history?.at(-1)).toBe("/worktree/%2Fwt%2Fb")
+    // A tab reached from the bar holds its place, exactly as a click does.
+    expect(readRecents().map((e) => e.path)).toEqual(["/wt/c", "/wt/b", "/wt/a"])
+    fireEvent.keyDown(document, { key: "Tab", ctrlKey: true })
+    expect(loc.history?.at(-1)).toBe("/worktree/%2Fwt%2Fa")
+  })
+
+  it("shows each tab's Cmd+number in place of its buttons while Cmd is held", () => {
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    visitRecent("/wt/c")
+    renderStrip(ALL)
+    expect(screen.queryByText("⌘1")).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { key: "Meta", metaKey: true })
+    // Entries read most-recent first: c, b, a.
+    expect(screen.getByText("⌘1")).toBeInTheDocument()
+    expect(screen.getByText("⌘3")).toBeInTheDocument()
+    // The buttons step aside for them, pins included, and the slot they
+    // shared keeps its width.
+    expect(screen.queryByRole("button", { name: /^Close / })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Pin / })).not.toBeInTheDocument()
+    fireEvent.keyUp(window, { key: "Meta", metaKey: false })
+    expect(screen.queryByText("⌘1")).not.toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: /^Close / })).toHaveLength(3)
+  })
+
+  it("numbers every tab the cap allows, and gives the one over it buttons instead", () => {
+    // The cap counts pins, so the only way to a tenth tab is nine pins plus
+    // the worktree being visited, which nothing may evict.
+    for (const w of TEN.slice(0, 9)) {
+      visitRecent(w.path)
+      setRecentPinned(w.path, true)
+    }
+    visitRecent("/wt/n9")
+    renderStrip(TEN, NO_CMUX, "/worktree/%2Fwt%2Fn9")
+    expect(screen.getAllByRole("link", { name: /n\d/ })).toHaveLength(10)
+    fireEvent.keyDown(window, { key: "Meta", metaKey: true })
+    expect(screen.getByText("⌘1")).toBeInTheDocument()
+    expect(screen.getByText("⌘9")).toBeInTheDocument()
+    expect(screen.queryByText("⌘10")).not.toBeInTheDocument()
+    // The tenth keeps its buttons in the same slot, so nothing shifts.
+    expect(screen.getAllByRole("button", { name: /^Close / })).toHaveLength(1)
+  })
+
+  it("holds at the cap however many worktrees are visited", () => {
+    for (const w of TEN) visitRecent(w.path)
+    renderStrip(TEN)
+    expect(screen.getAllByRole("link", { name: /n\d/ })).toHaveLength(RECENTS_CAP)
   })
 
   it("has no close or pin on Home", () => {
