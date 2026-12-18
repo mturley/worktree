@@ -1,6 +1,6 @@
 ---
 name: worktree
-description: Use when the user asks about their own workspace — their worktrees, what needs their attention, unread activity, a standup, tasks, "where did I leave off" — or whenever a PR, Jira issue or Slack thread comes up at all: check here first whether a worktree follows it and answer from the local cache. Not a route to GitHub, Jira or Slack: when the user wants a direct look, use those services' own tools.
+description: "Use when the user asks about their own workspace — their worktrees, what needs their attention, unread activity, a standup, tasks, \"where did I leave off\" — or whenever a PR, Jira issue or Slack thread comes up at all: check here first whether a worktree follows it and answer from the local cache. Not a route to GitHub, Jira or Slack: when the user wants a direct look, use those services' own tools."
 ---
 
 # worktree
