@@ -148,7 +148,7 @@ Narrow with `--unread`, `--source github` (or `jira`, `slack`, `tasks`, `links`)
 **Where is X?** `worktree resources list --all --json` lists every followed
 resource once, with the worktrees following it.
 
-**Which worktrees can go?** `worktree list --json --git`. A worktree is a candidate
+**Which worktrees can go?** `worktree ls --json --git`. A worktree is a candidate
 only when all of these hold:
 
 - `focus_resources` has at least one entry. A worktree with none has nothing to say

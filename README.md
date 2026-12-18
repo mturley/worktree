@@ -243,7 +243,7 @@ The CLI is designed for AI coding agents as much as for you.
   - tasks that are due soon or were just unblocked
 
   It reports facts, and you or the agent decide what needs a reply.
-- **Fast, safe reads.** `status`, `attention`, `activity`, `unread`, `list`, `info` and the other read commands read the local database directly. They need no server and no login, never write anything, and never contact GitHub, Jira or Slack (the few that do say so). `worktree status` shows whether the data is fresh and why it isn't.
+- **Fast, safe reads.** `status`, `attention`, `activity`, `unread`, `ls`, `info` and the other read commands read the local database directly. They need no server and no login, never write anything, and never contact GitHub, Jira or Slack (the few that do say so). `worktree status` shows whether the data is fresh and why it isn't.
 - **Predictable output.** Every `--json` output is an object with a `schema_version`. Exit codes are consistent: 0 for success, 1 for nothing found, 2 for an error. Nothing prints ANSI colors when piped.
 - **Agent changes are labelled.** Agent changes to tasks are recorded as the agent's, and can notify you. The agent sees your notes, your draft review comments and the PR's review threads, so it can pick up where you left off.
 
@@ -281,7 +281,7 @@ The CLI covers everything the UI does with worktrees, resources and tasks, and e
 | Command | What it does |
 |---|---|
 | `worktree add <branch \| PR \| URL>` | Create a worktree |
-| `worktree list` | List worktrees (marking any open in cmux) |
+| `worktree ls` | List worktrees (marking any open in cmux) |
 | `worktree cd [name]` | Jump to a worktree by directory name or branch (no name: back to the main checkout) |
 | `worktree info [path]` | Show a worktree's environment and resources |
 | `worktree open [--github \| --jira]` | Open the worktree in your editor, or its PR or Jira issue in the browser |

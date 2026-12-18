@@ -183,14 +183,14 @@ func TestShellFunctionCdAndPassthrough(t *testing.T) {
 				t.Fatal(err)
 			}
 			bin := fakeWorktreeBin(t, target)
-			script := ShellRC{Shell: sh}.snippet() + "\nworktree cd x; pwd; worktree list; wt cd --help; wt status\n"
+			script := ShellRC{Shell: sh}.snippet() + "\nworktree cd x; pwd; worktree ls; wt cd --help; wt status\n"
 			c := exec.Command(shPath, append(hermeticShellArgs(sh), script)...)
 			c.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "_WORKTREE_CHPWD_REGISTERED=")
 			out, err := c.CombinedOutput()
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			want := "INFO\n" + target + "\nPASS:list\nusage\nPASS:status\n"
+			want := "INFO\n" + target + "\nPASS:ls\nusage\nPASS:status\n"
 			if string(out) != want {
 				t.Fatalf("got:\n%s\nwant:\n%s", out, want)
 			}

@@ -14,22 +14,23 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var listCmd = &cobra.Command{
-	Use:     "list",
+var lsCmd = &cobra.Command{
+	Use:     "ls",
+	Aliases: []string{"list"},
 	Short:   "List all managed worktrees",
 	GroupID: "worktree",
-	RunE:    runList,
+	RunE:    runLs,
 }
 
 var (
-	worktreeListJSON bool
-	worktreeListGit  bool
+	worktreeLsJSON bool
+	worktreeLsGit  bool
 )
 
 func init() {
-	listCmd.Flags().BoolVar(&worktreeListJSON, "json", false, "machine-readable JSON output")
-	listCmd.Flags().BoolVar(&worktreeListGit, "git", false, "with --json, add each on-disk worktree's git state (runs git per worktree)")
-	rootCmd.AddCommand(listCmd)
+	lsCmd.Flags().BoolVar(&worktreeLsJSON, "json", false, "machine-readable JSON output")
+	lsCmd.Flags().BoolVar(&worktreeLsGit, "git", false, "with --json, add each on-disk worktree's git state (runs git per worktree)")
+	rootCmd.AddCommand(lsCmd)
 }
 
 // openInCmux reports, for each path, whether a cmux workspace is open in it.
@@ -49,8 +50,8 @@ func openInCmux(paths []string) map[string]bool {
 	return out
 }
 
-// listWorktreeJSON is one worktrees[] entry of `list --json`.
-type listWorktreeJSON struct {
+// lsWorktreeJSON is one worktrees[] entry of `ls --json`.
+type lsWorktreeJSON struct {
 	webui.WorktreeSummary
 	Name string `json:"name"` // the directory's base name
 	// Shadow the summary's own: mapped through resourceItem so updated_at
@@ -61,7 +62,7 @@ type listWorktreeJSON struct {
 	Git              *gitState        `json:"git,omitempty"`
 }
 
-func runListJSON(cmd *cobra.Command, conn *sql.DB) error {
+func runLsJSON(cmd *cobra.Command, conn *sql.DB) error {
 	srv, err := headlessServer(conn)
 	if err != nil {
 		return err
@@ -75,7 +76,7 @@ func runListJSON(cmd *cobra.Command, conn *sql.DB) error {
 		paths = append(paths, s.Path)
 	}
 	open := openInCmux(paths)
-	out := make([]listWorktreeJSON, 0, len(summaries))
+	out := make([]lsWorktreeJSON, 0, len(summaries))
 	for _, s := range summaries {
 		meta := metaTimes(conn, s.Path)
 		items := func(ds []webui.ResourceDTO) ([]map[string]any, error) {
@@ -97,14 +98,14 @@ func runListJSON(cmd *cobra.Command, conn *sql.DB) error {
 		if err != nil {
 			return err
 		}
-		item := listWorktreeJSON{
+		item := lsWorktreeJSON{
 			WorktreeSummary:  s,
 			Name:             filepath.Base(s.Path),
 			FocusResources:   focus,
 			RelatedResources: related,
 			OpenInCmux:       open[s.Path],
 		}
-		if worktreeListGit && s.OnDisk {
+		if worktreeLsGit && s.OnDisk {
 			if g, ok := readGitState(s.Path); ok {
 				item.Git = &g
 			}
@@ -114,15 +115,15 @@ func runListJSON(cmd *cobra.Command, conn *sql.DB) error {
 	return printJSON(cmd.OutOrStdout(), map[string]any{"worktrees": out})
 }
 
-func runList(cmd *cobra.Command, args []string) error {
+func runLs(cmd *cobra.Command, args []string) error {
 	conn, err := wdb.OpenRead()
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 
-	if worktreeListJSON {
-		return runListJSON(cmd, conn)
+	if worktreeLsJSON {
+		return runLsJSON(cmd, conn)
 	}
 
 	entries, err := registry.List(conn)

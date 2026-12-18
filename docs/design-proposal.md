@@ -18,7 +18,7 @@ A Go-based CLI for managing git worktrees with GitHub/Jira integration and optio
 
 | Feature | Notes |
 |---------|-------|
-| **Worktree registry** | DB-backed discovery: `worktree list` reads `worktrees` table; `worktree cleanup` reconciles disk vs DB (orphans, stale) |
+| **Worktree registry** | DB-backed discovery: `worktree ls` reads `worktrees` table; `worktree cleanup` reconciles disk vs DB (orphans, stale) |
 | **PR worktree workflow** | Accept PR number or URL, fetch metadata, find/create worktree, register in DB |
 | **Branch worktree workflow** | Accept branch name, create from upstream/main or origin/main |
 | **Path-based open** | Accept existing worktree path directly |
@@ -74,7 +74,7 @@ worktree <path>                             # open existing worktree
 ```
 worktree info [<path>]                      # show worktree info (default: current dir)
 worktree info [<path>] --json              # machine-readable, includes cached resource state
-worktree list                               # list worktrees from DB
+worktree ls                                 # list worktrees from DB
 worktree cleanup                            # reconcile disk vs DB (remove orphans, stale entries)
 worktree delete [<path>]                    # remove worktree + cleanup
 worktree ports                              # show/manage port allocations (DB-backed)

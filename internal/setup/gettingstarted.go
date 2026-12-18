@@ -45,7 +45,7 @@ func GettingStarted(configPath string, uiCfg config.UIConfig, color bool) string
 	fmt.Fprintf(&b, "     Each one gets its own directory under ~/.worktrees/<repo>/, its own\n")
 	fmt.Fprintf(&b, "     port range and kubeconfig, and shows up in the web UI.\n\n")
 	fmt.Fprintf(&b, "  3. See what you have and move between worktrees:\n")
-	fmt.Fprintf(&b, "       %s         every worktree\n", cmd("wt list"))
+	fmt.Fprintf(&b, "       %s           every worktree\n", cmd("wt ls"))
 	fmt.Fprintf(&b, "       %s  a worktree's branch, ports, PR and Jira issue\n", cmd("wt info [path]"))
 	fmt.Fprintf(&b, "                       (the current one when you leave out the path)\n")
 	fmt.Fprintf(&b, "       %s    cd into a worktree by directory name or branch\n", cmd("wt cd [name]"))

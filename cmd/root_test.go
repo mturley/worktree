@@ -132,7 +132,7 @@ func TestCdHintOffersWtCd(t *testing.T) {
 }
 
 // Not parallel: swaps os.Stdout and the ui color switch.
-func TestListOutputHasNoEscapesWhenPiped(t *testing.T) {
+func TestLsOutputHasNoEscapesWhenPiped(t *testing.T) {
 	t.Setenv("WORKTREE_DB", filepath.Join(t.TempDir(), "w.db"))
 	t.Setenv("NO_COLOR", "")
 	conn, err := wdb.Open()
@@ -156,7 +156,7 @@ func TestListOutputHasNoEscapesWhenPiped(t *testing.T) {
 	t.Cleanup(func() { os.Stdout = oldStdout; ui.SetColor(true) })
 
 	rootCmd.PersistentPreRun(rootCmd, nil)
-	runErr := runList(listCmd, nil)
+	runErr := runLs(lsCmd, nil)
 	w.Close()
 	os.Stdout = oldStdout
 	out, _ := io.ReadAll(r)
@@ -164,10 +164,10 @@ func TestListOutputHasNoEscapesWhenPiped(t *testing.T) {
 		t.Fatal(runErr)
 	}
 	if !bytes.Contains(out, []byte("repo")) {
-		t.Fatalf("list printed no entries: %q", out)
+		t.Fatalf("ls printed no entries: %q", out)
 	}
 	if bytes.Contains(out, []byte("\x1b[")) {
-		t.Fatalf("piped list output has ANSI escapes: %q", out)
+		t.Fatalf("piped ls output has ANSI escapes: %q", out)
 	}
 }
 
@@ -183,7 +183,7 @@ func TestHelpHasNoEscapesWhenPiped(t *testing.T) {
 	}{
 		{"piped", nil, []string{"--help"}},
 		{"NO_COLOR", []string{"NO_COLOR=1"}, []string{"--help"}},
-		{"subcommand", nil, []string{"list", "--help"}},
+		{"subcommand", nil, []string{"ls", "--help"}},
 		{"bad flag", nil, []string{"--nope"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -205,7 +205,7 @@ func TestErrorsPrintOnce(t *testing.T) {
 		want string
 	}{
 		{"status", []string{"status"}, wdb.ErrNoDatabase.Error()},
-		{"list", []string{"list"}, wdb.ErrNoDatabase.Error()},
+		{"ls", []string{"ls"}, wdb.ErrNoDatabase.Error()},
 		{"info", []string{"info", "/nope"}, wdb.ErrNoDatabase.Error()},
 		{"jira", []string{"jira", "/nope"}, wdb.ErrNoDatabase.Error()},
 		{"ports", []string{"ports"}, wdb.ErrNoDatabase.Error()},
