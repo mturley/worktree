@@ -62,15 +62,14 @@ export function useActivityPanel(opts: {
    * panel renders no Unreads only / Humans only / Include archived row of its
    * own and puts the last two in its controls. Omitted (/mini), the panel
    * keeps its own state and its own in-panel switches.
+   *
+   * The two are one unit so a page cannot pass one without the other:
+   * `resourceKeys` is `matchingKeys`' result, where undefined means "a key
+   * filter is on but its resources have not loaded" and holds the feed loading
+   * forever if it is merely forgotten. null is no key filter; the keys, where
+   * [] is a filter that matches nothing, show an empty feed.
    */
-  filters?: PageFilters
-  /**
-   * `matchingKeys`' result for `filters`, required with it: null (no key filter), undefined
-   * (a key filter is on but its resources have not loaded: hold the feed and
-   * report loading) or the keys, where [] is a filter that matches nothing
-   * and shows an empty feed.
-   */
-  resourceKeys?: string[] | null
+  page?: { filters: PageFilters; resourceKeys: string[] | null | undefined }
 }): {
   controls: ReactNode
   render: (top?: ReactNode, headerStyle?: CSSProperties) => ReactNode
@@ -94,12 +93,12 @@ export function useActivityPanel(opts: {
   const [archived, setArchived] = opts.archived ?? ownArchived
   // The page's, when it passes one; /mini's own otherwise.
   const ownFilters = usePageFilters({ archived: [archived, setArchived] })
-  const external = opts.filters !== undefined
-  const filters = opts.filters ?? ownFilters
+  const external = opts.page !== undefined
+  const filters = opts.page?.filters ?? ownFilters
   const { humansOnly, setHumansOnly } = filters
   // Only a page that passes its own filters has any (matchingKeys' result,
   // where undefined is "not loaded"); /mini's never narrow by resource.
-  const resourceKeys = external ? opts.resourceKeys : null
+  const resourceKeys = opts.page ? opts.page.resourceKeys : null
   // The same cached query the Resources tab uses.
   const allResources = useAllResources()
   const tlResult = useGlobalTimeline(

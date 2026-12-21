@@ -103,8 +103,7 @@ export function HomePage() {
     search: { terms: search.terms, debouncedQ: search.debouncedQ, queryText },
     select: "route",
     archived: [archived, setArchived],
-    filters,
-    resourceKeys,
+    page: { filters, resourceKeys },
   })
   // The cards and "via" matches are narrowed by the same type and keys; not
   // while the keys are still loading, when they keep every card of the type.

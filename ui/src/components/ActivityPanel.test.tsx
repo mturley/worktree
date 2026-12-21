@@ -152,7 +152,7 @@ describe("useActivityPanel with the page's filters", () => {
       const archived = useState(false)
       const filters = usePageFilters({ archived })
       const activity = useActivityPanel({
-        unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select: "route", archived, filters, resourceKeys: null,
+        unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select: "route", archived, page: { filters, resourceKeys: null },
       })
       return activity.render()
     }
@@ -166,7 +166,7 @@ describe("useActivityPanel with the page's filters", () => {
   it("holds the feed (no fetch of the unfiltered one) while the keys are unknown, and sends nothing for none", () => {
     function Page({ keys }: { keys: string[] | null | undefined }) {
       const filters = usePageFilters()
-      const activity = useActivityPanel({ unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select: "route", filters, resourceKeys: keys })
+      const activity = useActivityPanel({ unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select: "route", page: { filters, resourceKeys: keys } })
       return activity.render()
     }
     const qc = new QueryClient()
