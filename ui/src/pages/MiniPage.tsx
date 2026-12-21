@@ -18,6 +18,7 @@ import { TaskList } from "../components/tasks/TaskList"
 import { TaskListToolbar } from "../components/tasks/TaskListToolbar"
 import { useMacDropdownView } from "../hooks/useMacDropdownView"
 import { useResourcesView } from "../hooks/useResourcesView"
+import { EMPTY_FILTER } from "../lib/resourceListFilter"
 import { useSearchQuery } from "../hooks/useSearchQuery"
 import { useSeeEverything } from "../hooks/useSeeEverything"
 import { useTaskListPrefs } from "../hooks/useTaskListPrefs"
@@ -123,7 +124,7 @@ export function MiniPage() {
     select: "details",
   })
   // For suggestions only: the Resources tab is the full UI's.
-  const resourcesView = useResourcesView(unreadOnly, search.terms)
+  const resourcesView = useResourcesView(unreadOnly, search.terms, null, EMPTY_FILTER)
   // The same query (and cache entry) the Tasks tab's list uses.
   const tasks = useTasks(ALL_TASKS, { completed: prefs.showCompleted, archived: prefs.includeArchived })
   useMacDropdownView(expanded)

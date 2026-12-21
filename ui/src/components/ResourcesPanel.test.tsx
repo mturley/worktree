@@ -5,12 +5,12 @@ import { MantineProvider } from "@mantine/core"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { AllResourceDTO } from "../api/types"
 import { api } from "../api/client"
-import { useResourcesView } from "../hooks/useResourcesView"
+import { useLocalResourcesView } from "../hooks/useResourcesView"
 import { ResourcesPanel, ResourcesTabControls } from "./ResourcesPanel"
 import { parseResourceKey } from "../lib/resourceKey"
 
 function Harness({ unreadOnly }: { unreadOnly: boolean }) {
-  const view = useResourcesView(unreadOnly)
+  const view = useLocalResourcesView(unreadOnly)
   return <ResourcesPanel view={view} top={<ResourcesTabControls view={view} />} />
 }
 

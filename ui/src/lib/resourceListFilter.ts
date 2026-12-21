@@ -1,4 +1,4 @@
-import type { AllResourceDTO } from "../api/types"
+import type { AllResourceDTO, ResourceDTO } from "../api/types"
 import { jiraStatusColor } from "./statusColors"
 import { hasUnread } from "./unread"
 
@@ -51,7 +51,6 @@ export const MINE_TYPE = "mine"
  * AND mine). An empty group does not narrow.
  */
 export interface ResourceFilter {
-  type: string | null
   prStates: string[]
   prConditions: string[]
   jiraStatuses: string[]
@@ -60,10 +59,10 @@ export interface ResourceFilter {
 }
 
 export const EMPTY_FILTER: ResourceFilter = {
-  type: null, prStates: [], prConditions: [], jiraStatuses: [], slackChannels: [], mine: false,
+  prStates: [], prConditions: [], jiraStatuses: [], slackChannels: [], mine: false,
 }
 
-function prCondition(r: AllResourceDTO, c: string): boolean {
+function prCondition(r: AllResourceDTO | ResourceDTO, c: string): boolean {
   switch (c) {
     case "ci_failure": return (r.ci_status ?? "").toLowerCase() === "failure"
     case "ci_pending": return (r.ci_status ?? "").toLowerCase() === "pending"
@@ -80,11 +79,11 @@ function anyOf<T>(selected: T[], test: (v: T) => boolean): boolean {
   return selected.length === 0 || selected.some(test)
 }
 
-export function matchesFilter(r: AllResourceDTO, f: ResourceFilter, unreadOnly: boolean): boolean {
-  if (unreadOnly && !hasUnread(r)) return false
-  if (f.type === null) return true
-  if (f.type === MINE_TYPE) return (r.type === "pr" || r.type === "jira") && Boolean(r.mine)
-  if (r.type !== f.type) return false
+/** The type and subfilter half of the filter: unread state and search are not part of it. */
+export function matchesSubFilter(r: AllResourceDTO | ResourceDTO, type: string | null, f: ResourceFilter): boolean {
+  if (type === null) return true
+  if (type === MINE_TYPE) return (r.type === "pr" || r.type === "jira") && Boolean(r.mine)
+  if (r.type !== type) return false
   switch (r.type) {
     case "pr":
       return anyOf(f.prStates, (s) => (r.state ?? "").toUpperCase() === s)
@@ -97,6 +96,10 @@ export function matchesFilter(r: AllResourceDTO, f: ResourceFilter, unreadOnly: 
     default:
       return true
   }
+}
+
+export function matchesFilter(r: AllResourceDTO, type: string | null, f: ResourceFilter, unreadOnly: boolean): boolean {
+  return (!unreadOnly || hasUnread(r)) && matchesSubFilter(r, type, f)
 }
 
 /** The distinct values present, for the subfilters built from the data. */

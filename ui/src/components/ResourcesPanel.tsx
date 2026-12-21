@@ -66,13 +66,14 @@ function toggled(list: string[], v: string): string[] {
 }
 
 /** The selected type's own filters, from its states and the data present. */
-function SubFilters({ all, filter, onChange }: {
+function SubFilters({ all, type, filter, onChange }: {
   all: AllResourceDTO[]
+  type: string | null
   filter: ResourceFilter
   onChange: (f: ResourceFilter) => void
 }) {
   const sep = <Divider orientation="vertical" />
-  if (filter.type === "pr") {
+  if (type === "pr") {
     return (
       <Group gap={4} wrap="wrap" data-testid="resource-subfilters">
         {PR_STATES.map((s) => (
@@ -89,7 +90,7 @@ function SubFilters({ all, filter, onChange }: {
       </Group>
     )
   }
-  if (filter.type === "jira") {
+  if (type === "jira") {
     const statuses = distinctValues(all, "jira", (r) => r.status)
     return (
       <Group gap={4} wrap="wrap" data-testid="resource-subfilters">
@@ -103,7 +104,7 @@ function SubFilters({ all, filter, onChange }: {
       </Group>
     )
   }
-  if (filter.type === "slack") {
+  if (type === "slack") {
     const channels = distinctValues(all, "slack", (r) => r.channel_name)
     if (channels.length === 0) return null
     return (
@@ -182,7 +183,7 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
   /** Pins the controls at the top of a scrolling column; see pinnedStyle. */
   headerStyle?: React.CSSProperties
 }) {
-  const { query: q, all, shown, filter, setFilter, unreadOnly, terms } = view
+  const { query: q, all, shown, type, setType, filter, setFilter, unreadOnly, terms } = view
   const presentTypes = useMemo(() => new Set(all.map((r) => r.type)), [all])
 
   const controls = (
@@ -198,15 +199,15 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
           <Toggle
             key={t.type}
             icon={t.icon}
-            active={filter.type === t.type}
+            active={type === t.type}
             // All-or-one; switching type drops the old type's subfilters.
-            onClick={() => setFilter(filter.type === t.type ? EMPTY_FILTER : { ...EMPTY_FILTER, type: t.type })}
+            onClick={() => { setType(type === t.type ? null : t.type); setFilter(EMPTY_FILTER) }}
           >
             {t.label}
           </Toggle>
         ))}
       </Group>
-      <SubFilters all={all} filter={filter} onChange={setFilter} />
+      <SubFilters all={all} type={type} filter={filter} onChange={setFilter} />
       {searchSummary}
     </Stack>
   )
@@ -223,7 +224,7 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
     )
   } else if (!q.data) {
     body = <Center py="md"><Loader size="sm" /></Center>
-  } else if (shown.length === 0 && all.length > 0 && (terms.length > 0 || unreadOnly || filter.type !== null)) {
+  } else if (shown.length === 0 && all.length > 0 && (terms.length > 0 || unreadOnly || type !== null)) {
     // The "0 resources match your search/filters" or "with unread events"
     // line above says it.
     body = null

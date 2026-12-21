@@ -42,7 +42,7 @@ import { cmuxPositions, sortWorktrees } from "../lib/worktreeSort"
 import { filterWorktreeBySources, matchesSources } from "../lib/sourceFilter"
 import { filterWorktreeByUnread } from "../lib/unreadCardFilter"
 import { ResourcesPanel, ResourcesTabControls } from "../components/ResourcesPanel"
-import { useResourcesView } from "../hooks/useResourcesView"
+import { useLocalResourcesView } from "../hooks/useResourcesView"
 import { ChooseWorktreeModal } from "../components/ChooseWorktreeModal"
 import { CrossHoverProvider } from "../components/CrossHoverContext"
 import { useTasksPanel } from "../components/tasks/TasksSection"
@@ -71,7 +71,7 @@ export function HomePage() {
   const search = useSearchQuery()
   // The one spelling of the query every empty state quotes.
   const queryText = search.q.trim()
-  const resourcesView = useResourcesView(unreadOnly, search.terms)
+  const resourcesView = useLocalResourcesView(unreadOnly, search.terms)
   // The same cached query the Resources tab uses.
   const allResources = useAllResources()
   const wts = useWorktrees()
@@ -224,7 +224,7 @@ export function HomePage() {
   // tab has its own.
   const sourcesOn = sources.length > 0
   const activityFiltered = activity.filtered
-  const resourcesFiltered = resourcesView.filter.type !== null
+  const resourcesFiltered = resourcesView.type !== null
   // Everything that narrows the page, and the one way back (Esc, and every
   // narrowing line's link): see NarrowingContext.
   const narrowing = useMemo(() => ({
@@ -234,6 +234,7 @@ export function HomePage() {
     clearAll: () => {
       everything.seeEverything()
       activity.clearFilters() // clears the event types with it (useActivityFilter)
+      resourcesView.setType(null)
       resourcesView.setFilter(EMPTY_FILTER)
     },
   }), [search.terms, unreadOnly, activityFiltered, resourcesFiltered, everything, activity.clearFilters, resourcesView])
