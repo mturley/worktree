@@ -169,6 +169,7 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
         onChange={(t) => { setType(t); setFilter(EMPTY_FILTER) }}
         extra={[MINE_TYPE, "link"]}
         hideLink={!presentTypes.has("link")}
+        wrap
       />
       <SubFilters all={all} type={type} filter={filter} onChange={setFilter} />
       {searchSummary}

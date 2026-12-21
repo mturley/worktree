@@ -9,9 +9,11 @@ import type { TimelineEvent } from "../api/types"
 const mocks = vi.hoisted(() => ({
   events: [] as TimelineEvent[],
   pick: null as { id: number; title: string; paths: string[] } | null,
+  timelineArgs: [] as unknown[][],
 }))
 vi.mock("../hooks/useTimeline", () => ({
-  useGlobalTimeline: () => ({
+  useGlobalTimeline: (...args: unknown[]) => ({
+    ...(mocks.timelineArgs.push(args), {}),
     events: mocks.events, isLoading: false, error: null, hasMore: false, loadMore: () => {}, loadingMore: false,
   }),
 }))
@@ -50,6 +52,7 @@ beforeEach(() => {
   window.localStorage.clear()
   window.sessionStorage.clear()
   mocks.events = []
+  mocks.timelineArgs = []
   vi.spyOn(api, "cmux").mockResolvedValue({ available: false })
   vi.spyOn(api, "tasks").mockResolvedValue([])
   vi.spyOn(api, "allResources").mockResolvedValue([])
@@ -138,5 +141,18 @@ describe("useActivityPanel: a task picked in search", () => {
     await pick("details", ["/wt/foo"], "/mini")
     expect(window.location.pathname).toBe("/mini")
     expect(window.location.search).toBe("?task=12")
+  })
+})
+
+describe("the Tasks source", () => {
+  it("narrows the timeline query to task events", async () => {
+    vi.spyOn(api, "watchers").mockResolvedValue({ watchers: [], polling: false })
+    const user = userEvent.setup()
+    wrap("details")
+    const sourcesOf = (call: unknown[]) => call[1]
+    expect(sourcesOf(mocks.timelineArgs.at(-1)!)).toEqual([])
+    await user.click(await screen.findByRole("button", { name: /tasks/i }))
+    // "task" is the resource_types value the server filters task events on.
+    expect(sourcesOf(mocks.timelineArgs.at(-1)!)).toEqual(["task"])
   })
 })

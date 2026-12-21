@@ -73,7 +73,7 @@ function WatcherStatusLabel({ status, now }: { status?: WatcherStatus; now: Date
  * This one component is rendered by the activity list, the Filters dropdown
  * and the Resources tab, over the same value.
  */
-export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], hideLink }: {
+export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], hideLink, wrap = false }: {
   value: string | null
   onChange: (t: string | null) => void
   /** Show each source's "(3m ago)" and its error mark. Activity list only. */
@@ -82,6 +82,8 @@ export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], hi
   extra?: string[]
   /** Hide "link" unless some resource has that type (the Resources tab's rule). */
   hideLink?: boolean
+  /** Let the buttons wrap onto further lines. Off by default: the activity list keeps one row. */
+  wrap?: boolean
 }) {
   const { data } = useWatchers()
   // A minute is enough for "Nm ago"; a per-second tick would re-render the
@@ -91,7 +93,7 @@ export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], hi
   const types = [...BRANDS, ...extra].filter((t) => !(hideLink && t === "link"))
 
   return (
-    <Group gap={4} wrap="wrap">
+    <Group gap={4} wrap={wrap ? "wrap" : "nowrap"}>
       {types.map((type) => (
         <Toggle
           key={type}

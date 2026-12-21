@@ -113,3 +113,14 @@ describe("ResourceTypeFilter", () => {
     expect(labels()).toEqual(["GitHub", "Jira", "Slack"])
   })
 })
+
+describe("ResourceTypeFilter wrapping", () => {
+  it("keeps one row unless asked to wrap", () => {
+    const flexWrap = (el: HTMLElement) => getComputedStyle(el.parentElement!).getPropertyValue("--group-wrap")
+    const { unmount } = wrap(<ResourceTypeFilter value={null} onChange={vi.fn()} />)
+    expect(flexWrap(screen.getByRole("button", { name: /github/i }))).toBe("nowrap")
+    unmount()
+    wrap(<ResourceTypeFilter value={null} onChange={vi.fn()} wrap />)
+    expect(flexWrap(screen.getByRole("button", { name: /github/i }))).toBe("wrap")
+  })
+})
