@@ -259,6 +259,33 @@ func TestTimelineTaskEventsFilters(t *testing.T) {
 	}
 }
 
+// TestTimelineTaskEventsResourceKeys: a `resources=` key filter admits task
+// events only when it names a task key.
+func TestTimelineTaskEventsResourceKeys(t *testing.T) {
+	t.Parallel()
+	f := taskFeedFixture(t)
+	insertEvent(t, f.s.DB, "e1", tts(1), "github", "pr_comment", "c", "pr", "o/r#1", "u1")
+	a := insertTaskEvent(t, f.s.DB, f.alpha.ID, tts(2), tasks.EventTaskStateChanged, tasks.ActorUser, "")
+	pr := "resources=pr:" + url.QueryEscape("o/r#1")
+	task := "task:" + strconv.FormatInt(f.alpha.ID, 10)
+	for _, feed := range []struct {
+		name string
+		get  func(*testing.T, string) timelineResponse
+	}{{"home", f.home}, {"worktree", f.worktree}} {
+		cases := map[string]string{
+			pr:                  "e1",
+			"resources=" + task: a,
+			pr + "," + task:     a + ",e1",
+			"resources=pr:nope": "",
+		}
+		for q, want := range cases {
+			if got := joinIDs(feed.get(t, q).Events); got != want {
+				t.Errorf("%s %s = %s, want %s", feed.name, q, got, want)
+			}
+		}
+	}
+}
+
 func TestTimelineTaskEventsUnread(t *testing.T) {
 	t.Parallel()
 	f := taskFeedFixture(t)
