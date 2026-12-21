@@ -484,6 +484,9 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 			return nil, err
 		}
 	}
+	if tq.include {
+		tq.taskIDs = narrowTaskIDs(tq.taskIDs, q.ResourceKeys)
+	}
 	// Every non-deleted task's events, whatever `archived` says: archived
 	// only governs watcher events.
 	return s.mergeTaskEvents(out, tq)
@@ -493,12 +496,43 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 // to, and the `resource_types` value that selects them.
 const taskResourceType = "task"
 
+// taskKeyIDs returns the task ids named by the "task:<id>" entries of a
+// resource-key filter. An entry whose id is not a number names no task.
+func taskKeyIDs(keys []string) []int64 {
+	ids := []int64{}
+	for _, k := range keys {
+		if rest, ok := strings.CutPrefix(k, taskResourceType+":"); ok {
+			if id, err := strconv.ParseInt(rest, 10, 64); err == nil {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
 // taskKeysSelected reports whether a resource-key filter lets task events
-// through: no filter does, otherwise only a key of the task type.
+// through: no filter does, otherwise only when it names at least one task.
 func taskKeysSelected(keys []string) bool {
-	return len(keys) == 0 || slices.ContainsFunc(keys, func(k string) bool {
-		return strings.HasPrefix(k, taskResourceType+":")
-	})
+	return len(keys) == 0 || len(taskKeyIDs(keys)) > 0
+}
+
+// narrowTaskIDs applies a resource-key filter to the scope's task ids (nil =
+// every task): only the tasks the keys name, and only those in scope.
+func narrowTaskIDs(scope []int64, keys []string) []int64 {
+	if len(keys) == 0 {
+		return scope
+	}
+	named := taskKeyIDs(keys)
+	if scope == nil {
+		return named
+	}
+	out := []int64{}
+	for _, id := range scope {
+		if slices.Contains(named, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // taskEventsSelected reports whether the source and event-type filters let
@@ -826,6 +860,7 @@ func (s *Server) worktreeTimeline(q TimelineQuery) ([]TimelineEvent, error) {
 		if tq.taskIDs, err = tasks.ScopeTaskIDs(s.DB, scope); err != nil {
 			return nil, err
 		}
+		tq.taskIDs = narrowTaskIDs(tq.taskIDs, q.ResourceKeys)
 	}
 	return s.mergeTaskEvents(out, tq)
 }

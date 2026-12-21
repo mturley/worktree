@@ -266,17 +266,25 @@ func TestTimelineTaskEventsResourceKeys(t *testing.T) {
 	f := taskFeedFixture(t)
 	insertEvent(t, f.s.DB, "e1", tts(1), "github", "pr_comment", "c", "pr", "o/r#1", "u1")
 	a := insertTaskEvent(t, f.s.DB, f.alpha.ID, tts(2), tasks.EventTaskStateChanged, tasks.ActorUser, "")
+	// beta links the PR, so it is in the worktree's scope too: a key naming
+	// alpha must not bring beta's events along.
+	b := insertTaskEvent(t, f.s.DB, f.beta.ID, tts(3), tasks.EventTaskStateChanged, tasks.ActorUser, "")
 	pr := "resources=pr:" + url.QueryEscape("o/r#1")
 	task := "task:" + strconv.FormatInt(f.alpha.ID, 10)
+	betaKey := "task:" + strconv.FormatInt(f.beta.ID, 10)
 	for _, feed := range []struct {
 		name string
 		get  func(*testing.T, string) timelineResponse
 	}{{"home", f.home}, {"worktree", f.worktree}} {
 		cases := map[string]string{
-			pr:                  "e1",
-			"resources=" + task: a,
-			pr + "," + task:     a + ",e1",
-			"resources=pr:nope": "",
+			pr:                                  "e1",
+			"resources=" + task:                 a,
+			pr + "," + task:                     a + ",e1",
+			"resources=" + betaKey:              b,
+			"resources=" + task + "," + betaKey: b + "," + a,
+			"resources=task:999999":             "",
+			"resources=task:nope":               "",
+			"resources=pr:nope":                 "",
 		}
 		for q, want := range cases {
 			if got := joinIDs(feed.get(t, q).Events); got != want {
