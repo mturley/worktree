@@ -16,3 +16,6 @@ ui/vite.config.d.ts
 pebble/build/
 pebble/test/c/test_main
 pebble/.lock-waf*
+
+# Isolated worktrees for in-progress work
+.worktrees/
