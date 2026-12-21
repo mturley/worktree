@@ -108,3 +108,8 @@ export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], hi
     </Group>
   )
 }
+
+/** A type's icon and label, for the Filters button, which leads with the selected type. */
+export function typeBrand(type: string): { label: string; icon: React.ReactNode } | undefined {
+  return TYPES[type]
+}

@@ -106,7 +106,7 @@ export function matchesFilter(r: AllResourceDTO, type: string | null, f: Resourc
 }
 
 /** The distinct values present, for the subfilters built from the data. */
-export function distinctValues(rs: AllResourceDTO[], type: string, pick: (r: AllResourceDTO) => string | undefined): string[] {
+export function distinctValues(rs: ResourceDTO[], type: string, pick: (r: ResourceDTO) => string | undefined): string[] {
   const set = new Set<string>()
   for (const r of rs) {
     if (r.type !== type) continue
