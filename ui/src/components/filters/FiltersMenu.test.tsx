@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
-import { render, cleanup, screen, fireEvent } from "@testing-library/react"
+import { render, cleanup, screen, fireEvent, within } from "@testing-library/react"
 import { MantineProvider } from "@mantine/core"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { FiltersMenu } from "./FiltersMenu"
 import { NarrowingContext } from "../search/NarrowingContext"
 import { makeFilters } from "./testFilters"
+import type { ResourceDTO } from "../../api/types"
 import { EMPTY_FILTER } from "../../lib/resourceListFilter"
 
 vi.mock("../../api/client", async (orig) => {
@@ -32,32 +33,38 @@ afterEach(cleanup)
 const prOn = makeFilters({ type: "pr", active: true, count: 1 })
 
 describe("FiltersMenu", () => {
-  it("heads three sections by what they narrow", async () => {
-    wrap(<FiltersMenu filters={prOn} all={[]} canArchive />)
+  it("lays each control under its own heading, in order", async () => {
+    const link = { type: "link" } as ResourceDTO
+    wrap(<FiltersMenu filters={prOn} all={[link]} canArchive />)
     await open()
-    for (const h of ["Worktrees, activity and resources", "Activity", "Resources"]) {
-      expect(screen.getByText(h)).toBeInTheDocument()
+    const at = (text: string) => screen.getByText(text)
+    // Scoped to the panel: the trigger is named for the selected type too.
+    const btn = (name: string) => within(screen.getByRole("dialog")).getByRole("button", { name })
+    const h1 = at("Worktrees, activity and resources")
+    const h2 = at("Activity")
+    const h3 = at("Resources")
+    const humans = screen.getByRole("switch", { name: "Humans only" })
+    const archived = screen.getByRole("switch", { name: "Include archived" })
+    const subs = screen.getByTestId("resource-subfilters")
+    const cats = screen.getByTestId("event-type-filter")
+    // The nodes in document order, which must be exactly this layout.
+    const layout: Node[] = [
+      h1, btn("GitHub"), btn("Jira"), btn("Slack"), subs,
+      h2, btn("Tasks"), cats, humans, archived,
+      h3, btn("My Stuff"), btn("Links"),
+    ]
+    for (let i = 1; i < layout.length; i++) {
+      const after = layout[i - 1].compareDocumentPosition(layout[i]) & Node.DOCUMENT_POSITION_FOLLOWING
+      expect(after, `item ${i} follows item ${i - 1}`).toBeTruthy()
     }
   })
 
-  it("renders all three headings with nothing selected, each with its own type buttons", async () => {
+  it("renders all three headings with nothing selected", async () => {
     wrap(<FiltersMenu filters={makeFilters()} all={[]} />)
     await open()
     for (const h of ["Worktrees, activity and resources", "Activity", "Resources"]) {
       expect(screen.getByText(h)).toBeInTheDocument()
     }
-    for (const n of ["GitHub", "Jira", "Slack", "Tasks", "My Stuff"]) {
-      expect(screen.getByRole("button", { name: n })).toBeInTheDocument()
-    }
-  })
-
-  it("puts the resource subfilters under the first heading, before Activity", async () => {
-    wrap(<FiltersMenu filters={prOn} all={[]} />)
-    await open()
-    const subs = screen.getByTestId("resource-subfilters")
-    const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(follows(screen.getByText("Worktrees, activity and resources"), subs)).toBe(true)
-    expect(follows(subs, screen.getByText("Activity"))).toBe(true)
   })
 
   it("is one single-select across the sections: Tasks writes the same setType", async () => {

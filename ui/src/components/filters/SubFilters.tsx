@@ -1,4 +1,4 @@
-import { Divider, Group, Text } from "@mantine/core"
+import { Divider, Group } from "@mantine/core"
 import type { AllResourceDTO, ResourceDTO } from "../../api/types"
 import {
   MINE_SUBFILTER_LABELS, PR_CONDITIONS, PR_STATES, distinctValues, type ResourceFilter,
@@ -10,20 +10,16 @@ function toggled(list: string[], v: string): string[] {
 }
 
 /** The selected type's own filters, from its states and the data present. */
-export function SubFilters({ all, type, filter, onChange, prefix }: {
+export function SubFilters({ all, type, filter, onChange }: {
   all: (AllResourceDTO | ResourceDTO)[]
   type: string | null
   filter: ResourceFilter
   onChange: (f: ResourceFilter) => void
-  /** A label before the toggles, naming what they narrow where two rows sit together. */
-  prefix?: string
 }) {
-  const lead = prefix ? <Text size="xs" c="dimmed">{prefix}</Text> : null
   const sep = <Divider orientation="vertical" />
   if (type === "pr") {
     return (
       <Group gap={4} wrap="wrap" data-testid="resource-subfilters">
-        {lead}
         {PR_STATES.map((s) => (
           <Toggle key={s.value} active={filter.prStates.includes(s.value)}
             onClick={() => onChange({ ...filter, prStates: toggled(filter.prStates, s.value) })}>{s.label}</Toggle>
@@ -42,7 +38,6 @@ export function SubFilters({ all, type, filter, onChange, prefix }: {
     const statuses = distinctValues(all, "jira", (r) => r.status)
     return (
       <Group gap={4} wrap="wrap" data-testid="resource-subfilters">
-        {lead}
         {statuses.map((s) => (
           <Toggle key={s} active={filter.jiraStatuses.includes(s)}
             onClick={() => onChange({ ...filter, jiraStatuses: toggled(filter.jiraStatuses, s) })}>{s}</Toggle>
@@ -58,7 +53,6 @@ export function SubFilters({ all, type, filter, onChange, prefix }: {
     if (channels.length === 0) return null
     return (
       <Group gap={4} wrap="wrap" data-testid="resource-subfilters">
-        {lead}
         {channels.map((c) => (
           <Toggle key={c} active={filter.slackChannels.includes(c)}
             onClick={() => onChange({ ...filter, slackChannels: toggled(filter.slackChannels, c) })}>#{c}</Toggle>
