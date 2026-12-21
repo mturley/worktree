@@ -1,12 +1,13 @@
-import { useMemo, type ReactNode } from "react"
+import { useMemo } from "react"
 import { ActionIcon, Alert, Button, Center, Group, Loader, NativeSelect, Stack, Text, Tooltip } from "@mantine/core"
 import { IconSortAscending, IconSortDescending } from "@tabler/icons-react"
 import type { ResourcesView } from "../hooks/useResourcesView"
 import {
-  EMPTY_FILTER, MINE_TYPE, hasResourceSortDirection, isResourceSortMode,
+  MINE_TYPE, hasResourceSortDirection, isResourceSortMode,
   type ResourceSortMode, type SortDir,
 } from "../lib/resourceListFilter"
 import { AllResourceRow } from "./AllResourceRow"
+import type { PageFilters } from "../hooks/usePageFilters"
 import { ResourceTypeFilter } from "./filters/ResourceTypeFilter"
 import { SubFilters } from "./filters/SubFilters"
 
@@ -34,18 +35,10 @@ const DEFAULT_DIR: Record<ResourceSortMode, SortDir> = {
  * right column's tab bar while this tab is active, as the worktree page does
  * with its tabs' controls; narrow, at the top of the panel.
  */
-export function ResourcesTabControls({ view, unreadToggle }: {
-  view: ResourcesView
-  /**
-   * The page's Unreads only switch: it narrows this list, and the Activity
-   * tab's toggle row, where it otherwise lives, is out of sight here.
-   */
-  unreadToggle?: ReactNode
-}) {
+export function ResourcesTabControls({ view }: { view: ResourcesView }) {
   const { mode, setMode, dir, setDir, query, all, shown, filtered } = view
   return (
     <Group gap="md" wrap="nowrap" align="center">
-      {unreadToggle}
       <Group gap={6} wrap="nowrap" align="center">
         <NativeSelect
           size="xs"
@@ -79,13 +72,14 @@ export function ResourcesTabControls({ view, unreadToggle }: {
 
 /**
  * The home page's Resources tab: every resource any worktree follows, once
- * each, filterable. The type toggles are all-or-one like the Activity source
- * toggles; picking one opens that type's own filters, and switching type
- * clears them. The global unread-only toggle narrows it too. Sorting lives in
- * ResourcesTabControls; the state is the page's (useResourcesView).
+ * each, filterable. The type toggles and the type's own filters are the
+ * page's shared filter state (the same one the Filters dropdown and the
+ * Activity list edit); the global unread-only toggle narrows it too. Sorting
+ * lives in ResourcesTabControls; the list is the page's (useResourcesView).
  */
-export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
+export function ResourcesPanel({ view, filters, headerStyle, top, searchSummary }: {
   view: ResourcesView
+  filters: PageFilters
   /** Rendered first inside the (pinned) header: the tab bar wide, the sort row narrow. */
   top?: React.ReactNode
   /** The "N resources match your search" line, directly above the results while searching. */
@@ -93,7 +87,8 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
   /** Pins the controls at the top of a scrolling column; see pinnedStyle. */
   headerStyle?: React.CSSProperties
 }) {
-  const { query: q, all, shown, type, setType, filter, setFilter, unreadOnly, terms } = view
+  const { query: q, all, shown, unreadOnly, terms } = view
+  const { type, setType, sub, setSub } = filters
   const presentTypes = useMemo(() => new Set(all.map((r) => r.type)), [all])
 
   const controls = (
@@ -107,12 +102,12 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
       <ResourceTypeFilter
         value={type}
         // All-or-one; switching type drops the old type's subfilters.
-        onChange={(t) => { setType(t); setFilter(EMPTY_FILTER) }}
+        onChange={setType}
         extra={[MINE_TYPE, "link"]}
         hideLink={!presentTypes.has("link")}
         wrap
       />
-      <SubFilters all={all} type={type} filter={filter} onChange={setFilter} />
+      <SubFilters all={all} type={type} filter={sub} onChange={setSub} />
       {searchSummary}
     </Stack>
   )

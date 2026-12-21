@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
+import { useState } from "react"
 import { render, cleanup, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MantineProvider } from "@mantine/core"
@@ -20,6 +21,7 @@ vi.mock("../hooks/useTimeline", () => ({
 
 import { useActivityPanel, type EventSelectMode } from "./ActivityPanel"
 import { api } from "../api/client"
+import { usePageFilters } from "../hooks/usePageFilters"
 
 function Host({ select }: { select: EventSelectMode }) {
   const activity = useActivityPanel({ unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select })
@@ -141,6 +143,48 @@ describe("useActivityPanel: a task picked in search", () => {
     await pick("details", ["/wt/foo"], "/mini")
     expect(window.location.pathname).toBe("/mini")
     expect(window.location.search).toBe("?task=12")
+  })
+})
+
+describe("useActivityPanel with the page's filters", () => {
+  it("leaves the toggles row out and puts Humans only and Include archived in the controls", () => {
+    function Page() {
+      const archived = useState(false)
+      const filters = usePageFilters({ archived })
+      const activity = useActivityPanel({
+        unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select: "route", archived, filters, resourceKeys: null,
+      })
+      return activity.render()
+    }
+    render(<QueryClientProvider client={new QueryClient()}><MantineProvider><TaskModalProvider><Page /></TaskModalProvider></MantineProvider></QueryClientProvider>)
+    expect(document.querySelector("[data-activity-toggles]")).toBeNull()
+    const controls = within(screen.getByTestId("activity-controls"))
+    expect(controls.getByRole("switch", { name: "Humans only" })).toBeInTheDocument()
+    expect(controls.getByRole("switch", { name: "Include archived" })).toBeInTheDocument()
+  })
+
+  it("holds the feed (no fetch of the unfiltered one) while the keys are unknown, and sends nothing for none", () => {
+    function Page({ keys }: { keys: string[] | null | undefined }) {
+      const filters = usePageFilters()
+      const activity = useActivityPanel({ unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select: "route", filters, resourceKeys: keys })
+      return activity.render()
+    }
+    const qc = new QueryClient()
+    const wrapPage = (keys: string[] | null | undefined) => (
+      <QueryClientProvider client={qc}><MantineProvider><TaskModalProvider><Page keys={keys} /></TaskModalProvider></MantineProvider></QueryClientProvider>
+    )
+    mocks.events = [event]
+    const { rerender } = render(wrapPage(undefined))
+    // Held: the hook is asked for nothing, and the panel says it is loading.
+    expect(mocks.timelineArgs.at(-1)?.[6]).toEqual([])
+    expect(document.querySelector(".mantine-Loader-root")).not.toBeNull()
+    rerender(wrapPage([]))
+    expect(mocks.timelineArgs.at(-1)?.[6]).toEqual([])
+    expect(document.querySelector(".mantine-Loader-root")).toBeNull()
+    rerender(wrapPage(["pr:a"]))
+    expect(mocks.timelineArgs.at(-1)?.[6]).toEqual(["pr:a"])
+    rerender(wrapPage(null))
+    expect(mocks.timelineArgs.at(-1)?.[6]).toBeUndefined()
   })
 })
 

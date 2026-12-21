@@ -10,10 +10,11 @@ import { useIsWide } from "../hooks/useIsWide"
 import { useIsTall } from "../hooks/useIsTall"
 import { pinnedStyle } from "../lib/stickyList"
 import { WorktreeList } from "../components/WorktreeList"
-import { UnreadOnlyToggle } from "../components/UnreadOnlyToggle"
+import { FiltersBar } from "../components/filters/FiltersBar"
 import { useUnreadOnly } from "../hooks/useUnreadOnly"
 import { useUnreadOnlyHotkey } from "../hooks/useUnreadOnlyHotkey"
-import { useHumansOnly } from "../hooks/useHumansOnly"
+import { usePageFilters, matchingKeys } from "../hooks/usePageFilters"
+import { scopeOf } from "../lib/pageFilters"
 import { usePublishEscLeaves } from "../lib/escapeHint"
 import { useRecentsStripChrome } from "../lib/recentsStrip"
 import { homeWorktreeHref, useEscHome } from "../lib/homeWorktree"
@@ -22,7 +23,6 @@ import { NewWorktreeModal } from "../components/NewWorktreeModal"
 import { SearchSummary } from "../components/search/SearchSummary"
 import { useSeeEverything } from "../hooks/useSeeEverything"
 import { NarrowingContext } from "../components/search/NarrowingContext"
-import { EMPTY_FILTER } from "../lib/resourceListFilter"
 import { HomeHeader } from "../components/HomeHeader"
 import { SearchBar } from "../components/search/SearchBar"
 import { SearchContext } from "../components/search/SearchContext"
@@ -39,15 +39,14 @@ import { useCmux } from "../api/cmux"
 import { useWorktreeSort } from "../hooks/useWorktreeSort"
 import { WorktreeSortControl } from "../components/WorktreeSortControl"
 import { cmuxPositions, sortWorktrees } from "../lib/worktreeSort"
-import { filterWorktreeBySources, matchesSources } from "../lib/sourceFilter"
+import { filterWorktreeBySources, keepResource } from "../lib/sourceFilter"
 import { filterWorktreeByUnread } from "../lib/unreadCardFilter"
 import { ResourcesPanel, ResourcesTabControls } from "../components/ResourcesPanel"
-import { useLocalResourcesView } from "../hooks/useResourcesView"
+import { useResourcesView } from "../hooks/useResourcesView"
 import { ChooseWorktreeModal } from "../components/ChooseWorktreeModal"
 import { CrossHoverProvider } from "../components/CrossHoverContext"
 import { useTasksPanel } from "../components/tasks/TasksSection"
 import { useActivityPanel } from "../components/ActivityPanel"
-import { FilterHint } from "../components/FilterHint"
 
 type RightTab = "timeline" | "resources"
 type NarrowTab = "worktrees" | RightTab
@@ -61,8 +60,6 @@ export function HomePage() {
   // worktree list and the activity feed.
   const [unreadOnly, setUnreadOnly] = useUnreadOnly()
   useUnreadOnlyHotkey(unreadOnly, setUnreadOnly)
-  // The activity feed's; with Unreads only, it narrows the worktrees too.
-  const [humansOnly] = useHumansOnly()
   const [newOpen, setNewOpen] = useState(false)
   // Wide only: which of Activity and Resources fills the right column.
   const [rightTab, setRightTab] = useState<RightTab>("timeline")
@@ -71,7 +68,6 @@ export function HomePage() {
   const search = useSearchQuery()
   // The one spelling of the query every empty state quotes.
   const queryText = search.q.trim()
-  const resourcesView = useLocalResourcesView(unreadOnly, search.terms)
   // The same cached query the Resources tab uses.
   const allResources = useAllResources()
   const wts = useWorktrees()
@@ -80,6 +76,23 @@ export function HomePage() {
   // fetched only while it is.
   const [archived, setArchived] = useHomeArchived()
   const archivedResources = useArchivedResources(archived)
+  // The one filter state the Filters dropdown, the Activity list and the
+  // Resources tab all edit, and every pane reads.
+  const filters = usePageFilters({ archived: [archived, setArchived] })
+  const { type, sub, subActive } = filters
+  const resourcesView = useResourcesView(unreadOnly, search.terms, type, sub)
+  // The resources the subfilters keep, for the feed (see matchingKeys). The
+  // archived ones are in it as well: they come from a separate, lazily
+  // enabled query, and leaving them out would make Include archived with a
+  // subfilter on silently mean "archived off".
+  const resourceKeys = useMemo(() => {
+    const live = allResources.data
+    const retired = archivedResources.data
+    const loaded = live === undefined || (archived && retired === undefined)
+      ? undefined
+      : [...(live ?? []), ...(archived ? (retired ?? []).filter((r) => r.archived) : [])]
+    return matchingKeys(loaded, { type, sub, subActive })
+  }, [allResources.data, archivedResources.data, archived, type, sub, subActive])
   const archivedTasks = useTasks({ kind: "all" }, { completed: true, archived: true }, { enabled: archived })
   const [archivedPick, setArchivedPick] = useState<AllResourceDTO | null>(null)
   // The Activity feed, its controls, filters and modals; see useActivityPanel.
@@ -90,9 +103,12 @@ export function HomePage() {
     search: { terms: search.terms, debouncedQ: search.debouncedQ, queryText },
     select: "route",
     archived: [archived, setArchived],
+    filters,
+    resourceKeys,
   })
-  // The Activity source toggles narrow the worktree cards too.
-  const sources = activity.sources
+  // The cards and "via" matches are narrowed by the same type and keys; not
+  // while the keys are still loading, when they keep every card of the type.
+  const keySet = useMemo(() => (resourceKeys ? new Set(resourceKeys) : null), [resourceKeys])
   // Wide: the header sits above the columns, which shrink by its height.
   const { ref: headerRef, height: headerH } = useElementSize()
   // ...and by the recents strip's, which is chrome above this page. This page
@@ -140,36 +156,37 @@ export function HomePage() {
   const resourcesByPath = useMemo(() => {
     const m = new Map<string, ResourceDTO[]>()
     for (const r of allResources.data ?? []) {
-      if (!matchesSources(r.type, sources)) continue
+      if (!keepResource(r, type, keySet)) continue
       for (const w of r.worktrees) m.set(w.path, [...(m.get(w.path) ?? []), r])
     }
     return m
-  }, [allResources.data, sources])
+  }, [allResources.data, type, keySet])
 
   const searchContext = useMemo(() => ({ terms: search.terms, resourcesByPath }), [search.terms, resourcesByPath])
 
-  // The Activity source toggles narrow the cards too: each card keeps only
-  // resources of that source, and a card with none of them drops out. Then
+  // The type and the subfilters narrow the cards too: each card keeps only
+  // the resources they keep, and a card with none of them drops out. Then
   // the search narrows what is left to the worktrees that match it.
   // Unreads only also narrows each card's list to its unread resources,
   // related ones included (filterWorktreeByUnread). With Humans only too, a
   // worktree whose unread activity is all bots and CI drops out: the feed
   // would show nothing of it. (Humans only alone hides no worktree — telling
   // which have human activity matching the other filters isn't worth it.)
+  const humansOnly = filters.humansOnly
   const worktreeHumansOnly = unreadOnly && humansOnly
   const shownWorktrees = useMemo(
     () =>
       (unreadOnly
         ? sortedWorktrees.filter((w) => w.has_unread && (!humansOnly || w.has_human_unread))
         : sortedWorktrees)
-        .map((w) => filterWorktreeBySources(w, sources))
+        .map((w) => filterWorktreeBySources(w, type, resourceKeys ?? null))
         .filter((w): w is NonNullable<typeof w> => w !== null)
         .map((w) => (unreadOnly ? filterWorktreeByUnread(w, allResources.data && (resourcesByPath.get(w.path) ?? [])) : w))
         .filter((w) => search.terms.length === 0 || matchWorktree(
           w, (cmux.data?.available ? cmux.data.matches?.[w.path] ?? [] : []).map((m) => m.title),
           resourcesByPath.get(w.path) ?? w.focus_resources, search.terms,
         ) !== null),
-    [sortedWorktrees, unreadOnly, humansOnly, sources, search.terms, resourcesByPath, allResources.data, cmux.data],
+    [sortedWorktrees, unreadOnly, humansOnly, type, resourceKeys, search.terms, resourcesByPath, allResources.data, cmux.data],
   )
 
   const sortControl = (
@@ -189,21 +206,11 @@ export function HomePage() {
 
   // Above the worktree list on wide, inside the Worktrees tab on narrow. The
   // heading is wide only: narrow, the Worktrees tab already names the list.
-  // Unreads only, wherever the Activity tab's toggle row is out of sight:
-  // the narrow Worktrees tab and the Resources tab, both lists it narrows.
-  const unreadToggle = (
-    <UnreadOnlyToggle value={unreadOnly} onChange={setUnreadOnly} hasUnread={unreadBadge(wts.data).unread} />
-  )
   const listToolbar = (withHeading: boolean) => (
     <Group justify="space-between" gap="xs" data-testid="worktrees-toolbar">
       <Group gap="md" wrap="nowrap">
         {withHeading && <Title order={4}>Worktrees</Title>}
         {sortControl}
-        {/* Wide only: narrow, the activity list isn't on the right. */}
-        {withHeading && <FilterHint what="worktrees" />}
-        {/* Narrow, the Activity tab's toggles are out of sight from here,
-            and Unreads only narrows this list too. */}
-        {!withHeading && unreadToggle}
       </Group>
       {newWorktreeButton}
     </Group>
@@ -219,36 +226,32 @@ export function HomePage() {
   const everything = useSeeEverything()
   // Unreads only narrows every pane here, so their match lines say so.
   const withUnread = unreadOnly ? "with unread events" : undefined
-  // Which filters reach which pane: the source toggles narrow the worktree
-  // cards and the feed, the event types only the feed, and the Resources
-  // tab has its own.
-  const sourcesOn = sources.length > 0
-  const activityFiltered = activity.filtered
-  const resourcesFiltered = resourcesView.type !== null
+  // Which filters reach which pane (scopeOf): the type narrows the cards, the
+  // feed and the resource lists; the event types and Humans only the feed.
+  const cardsFiltered = type !== null && scopeOf(type).cards
+  const resourcesFiltered = type !== null
   // Everything that narrows the page, and the one way back (Esc, and every
   // narrowing line's link): see NarrowingContext.
   const narrowing = useMemo(() => ({
     search: search.terms.length > 0,
     unread: unreadOnly,
-    filters: activityFiltered || resourcesFiltered,
+    filters: filters.active,
     clearAll: () => {
       everything.seeEverything()
-      activity.clearFilters() // clears the event types with it (useActivityFilter)
-      resourcesView.setType(null)
-      resourcesView.setFilter(EMPTY_FILTER)
+      filters.clear() // the type's subfilters and event types go with it
     },
-  }), [search.terms, unreadOnly, activityFiltered, resourcesFiltered, everything, activity.clearFilters, resourcesView])
+  }), [search.terms, unreadOnly, filters.active, everything, filters.clear])
   const searchOrUnread = narrowing.search || unreadOnly
   // Each pane heads its results with how many are left, while anything
   // narrows it; the line says it, so the lists show no empty text then.
   const worktrees = (
     <Stack gap="xs">
-      {(searchOrUnread || sourcesOn) && (
+      {(searchOrUnread || cardsFiltered) && (
         <SearchSummary
           count={shownWorktrees.length}
           noun={["worktree", "worktrees"]}
           qualifier={worktreeHumansOnly ? "with unread events from people" : withUnread}
-          filtered={sourcesOn}
+          filtered={cardsFiltered}
         />
       )}
       <WorktreeList
@@ -287,7 +290,7 @@ export function HomePage() {
         <Tabs.Tab value="timeline">Activity{countBadge(activity.events.length, activity.hasMore)}</Tabs.Tab>
         <Tabs.Tab value="resources">Resources{countBadge(resourcesView.shown.length)}</Tabs.Tab>
         <Group ml="auto" align="center" gap="md" wrap="nowrap" pb={4}>
-          {rightTab === "timeline" ? activity.controls : <ResourcesTabControls view={resourcesView} unreadToggle={unreadToggle} />}
+          {rightTab === "timeline" ? activity.controls : <ResourcesTabControls view={resourcesView} />}
         </Group>
       </Tabs.List>
     </Tabs>
@@ -346,7 +349,21 @@ export function HomePage() {
   // Inside the measured header box when wide, so the columns size to what is
   // left under it. Cmux syncing shows and stops from the icon in this
   // header's actions, on this page as on a worktree's.
-  const header = <HomeHeader search={searchBar} />
+  const header = (
+    <HomeHeader
+      search={searchBar}
+      filters={
+        <FiltersBar
+          filters={filters}
+          all={allResources.data ?? []}
+          unreadOnly={unreadOnly}
+          setUnreadOnly={setUnreadOnly}
+          hasUnread={unreadBadge(wts.data).unread}
+          canArchive
+        />
+      }
+    />
+  )
   const detailsModal = (
     <>
       {activity.modals}
@@ -405,7 +422,8 @@ export function HomePage() {
             <Tabs.Panel value="resources" pt="md">
               <ResourcesPanel
                 view={resourcesView}
-                top={<ResourcesTabControls view={resourcesView} unreadToggle={unreadToggle} />}
+                filters={filters}
+                top={<ResourcesTabControls view={resourcesView} />}
                 searchSummary={resourcesSummary}
               />
             </Tabs.Panel>
@@ -458,7 +476,7 @@ export function HomePage() {
             {tasks.panel}
             {rightTab === "timeline" && activity.render(rightTabBar, headerStyle)}
             {rightTab === "resources" && (
-              <ResourcesPanel view={resourcesView} headerStyle={headerStyle} top={rightTabBar} searchSummary={resourcesSummary} />
+              <ResourcesPanel view={resourcesView} filters={filters} headerStyle={headerStyle} top={rightTabBar} searchSummary={resourcesSummary} />
             )}
           </Stack>
         </Grid.Col>

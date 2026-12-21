@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import { useAllResources } from "./useAllResources"
 import {
-  EMPTY_FILTER, matchesFilter, sortResources, type ResourceFilter, type ResourceSortMode, type SortDir,
+  matchesFilter, sortResources, type ResourceFilter, type ResourceSortMode, type SortDir,
 } from "../lib/resourceListFilter"
 import { matchResource } from "../lib/search"
 
@@ -27,16 +27,4 @@ export function useResourcesView(unreadOnly: boolean, terms: string[], type: str
   }
 }
 
-/**
- * Temporary: holds the type and subfilters locally until the shared filter
- * state reaches the home page and panel (Tasks 8 and 9), which then call
- * useResourcesView directly and this goes away.
- */
-export function useLocalResourcesView(unreadOnly: boolean, terms: string[] = []) {
-  const [type, setType] = useState<string | null>(null)
-  const [filter, setFilter] = useState<ResourceFilter>(EMPTY_FILTER)
-  const view = useResourcesView(unreadOnly, terms, type, filter)
-  return { ...view, type, setType, filter, setFilter }
-}
-
-export type ResourcesView = ReturnType<typeof useLocalResourcesView>
+export type ResourcesView = ReturnType<typeof useResourcesView>

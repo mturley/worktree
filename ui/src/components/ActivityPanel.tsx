@@ -5,15 +5,15 @@ import type { ResourceDTO, TimelineEvent } from "../api/types"
 import { resourceParam } from "../lib/resourceKey"
 import { isArchivedEvent, openEventState } from "../lib/openEvent"
 import { useGlobalTimeline } from "../hooks/useTimeline"
-import { useActivityFilter } from "../hooks/useActivityFilter"
+import { usePageFilters, type PageFilters } from "../hooks/usePageFilters"
+import { scopeOf } from "../lib/pageFilters"
 import { useAllResources } from "../hooks/useAllResources"
 import { TimelineFeed } from "./TimelineFeed"
 import { MarkAllReadButton } from "./MarkAllReadButton"
 import { ArchivedToggle } from "./ArchivedToggle"
 import { UnreadOnlyToggle } from "./UnreadOnlyToggle"
-import { HumansOnlyToggle } from "./HumansOnlyToggle"
 import { ActivityToggles } from "./ActivityToggles"
-import { useHumansOnly } from "../hooks/useHumansOnly"
+import { HumansOnlyToggle } from "./HumansOnlyToggle"
 import { ResourceTypeFilter } from "./filters/ResourceTypeFilter"
 import { EventTypeFilter } from "./EventTypeFilter"
 import { SearchSummary } from "./search/SearchSummary"
@@ -57,13 +57,26 @@ export function useActivityPanel(opts: {
   select: EventSelectMode
   /** "Include archived" owned by the page (home: shared with the search dropdown); omitted, the panel keeps its own. */
   archived?: [boolean, (v: boolean) => void]
+  /**
+   * The page's own filter state (home): the Filters dropdown edits it, so the
+   * panel renders no Unreads only / Humans only / Include archived row of its
+   * own and puts the last two in its controls. Omitted (/mini), the panel
+   * keeps its own state and its own in-panel switches.
+   */
+  filters?: PageFilters
+  /**
+   * `matchingKeys`' result for `filters`, required with it: null (no key filter), undefined
+   * (a key filter is on but its resources have not loaded: hold the feed and
+   * report loading) or the keys, where [] is a filter that matches nothing
+   * and shows an empty feed.
+   */
+  resourceKeys?: string[] | null
 }): {
   controls: ReactNode
   render: (top?: ReactNode, headerStyle?: CSSProperties) => ReactNode
   modals: ReactNode
   events: TimelineEvent[]
   hasMore: boolean
-  sources: string[]
   filtered: boolean
   clearFilters: () => void
   pickEvent: (e: TimelineEvent) => void
@@ -79,11 +92,24 @@ export function useActivityPanel(opts: {
   // (pickTask).
   const { open: openTask } = useTaskModal()
   const [archived, setArchived] = opts.archived ?? ownArchived
-  const [humansOnly, setHumansOnly] = useHumansOnly()
-  const { sources, setSources, categories, setCategories, eventTypes } = useActivityFilter()
+  // The page's, when it passes one; /mini's own otherwise.
+  const ownFilters = usePageFilters({ archived: [archived, setArchived] })
+  const external = opts.filters !== undefined
+  const filters = opts.filters ?? ownFilters
+  const { humansOnly, setHumansOnly } = filters
+  // Only a page that passes its own filters has any (matchingKeys' result,
+  // where undefined is "not loaded"); /mini's never narrow by resource.
+  const resourceKeys = external ? opts.resourceKeys : null
   // The same cached query the Resources tab uses.
   const allResources = useAllResources()
-  const tl = useGlobalTimeline(archived, sources, unreadOnly, eventTypes, search?.debouncedQ ?? "", humansOnly)
+  const tlResult = useGlobalTimeline(
+    archived, filters.feedTypes, unreadOnly, filters.eventTypes, search?.debouncedQ ?? "", humansOnly,
+    // Held (undefined) fetches nothing, as does a filter that matches nothing.
+    resourceKeys === null ? undefined : resourceKeys ?? [],
+  )
+  // A held feed is loading, whatever the (disabled) query says: it is not
+  // empty, it is not known yet.
+  const tl = { ...tlResult, isLoading: tlResult.isLoading || resourceKeys === undefined }
   // An archived event has no worktree to route to; picking one in the search
   // dropdown opens its details here instead.
   const [pickedEvent, setPickedEvent] = useState<TimelineEvent | null>(null)
@@ -151,17 +177,27 @@ export function useActivityPanel(opts: {
   const searching = (search?.terms.length ?? 0) > 0
   const searchOrUnread = searching || unreadOnly
   const eventNoun: [string, string] = unreadOnly ? ["unread event", "unread events"] : ["event", "events"]
-  // The source toggles, the event types and Humans only all narrow the feed.
-  const filtered = sources.length > 0 || categories.length > 0 || humansOnly
-  // Clears the event types with it (useActivityFilter).
+  // The type (when it reaches the feed: not My stuff or Links), the event
+  // categories and Humans only all narrow the feed.
+  const { type, setType, cats, setCats } = filters
+  const filtered = (type !== null && scopeOf(type).feed) || cats.length > 0 || humansOnly
+  // Clears the subfilters and event categories with the type (usePageFilters).
   const clearFilters = useCallback(() => {
-    setSources([])
+    setType(null)
     setHumansOnly(false)
-  }, [setSources, setHumansOnly])
+  }, [setType, setHumansOnly])
 
-  // The Activity tab's own controls: mark all read. (Refresh is in the page header.)
+  // The Activity tab's own controls: mark all read, and on a page with its own
+  // Filters dropdown the two switches that narrow only this feed. (Refresh is
+  // in the page header.)
   const controls = (
     <Group gap="sm" wrap="nowrap" align="center" data-testid="activity-controls">
+      {external && (
+        <>
+          <HumansOnlyToggle value={humansOnly} onChange={setHumansOnly} />
+          <ArchivedToggle value={archived} onChange={setArchived} />
+        </>
+      )}
       <Group gap={6} wrap="nowrap" align="center">
         {/* Only over the whole feed, as on the worktree page. "Include
             archived" only adds to the feed, so it does not hide it. */}
@@ -190,19 +226,21 @@ export function useActivityPanel(opts: {
         {/* Wide, the tab bar, which carries this tab's controls; narrow,
             where the tab bar has no room for them, the controls alone. */}
         {top ?? controls}
-        <ActivityToggles>
-          <UnreadOnlyToggle value={unreadOnly} onChange={setUnreadOnly} hasUnread={hasUnread} />
-          <HumansOnlyToggle value={humansOnly} onChange={setHumansOnly} />
-          <ArchivedToggle value={archived} onChange={setArchived} />
-        </ActivityToggles>
+        {/* On a page with its own Filters dropdown these three are in its
+            header and this tab's controls. */}
+        {!external && (
+          <ActivityToggles>
+            <UnreadOnlyToggle value={unreadOnly} onChange={setUnreadOnly} hasUnread={hasUnread} />
+            <HumansOnlyToggle value={humansOnly} onChange={setHumansOnly} />
+            <ArchivedToggle value={archived} onChange={setArchived} />
+          </ActivityToggles>
+        )}
         <Group>
-          {/* TEMPORARY adapter: sources is still useActivityFilter's string[]. The
-              shared page filter state replaces it. */}
-          <ResourceTypeFilter value={sources[0] ?? null} onChange={(t) => setSources(t ? [t] : [])} showStatus extra={["task"]} />
+          <ResourceTypeFilter value={type} onChange={setType} showStatus extra={["task"]} />
         </Group>
         {/* Narrows only the feed, not the worktree cards: a card follows
             resources, and every resource has every kind of event. */}
-        <EventTypeFilter sources={sources} value={categories} onChange={setCategories} />
+        <EventTypeFilter sources={type ? [type] : []} value={cats} onChange={setCats} />
         {/* Directly above the results it counts. Only once the feed holds
             the results for what is typed: during the debounce and the first
             fetch it would count the old ones. */}
@@ -259,6 +297,6 @@ export function useActivityPanel(opts: {
 
   return {
     controls, render, modals, events: tl.events, hasMore: tl.hasMore,
-    sources, filtered, clearFilters, pickEvent, pickTask,
+    filtered, clearFilters, pickEvent, pickTask,
   }
 }

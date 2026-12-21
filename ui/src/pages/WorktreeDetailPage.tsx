@@ -183,7 +183,7 @@ export function WorktreeDetailPage() {
   const selId = selected?.id
   const shownItems = useMemo(
     () => items.filter((r) =>
-      (!unreadOnly || hasUnread(r)) && matchesSources(r.type, sources) &&
+      (!unreadOnly || hasUnread(r)) && matchesSources(r.type, sources[0] ?? null) &&
       // The selected resource stays listed while searching: typing must not
       // deselect it (the stale-selection effect below would).
       (search.terms.length === 0 || matchResource(r, search.terms) !== null ||
