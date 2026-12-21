@@ -1,6 +1,6 @@
 import type { PageFilters } from "../hooks/usePageFilters"
 import { EVENT_CATEGORIES } from "./eventTypeFilter"
-import { PR_CONDITIONS, PR_STATES } from "./resourceListFilter"
+import { MINE_SUBFILTER_LABELS, PR_CONDITIONS, PR_STATES } from "./resourceListFilter"
 
 export interface FilterSummary {
   /** The selected type, whose icon the button leads with. */
@@ -28,7 +28,7 @@ export function filterSummary(f: PageFilters): FilterSummary {
   const { type, sub } = f
   const subLead = sub.prStates[0] !== undefined ? labelOf(PR_STATES, sub.prStates[0])
     : sub.prConditions[0] !== undefined ? labelOf(PR_CONDITIONS, sub.prConditions[0])
-    : sub.jiraStatuses[0] ?? sub.slackChannels[0] ?? (sub.mine ? "Mine" : null)
+    : sub.jiraStatuses[0] ?? sub.slackChannels[0] ?? (sub.mine ? (type && MINE_SUBFILTER_LABELS[type]) || null : null)
   const catKey = f.cats[0]
   const catLead = catKey === undefined ? null
     : (type && EVENT_CATEGORIES[type]?.find((c) => c.key === catKey)?.label) ?? catKey

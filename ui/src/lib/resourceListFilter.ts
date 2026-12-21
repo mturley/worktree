@@ -44,6 +44,9 @@ export const PR_STATES = [
  */
 export const MINE_TYPE = "mine"
 
+/** The label of the `mine` subfilter toggle, per type. Shared by the toggle and the dropdown's summary. */
+export const MINE_SUBFILTER_LABELS: Record<string, string> = { pr: "My PRs", jira: "My issues" }
+
 /**
  * The filters. `type` null is every type; MINE_TYPE is "My Stuff"; the per-type subfilters apply only
  * while their type is selected. Within one group the values are alternatives

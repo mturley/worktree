@@ -4,7 +4,7 @@ import { IconSortAscending, IconSortDescending, IconUser, IconWorld } from "@tab
 import type { AllResourceDTO } from "../api/types"
 import type { ResourcesView } from "../hooks/useResourcesView"
 import {
-  EMPTY_FILTER, MINE_TYPE, PR_CONDITIONS, PR_STATES, distinctValues, hasResourceSortDirection, isResourceSortMode,
+  EMPTY_FILTER, MINE_SUBFILTER_LABELS, MINE_TYPE, PR_CONDITIONS, PR_STATES, distinctValues, hasResourceSortDirection, isResourceSortMode,
   type ResourceFilter, type ResourceSortMode, type SortDir,
 } from "../lib/resourceListFilter"
 import { AllResourceRow } from "./AllResourceRow"
@@ -86,7 +86,7 @@ function SubFilters({ all, type, filter, onChange }: {
             onClick={() => onChange({ ...filter, prConditions: toggled(filter.prConditions, c.value) })}>{c.label}</Toggle>
         ))}
         {sep}
-        <Toggle active={filter.mine} onClick={() => onChange({ ...filter, mine: !filter.mine })}>My PRs</Toggle>
+        <Toggle active={filter.mine} onClick={() => onChange({ ...filter, mine: !filter.mine })}>{MINE_SUBFILTER_LABELS.pr}</Toggle>
       </Group>
     )
   }
@@ -100,7 +100,7 @@ function SubFilters({ all, type, filter, onChange }: {
         ))}
         {statuses.length > 0 && sep}
         {/* Assigned to or reported by the user. */}
-        <Toggle active={filter.mine} onClick={() => onChange({ ...filter, mine: !filter.mine })}>My issues</Toggle>
+        <Toggle active={filter.mine} onClick={() => onChange({ ...filter, mine: !filter.mine })}>{MINE_SUBFILTER_LABELS.jira}</Toggle>
       </Group>
     )
   }
