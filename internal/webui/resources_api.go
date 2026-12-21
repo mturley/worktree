@@ -7,6 +7,7 @@ import (
 	watcherdb "github.com/mturley/watcher/db"
 	"github.com/mturley/worktree/internal/notifyprefs"
 	"github.com/mturley/worktree/internal/resources"
+	"github.com/mturley/worktree/internal/selfid"
 )
 
 type resourceDTO struct {
@@ -14,6 +15,9 @@ type resourceDTO struct {
 	ID      string `json:"id"`
 	URL     string `json:"url"`
 	Primary bool   `json:"primary"`
+	// Mine: a PR the user opened, or a Jira issue assigned to or reported by
+	// the user. Always false until selfid has resolved the source.
+	Mine bool `json:"mine,omitempty"`
 	// user-supplied custom metadata (from resources.SetMeta):
 	CustomName        string `json:"custom_name,omitempty"`
 	CustomDescription string `json:"custom_description,omitempty"`
@@ -103,6 +107,10 @@ func (s *Server) WorktreeResources(path string) ([]ResourceDTO, error) {
 	if err != nil {
 		return nil, err
 	}
+	self, err := selfid.Load(s.DB)
+	if err != nil && s.Logger != nil {
+		s.Logger.Printf("selfid.Load: %v", err)
+	}
 	ix := s.newUnreadIndex()
 	prefs, err := notifyprefs.Get(s.DB, path)
 	if err != nil {
@@ -117,6 +125,7 @@ func (s *Server) WorktreeResources(path string) ([]ResourceDTO, error) {
 		dto.OpenTaskCount = resourceTaskCount(counts, dto.Type, dto.ID)
 		dto.BlocksCount = blocks[dto.Type+":"+dto.ID]
 		dto.Notify = prefs.Resources[notifyprefs.Key{Type: dto.Type, ID: dto.ID}]
+		dto.Mine = isMine(dto, self)
 		out = append(out, dto)
 	}
 	return out, nil

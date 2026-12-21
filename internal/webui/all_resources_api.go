@@ -22,9 +22,6 @@ type resourceWorktree struct {
 type allResourceDTO struct {
 	resourceDTO
 	Worktrees []resourceWorktree `json:"worktrees"`
-	// Mine: a PR the user opened, or a Jira issue assigned to or reported by
-	// the user. Always false until selfid has resolved the source.
-	Mine bool `json:"mine,omitempty"`
 	// Archived: no worktree follows the resource any more. Only set by
 	// ArchivedResources; Worktrees is then empty.
 	Archived bool `json:"archived,omitempty"`
@@ -91,11 +88,11 @@ func (s *Server) AllResources() ([]AllResource, error) {
 			ix.fill(&dto)
 			dto.OpenTaskCount = resourceTaskCount(counts, dto.Type, dto.ID)
 			dto.BlocksCount = blocks[dto.Type+":"+dto.ID]
+			dto.Mine = isMine(dto, self)
 			byKey[k] = len(out)
 			out = append(out, allResourceDTO{
 				resourceDTO: dto,
 				Worktrees:   []resourceWorktree{wt},
-				Mine:        isMine(dto, self),
 			})
 		}
 	}
