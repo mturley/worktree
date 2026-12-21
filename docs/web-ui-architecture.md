@@ -3620,9 +3620,11 @@ save changes a list. It only marks: removing a pattern does not un-mark.
 `worktree setup` seeds `github.bot_usernames: ["*ci-bot*"]` into a config
 that has never had a `github` block.
 
-**Activity toggles.** The home page and /mini have a row of switches
-(`ActivityToggles`) above their feed's filter buttons: Unreads only, Humans
-only and Include archived. The worktree page has none: its header holds the
+**Activity toggles.** Only /mini has a row of switches (`ActivityToggles`)
+above its feed's filter buttons: Unreads only, Humans only and Include
+archived. The home page's three controls are in its header `FiltersBar`
+(Unreads only, and the Filters dropdown with Humans only and Include
+archived). The worktree page has no such row either: its header holds the
 search bar (left, after Switch cmux, capped at 320px), then `FiltersBar`
 (Unreads only and the Filters dropdown). That row wraps on a phone rather than
 shrinking any control. The dropdown has no Include archived there, and while a
@@ -3631,7 +3633,8 @@ resource's feed (fetched without event types) would ignore; Humans only and
 Unreads only still narrow that feed, and the type and subfilters still narrow
 the resource list, which keeps the selected resource listed whatever they keep.
 The subfilters narrow the unified feed by resource (`useWorktreeDetail` derives
-the keys with `matchingKeys`).
+the keys with `matchingKeys`, as the home page does). The feed is held while
+the resources load, but a failed resources query fetches it unfiltered.
 
 Each page provides `NarrowingContext` (`components/search/NarrowingContext`):
 whether the search, Unreads only and any of its filters are on, and

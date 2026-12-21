@@ -72,6 +72,15 @@ describe("useWorktreeDetail", () => {
       await waitFor(() => expect(timelineCalls().at(-1)?.[9]).toEqual([key("o/r#1")]))
     })
 
+    it("fetches the feed unfiltered, not held, when the resources query fails", async () => {
+      vi.mocked(api.worktreeResources).mockRejectedValue(new Error("boom"))
+      vi.mocked(api.worktreeTimeline).mockClear()
+      const { result } = mount(prOpen)
+      await waitFor(() => expect(timelineCalls().length).toBeGreaterThan(0))
+      expect(timelineCalls().at(-1)?.[9]).toBeUndefined()
+      await waitFor(() => expect(result.current.timeline.isLoading).toBe(false))
+    })
+
     it("shows an empty feed that is not loading, and fetches nothing, when no resource matches", async () => {
       vi.mocked(api.worktreeResources).mockResolvedValue([merged] as never)
       vi.mocked(api.worktreeTimeline).mockClear()

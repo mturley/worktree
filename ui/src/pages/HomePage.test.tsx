@@ -50,7 +50,7 @@ import { parseResourceKey, serializeResourceKey } from "../lib/resourceKey"
 import { setFollowCmux } from "../hooks/useFollowCmux"
 
 const wrap = () => {
-  const qc = new QueryClient()
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
       <MantineProvider><TaskModalProvider><HomePage /></TaskModalProvider></MantineProvider>
@@ -1094,6 +1094,17 @@ describe("HomePage Filters dropdown", () => {
       await waitFor(() => expect(screen.getAllByTestId("search-summary").map((n) => n.textContent)).toContainEqual(expect.stringMatching(/^0 events match your filters/)))
       expect(screen.queryByText("Kumquat remark")).not.toBeInTheDocument()
       expect(spy.mock.calls).toHaveLength(calls)
+    })
+
+    it("shows the feed unfiltered, not held, when the resources query fails", async () => {
+      vi.spyOn(api, "allResources").mockRejectedValue(new Error("boom"))
+      vi.spyOn(api, "globalTimeline").mockResolvedValue({ events: [evt], next_cursor: "" })
+      const user = userEvent.setup()
+      wrap()
+      expect(await screen.findByText("Kumquat remark")).toBeInTheDocument()
+      await pick(user, "GitHub", "Open")
+      await waitFor(() => expect(screen.getByText("Kumquat remark")).toBeInTheDocument())
+      expect(screen.queryByRole("progressbar")).toBeNull()
     })
 
     it("holds the feed loading until the resources query lands when a subfilter is on", async () => {

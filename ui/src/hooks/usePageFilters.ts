@@ -74,9 +74,11 @@ export function usePageFilters(opts?: { archived?: [boolean, (v: boolean) => voi
  *
  * - `null`: no key filter applies (no subfilter is on, or the type does not
  *   reach the feed). Fetch the feed unfiltered.
- * - `undefined`: a key filter applies but the resources have not loaded. HOLD
- *   the feed (do not fetch) and report loading. Fetching unfiltered here would
- *   show the wrong rows.
+ * - `undefined`: a key filter applies but the resources have not loaded YET.
+ *   HOLD the feed (do not fetch) and report loading. Fetching unfiltered here
+ *   would show the wrong rows. A resources query that FAILED is a different
+ *   state (`failed`): it will not load, so holding would be a permanent
+ *   spinner; it gets `null`, the unfiltered feed, so activity still shows.
  * - `string[]`: the sorted, percent-encoded `type:id` keys. `[]` means no
  *   resource matches and must show an empty feed. It is never sent: an empty
  *   `resources=` is indistinguishable from an absent one on the server.
@@ -88,9 +90,10 @@ export function usePageFilters(opts?: { archived?: [boolean, (v: boolean) => voi
 export function matchingKeys(
   resources: (AllResourceDTO | ResourceDTO)[] | undefined,
   f: Pick<PageFilters, "type" | "sub" | "subActive">,
+  failed = false,
 ): string[] | null | undefined {
   if (!f.subActive || !scopeOf(f.type).feed) return null
-  if (resources === undefined) return undefined
+  if (resources === undefined) return failed ? null : undefined
   return resources
     .filter((r) => matchesSubFilter(r, f.type, f.sub))
     .map((r) => serializeResourceKey({ type: r.type, id: r.id }))

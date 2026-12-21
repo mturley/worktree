@@ -886,12 +886,18 @@ describe("WorktreeDetailPage Filters dropdown", () => {
   })
 
   it("keeps the selected resource listed and selected when a type filter would exclude it", async () => {
+    // A second, unselected PR: it must go when Jira is picked, which proves
+    // the filter applied and that o/r#1 survived because it is selected.
+    resources = [...baseResources, { ...baseResources[0], id: "o/r#2", title: "Another PR" } as ResourceDTO]
     window.history.replaceState({}, "", prUrl)
     setViewport("wide")
     const user = userEvent.setup()
     wrap()
     await screen.findByRole("button", { name: /all resources/i })
+    expect(screen.getByRole("button", { name: /select resource o\/r#2/i })).toBeInTheDocument()
     await pick(user, "Jira")
+    expect(screen.queryByRole("button", { name: /select resource o\/r#2/i })).toBeNull()
+    expect(screen.getByRole("button", { name: /select resource J-1/i })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /select resource o\/r#1/i })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /all resources/i })).toBeInTheDocument()
     expect(window.location.search).toContain("resource=pr:o%2Fr%231")

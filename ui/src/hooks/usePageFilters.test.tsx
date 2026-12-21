@@ -101,6 +101,9 @@ describe("matchingKeys", () => {
   it("returns undefined while the resources are still loading", () => {
     expect(matchingKeys(undefined, on)).toBeUndefined()
   })
+  it("returns null, not undefined, when the resources failed to load", () => {
+    expect(matchingKeys(undefined, on, true)).toBeNull()
+  })
   it("returns [] when a subfilter matches nothing", () => {
     expect(matchingKeys([pr("a", "MERGED")], on)).toEqual([])
     expect(matchingKeys([], on)).toEqual([])

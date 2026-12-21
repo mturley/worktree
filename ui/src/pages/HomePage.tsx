@@ -91,8 +91,9 @@ export function HomePage() {
     const loaded = live === undefined || (archived && retired === undefined)
       ? undefined
       : [...(live ?? []), ...(archived ? (retired ?? []).filter((r) => r.archived) : [])]
-    return matchingKeys(loaded, { type, sub, subActive })
-  }, [allResources.data, archivedResources.data, archived, type, sub, subActive])
+    const failed = allResources.isError || (archived && archivedResources.isError)
+    return matchingKeys(loaded, { type, sub, subActive }, failed)
+  }, [allResources.data, allResources.isError, archivedResources.data, archivedResources.isError, archived, type, sub, subActive])
   const archivedTasks = useTasks({ kind: "all" }, { completed: true, archived: true }, { enabled: archived })
   const [archivedPick, setArchivedPick] = useState<AllResourceDTO | null>(null)
   // The Activity feed, its controls, filters and modals; see useActivityPanel.

@@ -26,8 +26,8 @@ export function useWorktreeDetail(path: string, filters: PageFilters, unreadOnly
   const resources = useQuery({ queryKey: ["resources", path], queryFn: () => api.worktreeResources(path), enabled: !!path })
   const { type, sub, subActive } = filters
   const resourceKeys = useMemo(
-    () => matchingKeys(resources.data, { type, sub, subActive }),
-    [resources.data, type, sub, subActive],
+    () => matchingKeys(resources.data, { type, sub, subActive }, resources.isError),
+    [resources.data, resources.isError, type, sub, subActive],
   )
   const feed = useWorktreeTimeline(
     path, undefined, filters.feedTypes, unreadOnly, filters.eventTypes, q, filters.humansOnly,
