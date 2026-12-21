@@ -32,7 +32,7 @@ import {
 import type { TaskEventSnapshot, TimelineEvent } from "../api/types"
 import { WorktreeDetailCard } from "../components/WorktreeDetailCard"
 import { CmuxWorkspaceActions, CmuxWorkspaceTitles } from "../components/CmuxWorkspaceHeader"
-import { SourceFilter } from "../components/SourceFilter"
+import { ResourceTypeFilter } from "../components/filters/ResourceTypeFilter"
 import { EventTypeFilter } from "../components/EventTypeFilter"
 import { useActivityFilter } from "../hooks/useActivityFilter"
 import { HeaderActions } from "../components/HeaderActions"
@@ -503,7 +503,9 @@ export function WorktreeDetailPage() {
           <HumansOnlyToggle value={humansOnly} onChange={setHumansOnly} />
         </ActivityToggles>
         <Group>
-          <SourceFilter value={sources} onChange={setSources} />
+          {/* TEMPORARY adapter: sources is still useActivityFilter's string[]. The
+              shared page filter state replaces it. */}
+          <ResourceTypeFilter value={sources[0] ?? null} onChange={(t) => setSources(t ? [t] : [])} showStatus extra={["task"]} />
         </Group>
         <EventTypeFilter sources={sources} value={categories} onChange={setCategories} />
         {/* Directly above the results it counts. Only once the feed holds

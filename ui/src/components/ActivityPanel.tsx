@@ -14,7 +14,7 @@ import { UnreadOnlyToggle } from "./UnreadOnlyToggle"
 import { HumansOnlyToggle } from "./HumansOnlyToggle"
 import { ActivityToggles } from "./ActivityToggles"
 import { useHumansOnly } from "../hooks/useHumansOnly"
-import { SourceFilter } from "./SourceFilter"
+import { ResourceTypeFilter } from "./filters/ResourceTypeFilter"
 import { EventTypeFilter } from "./EventTypeFilter"
 import { SearchSummary } from "./search/SearchSummary"
 import { EventDetailsModal } from "./EventDetailsModal"
@@ -196,7 +196,9 @@ export function useActivityPanel(opts: {
           <ArchivedToggle value={archived} onChange={setArchived} />
         </ActivityToggles>
         <Group>
-          <SourceFilter value={sources} onChange={setSources} />
+          {/* TEMPORARY adapter: sources is still useActivityFilter's string[]. The
+              shared page filter state replaces it. */}
+          <ResourceTypeFilter value={sources[0] ?? null} onChange={(t) => setSources(t ? [t] : [])} showStatus extra={["task"]} />
         </Group>
         {/* Narrows only the feed, not the worktree cards: a card follows
             resources, and every resource has every kind of event. */}

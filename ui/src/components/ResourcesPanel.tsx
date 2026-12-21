@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react"
 import { ActionIcon, Alert, Button, Center, Divider, Group, Loader, NativeSelect, Stack, Text, Tooltip } from "@mantine/core"
-import { IconSortAscending, IconSortDescending, IconUser, IconWorld } from "@tabler/icons-react"
+import { IconSortAscending, IconSortDescending } from "@tabler/icons-react"
 import type { AllResourceDTO } from "../api/types"
 import type { ResourcesView } from "../hooks/useResourcesView"
 import {
@@ -8,9 +8,8 @@ import {
   type ResourceFilter, type ResourceSortMode, type SortDir,
 } from "../lib/resourceListFilter"
 import { AllResourceRow } from "./AllResourceRow"
-import { GitHubMark } from "./icons/GitHubMark"
-import { JiraMark } from "./icons/JiraMark"
-import { SlackMark } from "./icons/SlackMark"
+import { Toggle } from "./filters/Toggle"
+import { ResourceTypeFilter } from "./filters/ResourceTypeFilter"
 
 const SORT_LABELS: Record<ResourceSortMode, string> = {
   updated: "Last updated",
@@ -29,36 +28,6 @@ const DIR_LABELS: Record<"updated" | "created" | "name", Record<SortDir, string>
 /** Each mode's natural first direction, used when switching to it. */
 const DEFAULT_DIR: Record<ResourceSortMode, SortDir> = {
   updated: "desc", created: "desc", status: "asc", unread: "asc", name: "asc",
-}
-
-const TYPES: { type: string; label: string; icon: React.ReactNode }[] = [
-  // Not a type: PRs and Jira issues that are the user's own, together.
-  { type: MINE_TYPE, label: "My Stuff", icon: <IconUser size={14} /> },
-  { type: "pr", label: "GitHub", icon: <GitHubMark size={14} /> },
-  { type: "jira", label: "Jira", icon: <JiraMark size={14} /> },
-  { type: "slack", label: "Slack", icon: <SlackMark size={14} /> },
-  { type: "link", label: "Links", icon: <IconWorld size={14} /> },
-]
-
-/** A compact on/off button, styled as the Activity source toggles are. */
-function Toggle({ active, onClick, children, icon }: {
-  active: boolean
-  onClick: () => void
-  children: React.ReactNode
-  icon?: React.ReactNode
-}) {
-  return (
-    <Button
-      size="compact-xs"
-      variant={active ? "light" : "subtle"}
-      color={active ? undefined : "gray"}
-      aria-pressed={active}
-      leftSection={icon}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
-  )
 }
 
 function toggled(list: string[], v: string): string[] {
@@ -194,19 +163,13 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
       data-testid="resources-header"
     >
       {top}
-      <Group gap={4} wrap="wrap">
-        {TYPES.filter((t) => t.type !== "link" || presentTypes.has("link")).map((t) => (
-          <Toggle
-            key={t.type}
-            icon={t.icon}
-            active={type === t.type}
-            // All-or-one; switching type drops the old type's subfilters.
-            onClick={() => { setType(type === t.type ? null : t.type); setFilter(EMPTY_FILTER) }}
-          >
-            {t.label}
-          </Toggle>
-        ))}
-      </Group>
+      <ResourceTypeFilter
+        value={type}
+        // All-or-one; switching type drops the old type's subfilters.
+        onChange={(t) => { setType(t); setFilter(EMPTY_FILTER) }}
+        extra={[MINE_TYPE, "link"]}
+        hideLink={!presentTypes.has("link")}
+      />
       <SubFilters all={all} type={type} filter={filter} onChange={setFilter} />
       {searchSummary}
     </Stack>
