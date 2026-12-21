@@ -62,7 +62,7 @@ export function usePageFilters(opts?: { archived?: [boolean, (v: boolean) => voi
     type, setType, sub, setSub, cats, setCats, humansOnly, setHumansOnly, archived, setArchived,
     feedTypes: type && scopeOf(type).feed ? [type] : [],
     eventTypes: eventTypesFor(type ? [type] : [], cats),
-    subActive: subCount > 0,
+    subActive: type !== null && subCount > 0,
     active: count > 0,
     count,
     clear,

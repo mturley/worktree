@@ -29,6 +29,7 @@ const cases: [string, State, { type: string | null; lead: string | null; more: n
   ["nothing on", {}, { type: null, lead: null, more: 0 }],
   ["GitHub", { type: "pr" }, { type: "pr", lead: null, more: 0 }],
   ["GitHub + Open", { type: "pr", sub: { prStates: ["OPEN"] } }, { type: "pr", lead: "Open", more: 0 }],
+  ["GitHub + Open + My PRs", { type: "pr", sub: { prStates: ["OPEN"], mine: true } }, { type: "pr", lead: "Open", more: 1 }],
   ["GitHub + Open + Merged", { type: "pr", sub: { prStates: ["OPEN", "MERGED"] } }, { type: "pr", lead: "Open", more: 1 }],
   ["GitHub + Open + Comments + Humans only",
     { type: "pr", sub: { prStates: ["OPEN"] }, cats: ["comments"], humansOnly: true },

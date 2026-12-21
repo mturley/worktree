@@ -105,6 +105,23 @@ describe("HomePage responsive layout", () => {
     expect(screen.getByText(/Fix the widget/)).toBeInTheDocument()
   })
 
+  it("leaves the Resources tab whole when Tasks is picked: tasks narrow the feed only", async () => {
+    // A search is what makes the tabs carry their counts.
+    window.history.replaceState({}, "", "/?q=Theirs")
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await user.click(screen.getByRole("button", { name: "Filters" }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("button", { name: "Tasks" }))
+    await user.keyboard("{Escape}")
+    const tab = screen.getByRole("tab", { name: /Resources/ })
+    await waitFor(() => expect(tab.textContent).toBe("Resources1"))
+    await user.click(tab)
+    expect((await screen.findAllByText("Theirs")).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/0 resources match/)).toBeNull()
+  })
+
   it("renders worktrees as cards with their focus resources in both layouts", () => {
     setViewport("wide")
     wrap()

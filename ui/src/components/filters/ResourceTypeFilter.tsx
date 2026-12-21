@@ -11,6 +11,9 @@ import { GitHubMark } from "../icons/GitHubMark"
 import { TASK_SOURCE } from "../../lib/sourceFilter"
 import { MINE_TYPE } from "../../lib/resourceListFilter"
 import { Toggle } from "./Toggle"
+import type { FILTER_TYPES } from "../../lib/pageFilters"
+
+type FilterValue = (typeof FILTER_TYPES)[number]
 
 /**
  * Every value this filter can hold. The first three are the watched services;
@@ -22,8 +25,8 @@ import { Toggle } from "./Toggle"
  * than a tint. Tasks and Links have no brand: the checklist in the task accent
  * matches the task dots.
  */
-const BRANDS = ["pr", "jira", "slack"]
-const TYPES: Record<string, { label: string; icon: React.ReactNode }> = {
+const BRANDS: FilterValue[] = ["pr", "jira", "slack"]
+const TYPES: Record<FilterValue, { label: string; icon: React.ReactNode }> = {
   pr: { label: "GitHub", icon: <GitHubMark size={14} /> },
   jira: { label: "Jira", icon: <JiraMark size={14} /> },
   slack: { label: "Slack", icon: <SlackMark size={14} /> },
@@ -79,13 +82,13 @@ export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], va
   /** Show each source's "(3m ago)" and its error mark. Activity list only. */
   showStatus?: boolean
   /** Extra single-select values rendered after the three: "task", or "mine" and "link". */
-  extra?: string[]
+  extra?: FilterValue[]
   /**
    * Exactly these values, in this order, instead of the three plus `extra`. The
    * Filters dropdown renders the one single-select in three sections, each over
    * its own subset, all writing the same value.
    */
-  values?: string[]
+  values?: FilterValue[]
   /** Hide "link" unless some resource has that type (the Resources tab's rule). */
   hideLink?: boolean
   /** Let the buttons wrap onto further lines. Off by default: the activity list keeps one row. */
@@ -117,5 +120,5 @@ export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], va
 
 /** A type's icon and label, for the Filters button, which leads with the selected type. */
 export function typeBrand(type: string): { label: string; icon: React.ReactNode } | undefined {
-  return TYPES[type]
+  return (TYPES as Partial<Record<string, { label: string; icon: React.ReactNode }>>)[type]
 }

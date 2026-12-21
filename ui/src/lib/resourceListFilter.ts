@@ -1,6 +1,7 @@
 import type { AllResourceDTO, ResourceDTO } from "../api/types"
 import { jiraStatusColor } from "./statusColors"
 import { hasUnread } from "./unread"
+import { scopeOf } from "./pageFilters"
 
 /**
  * Sorting and filtering for the home page's Resources tab. Pure, so the
@@ -85,6 +86,7 @@ function anyOf<T>(selected: T[], test: (v: T) => boolean): boolean {
 /** The type and subfilter half of the filter: unread state and search are not part of it. */
 export function matchesSubFilter(r: AllResourceDTO | ResourceDTO, type: string | null, f: ResourceFilter): boolean {
   if (type === null) return true
+  if (!scopeOf(type).resources) return true // task narrows the feed only, leaving lists whole
   if (type === MINE_TYPE) return (r.type === "pr" || r.type === "jira") && Boolean(r.mine)
   if (r.type !== type) return false
   switch (r.type) {

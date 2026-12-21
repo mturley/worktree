@@ -31,7 +31,7 @@ describe("FiltersBar", () => {
   it("orders Unreads only, then Filters, then the clear link", () => {
     bar(makeFilters({ type: "pr", active: true, count: 1 }))
     const unreads = screen.getByRole("switch", { name: "Unreads only" })
-    const filters = screen.getByRole("button", { name: /GitHub/ })
+    const filters = screen.getByRole("button", { name: "Filters: GitHub" })
     const clear = screen.getByRole("button", { name: /Clear filters/ })
     const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     expect(follows(unreads, filters)).toBe(true)
@@ -56,5 +56,12 @@ describe("FiltersBar", () => {
     const button = screen.getByRole("button", { name: /Open/ })
     expect(button.textContent).toContain("Open")
     expect(button.textContent).toContain("+2")
+  })
+
+  it("shows the type icon alone, not its name, for a bare type", () => {
+    bar(makeFilters({ type: "pr", active: true, count: 1 }))
+    const button = screen.getByRole("button", { name: "Filters: GitHub" })
+    expect(button.textContent).toBe("")
+    expect(button.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2)
   })
 })

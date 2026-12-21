@@ -867,6 +867,16 @@ describe("WorktreeDetailPage Filters dropdown", () => {
     expect(screen.queryByRole("button", { name: /select resource o\/r#1/i })).toBeNull()
   })
 
+  it("leaves the resource list whole when Tasks is picked: tasks narrow the feed only", async () => {
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await screen.findByRole("button", { name: /select resource o\/r#1/i })
+    await pick(user, "Tasks")
+    expect(lastFilters().type).toBe("task")
+    expect(screen.getByRole("button", { name: /select resource o\/r#1/i })).toBeInTheDocument()
+  })
+
   it("shows the event-category row with nothing selected, and hides it while a resource is", async () => {
     setViewport("wide")
     const user = userEvent.setup()

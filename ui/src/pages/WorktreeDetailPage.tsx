@@ -176,7 +176,7 @@ export function WorktreeDetailPage() {
   // What the type, the subfilters and the search keep: the list's results.
   const keeps = useCallback(
     (r: ResourceDTO) =>
-      (!scopeOf(type).resources || matchesSubFilter(r, type, sub)) &&
+      matchesSubFilter(r, type, sub) &&
       (search.terms.length === 0 || matchResource(r, search.terms) !== null),
     [type, sub, search.terms],
   )

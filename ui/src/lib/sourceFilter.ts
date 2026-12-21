@@ -43,6 +43,8 @@ export function filterWorktreeBySources(w: WorktreeSummary, type: string | null,
   const keySet = keys === null ? null : new Set(keys)
   const keep = (r: ResourceDTO) => keepResource(r, type, keySet)
   const focus = w.focus_resources.filter(keep)
+  // The server always marshals this slice (internal/webui/worktrees.go:67), so
+  // the absent case is defensive only.
   const related = w.related_resources?.filter(keep)
   let relatedByType: Record<string, number>
   if (keySet !== null && related) {

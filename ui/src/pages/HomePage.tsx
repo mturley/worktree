@@ -229,7 +229,7 @@ export function HomePage() {
   // Which filters reach which pane (scopeOf): the type narrows the cards, the
   // feed and the resource lists; the event types and Humans only the feed.
   const cardsFiltered = type !== null && scopeOf(type).cards
-  const resourcesFiltered = type !== null
+  const resourcesFiltered = type !== null && scopeOf(type).resources
   // Everything that narrows the page, and the one way back (Esc, and every
   // narrowing line's link): see NarrowingContext.
   const narrowing = useMemo(() => ({

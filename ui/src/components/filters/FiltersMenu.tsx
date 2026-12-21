@@ -74,10 +74,13 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
         <Button
           size="compact-sm"
           variant={filters.active ? "light" : "default"}
-          leftSection={brand ? brand.icon : <IconFilter size={14} />}
+          leftSection={brand && summary.lead === null
+            ? <Group gap={4} wrap="nowrap"><IconFilter size={14} />{brand.icon}</Group>
+            : brand ? brand.icon : <IconFilter size={14} />}
+          aria-label={filters.active && summary.lead === null && brand ? `Filters: ${brand.label}` : undefined}
           rightSection={summary.more > 0 ? <Badge size="xs" circle={false} variant="filled">+{summary.more}</Badge> : undefined}
         >
-          {filters.active ? (summary.lead ?? brand?.label) : "Filters"}
+          {filters.active ? summary.lead : "Filters"}
         </Button>
       </Popover.Target>
       <Popover.Dropdown>
