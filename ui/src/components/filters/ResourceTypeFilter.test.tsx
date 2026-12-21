@@ -123,4 +123,9 @@ describe("ResourceTypeFilter wrapping", () => {
     wrap(<ResourceTypeFilter value={null} onChange={vi.fn()} wrap />)
     expect(flexWrap(screen.getByRole("button", { name: /github/i }))).toBe("wrap")
   })
+
+  it("renders exactly the listed values, in order, when given `values`", () => {
+    wrap(<ResourceTypeFilter value={null} onChange={vi.fn()} values={["mine", "task"]} />)
+    expect(labels()).toEqual(["My Stuff", "Tasks"])
+  })
 })

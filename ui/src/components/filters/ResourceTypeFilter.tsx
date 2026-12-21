@@ -73,13 +73,19 @@ function WatcherStatusLabel({ status, now }: { status?: WatcherStatus; now: Date
  * This one component is rendered by the activity list, the Filters dropdown
  * and the Resources tab, over the same value.
  */
-export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], hideLink, wrap = false }: {
+export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], values, hideLink, wrap = false }: {
   value: string | null
   onChange: (t: string | null) => void
   /** Show each source's "(3m ago)" and its error mark. Activity list only. */
   showStatus?: boolean
   /** Extra single-select values rendered after the three: "task", or "mine" and "link". */
   extra?: string[]
+  /**
+   * Exactly these values, in this order, instead of the three plus `extra`. The
+   * Filters dropdown renders the one single-select in three sections, each over
+   * its own subset, all writing the same value.
+   */
+  values?: string[]
   /** Hide "link" unless some resource has that type (the Resources tab's rule). */
   hideLink?: boolean
   /** Let the buttons wrap onto further lines. Off by default: the activity list keeps one row. */
@@ -90,7 +96,7 @@ export function ResourceTypeFilter({ value, onChange, showStatus, extra = [], hi
   // buttons every second to change nothing.
   const now = useNow(60_000)
   const statusFor = (type: string) => data?.watchers.find((w) => w.type === type)
-  const types = [...BRANDS, ...extra].filter((t) => !(hideLink && t === "link"))
+  const types = (values ?? [...BRANDS, ...extra]).filter((t) => !(hideLink && t === "link"))
 
   return (
     <Group gap={4} wrap={wrap ? "wrap" : "nowrap"}>

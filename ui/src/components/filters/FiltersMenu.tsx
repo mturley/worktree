@@ -83,15 +83,16 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
       <Popover.Dropdown>
         <Stack gap="sm">
           <SectionHeading>Worktrees, activity and resources</SectionHeading>
-          <ResourceTypeFilter
-            value={type}
-            onChange={filters.setType}
-            extra={["task", "mine", "link"]}
-            hideLink={!all.some((r) => r.type === "link")}
-            wrap
-          />
+          <ResourceTypeFilter value={type} onChange={filters.setType} values={["pr", "jira", "slack"]} wrap />
+          {/* Only with a type selected: matchesSubFilter with no type matches everything. */}
+          {type && (
+            <Labelled prefix={resourcePrefix}>
+              <SubFilters all={all} type={type} filter={filters.sub} onChange={filters.setSub} />
+            </Labelled>
+          )}
           <Divider />
           <SectionHeading>Activity</SectionHeading>
+          <ResourceTypeFilter value={type} onChange={filters.setType} values={["task"]} wrap />
           {showCats && (
             <Labelled prefix={eventPrefix}>
               <EventTypeFilter sources={[type]} value={filters.cats} onChange={filters.setCats} />
@@ -99,16 +100,15 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
           )}
           <HumansOnlyToggle value={filters.humansOnly} onChange={filters.setHumansOnly} />
           {canArchive && <ArchivedToggle value={filters.archived} onChange={filters.setArchived} />}
-          {/* Only with a type selected: matchesSubFilter with no type matches everything. */}
-          {type && type in PREFIXES && type !== "task" && (
-            <>
-              <Divider />
-              <SectionHeading>Resources</SectionHeading>
-              <Labelled prefix={resourcePrefix}>
-                <SubFilters all={all} type={type} filter={filters.sub} onChange={filters.setSub} />
-              </Labelled>
-            </>
-          )}
+          <Divider />
+          <SectionHeading>Resources</SectionHeading>
+          <ResourceTypeFilter
+            value={type}
+            onChange={filters.setType}
+            values={["mine", "link"]}
+            hideLink={!all.some((r) => r.type === "link")}
+            wrap
+          />
           <Divider />
           <SeeEverythingLink />
         </Stack>

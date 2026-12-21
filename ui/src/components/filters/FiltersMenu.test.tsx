@@ -40,6 +40,34 @@ describe("FiltersMenu", () => {
     }
   })
 
+  it("renders all three headings with nothing selected, each with its own type buttons", async () => {
+    wrap(<FiltersMenu filters={makeFilters()} all={[]} />)
+    await open()
+    for (const h of ["Worktrees, activity and resources", "Activity", "Resources"]) {
+      expect(screen.getByText(h)).toBeInTheDocument()
+    }
+    for (const n of ["GitHub", "Jira", "Slack", "Tasks", "My Stuff"]) {
+      expect(screen.getByRole("button", { name: n })).toBeInTheDocument()
+    }
+  })
+
+  it("puts the resource subfilters under the first heading, before Activity", async () => {
+    wrap(<FiltersMenu filters={prOn} all={[]} />)
+    await open()
+    const subs = screen.getByTestId("resource-subfilters")
+    const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(screen.getByText("Worktrees, activity and resources"), subs)).toBe(true)
+    expect(follows(subs, screen.getByText("Activity"))).toBe(true)
+  })
+
+  it("is one single-select across the sections: Tasks writes the same setType", async () => {
+    const filters = makeFilters({ type: "pr", active: true, count: 1 })
+    wrap(<FiltersMenu filters={filters} all={[]} />)
+    await open()
+    fireEvent.click(screen.getByRole("button", { name: "Tasks" }))
+    expect(filters.setType).toHaveBeenCalledWith("task")
+  })
+
   it("prefixes the resource subfilters 'GitHub PRs:' and the event categories 'GitHub events:'", async () => {
     wrap(<FiltersMenu filters={prOn} all={[]} canArchive />)
     await open()
