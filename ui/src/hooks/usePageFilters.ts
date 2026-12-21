@@ -90,7 +90,7 @@ export function usePageFilters(opts?: { archived?: [boolean, (v: boolean) => voi
 export function matchingKeys(
   resources: (AllResourceDTO | ResourceDTO)[] | undefined,
   f: Pick<PageFilters, "type" | "sub" | "subActive">,
-  failed = false,
+  failed: boolean,
 ): string[] | null | undefined {
   if (!f.subActive || !scopeOf(f.type).feed) return null
   if (resources === undefined) return failed ? null : undefined

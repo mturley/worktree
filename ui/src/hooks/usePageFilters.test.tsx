@@ -92,29 +92,29 @@ const on = { type: "pr", sub: { ...EMPTY_FILTER, prStates: ["OPEN"] }, subActive
 
 describe("matchingKeys", () => {
   it("returns null with no subfilter on", () => {
-    expect(matchingKeys([pr("a", "OPEN")], { type: "pr", sub: EMPTY_FILTER, subActive: false })).toBeNull()
+    expect(matchingKeys([pr("a", "OPEN")], { type: "pr", sub: EMPTY_FILTER, subActive: false }, false)).toBeNull()
   })
   it("returns null when the type does not reach the feed", () => {
-    expect(matchingKeys([pr("a", "OPEN")], { ...on, type: "mine", sub: { ...EMPTY_FILTER, mine: true } })).toBeNull()
-    expect(matchingKeys(undefined, { ...on, type: "link" })).toBeNull()
+    expect(matchingKeys([pr("a", "OPEN")], { ...on, type: "mine", sub: { ...EMPTY_FILTER, mine: true } }, false)).toBeNull()
+    expect(matchingKeys(undefined, { ...on, type: "link" }, false)).toBeNull()
   })
   it("returns undefined while the resources are still loading", () => {
-    expect(matchingKeys(undefined, on)).toBeUndefined()
+    expect(matchingKeys(undefined, on, false)).toBeUndefined()
   })
   it("returns null, not undefined, when the resources failed to load", () => {
     expect(matchingKeys(undefined, on, true)).toBeNull()
   })
   it("returns [] when a subfilter matches nothing", () => {
-    expect(matchingKeys([pr("a", "MERGED")], on)).toEqual([])
-    expect(matchingKeys([], on)).toEqual([])
+    expect(matchingKeys([pr("a", "MERGED")], on, false)).toEqual([])
+    expect(matchingKeys([], on, false)).toEqual([])
   })
   it("returns the matching keys sorted, so click order is one cache entry", () => {
-    expect(matchingKeys([pr("b", "OPEN"), pr("c", "MERGED"), pr("a", "OPEN")], on)).toEqual(["pr:a", "pr:b"])
+    expect(matchingKeys([pr("b", "OPEN"), pr("c", "MERGED"), pr("a", "OPEN")], on, false)).toEqual(["pr:a", "pr:b"])
   })
   it("percent-encodes ids with / # and :", () => {
     const slack = { type: "slack", id: "C1:123.45", channel_name: "dev" } as AllResourceDTO
-    expect(matchingKeys([pr("o/r#1", "OPEN")], on)).toEqual(["pr:o%2Fr%231"])
-    expect(matchingKeys([slack], { type: "slack", sub: { ...EMPTY_FILTER, slackChannels: ["dev"] }, subActive: true }))
+    expect(matchingKeys([pr("o/r#1", "OPEN")], on, false)).toEqual(["pr:o%2Fr%231"])
+    expect(matchingKeys([slack], { type: "slack", sub: { ...EMPTY_FILTER, slackChannels: ["dev"] }, subActive: true }, false))
       .toEqual(["slack:C1%3A123.45"])
   })
 })

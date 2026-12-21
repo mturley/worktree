@@ -215,9 +215,9 @@ contract; `ui/src/api/types.ts` must match it field-for-field.
 | Method | Path | Params | Response |
 |---|---|---|---|
 | GET | `/api/worktrees` | — | `[]worktreeSummary` |
-| GET | `/api/timeline` | `archived` (`"true"`/else false), `limit` (1-500, default 100), `before` (RFC3339 ts, exclusive upper bound), `resource_types`, `event_types` (exact event types, or a prefix ending in `*` such as `ci_*`; the Activity subfilters, see `ui/src/lib/eventTypeFilter.ts`), `unread_only` (`"true"`: unread events only), `q` (search; see "Search") | `timelineResponse` |
-| GET | `/api/worktree-timeline` | `path` (required, worktree path), `limit`, `before`, `resource_type` + `resource_id` (optional, filters to one resource's events; must be supplied together or the request 400s), `resource_types`, `event_types`, `unread_only`, `q` | `timelineResponse` |
-| GET | `/api/worktree-resources` | `path` (required) | `[]resourceDTO` |
+| GET | `/api/timeline` | `archived` (`"true"`/else false), `limit` (1-500, default 100), `before` (RFC3339 ts, exclusive upper bound), `resource_types`, `event_types` (exact event types, or a prefix ending in `*` such as `ci_*`; the Activity subfilters, see `ui/src/lib/eventTypeFilter.ts`), `unread_only` (`"true"`: unread events only), `resources` (exact `<type>:<id>` keys, comma-separated, id query-escaped; see "Filters"), `q` (search; see "Search") | `timelineResponse` |
+| GET | `/api/worktree-timeline` | `path` (required, worktree path), `limit`, `before`, `resource_type` + `resource_id` (optional, filters to one resource's events; must be supplied together or the request 400s), `resource_types`, `event_types`, `unread_only`, `resources` (as the global timeline's), `q` | `timelineResponse` |
+| GET | `/api/worktree-resources` | `path` (required) | `[]resourceDTO` (each carries `mine`, as `/api/all-resources` does) |
 | GET | `/api/all-resources` | — | `[]allResourceDTO` (every followed resource once, with its worktrees; see "Home page Resources tab"); `archived=true` also appends archived resources (`archived`, `last_followed_by`) |
 | POST | `/api/worktrees/poll` | `path` (required) | `{"polled": bool}` |
 | POST | `/api/resource-meta` | body: `{type, id, name, description}` | — |
@@ -2787,7 +2787,7 @@ A read-only diagnostic view in its own **Watcher logs** modal
 header and the mini view; see "Header actions") showing what the watcher library's
 pollers have been doing, across every watched resource. Two sub-tabs: **Watcher
 log** (poll lifecycle rows and HTTP request rows, narrowed by the same
-single-select `SourceFilter` toggles as the activity feeds — none on shows every
+single-select `ResourceTypeFilter` toggles as the activity feeds — none on shows every
 source) and **Resource status** (per-resource last attempt / success / error).
 Backend: `internal/webui/watcher_log_api.go`.
 
@@ -3153,10 +3153,8 @@ way:
 - **`WorktreeDetailPage`** combines the two: wide renders `ResourceList`
   (sticky) and a right-hand pane side by side in a `Grid`. With nothing
   selected the split is 6/6 and the right pane is the worktree's unified
-  Activity feed, with the same GitHub/Jira/Slack `SourceFilter` toggles as
-  the home page's feed. The toggles also narrow the resource list beside
-  it to that source (and, on the home page, each worktree card's resources,
-  dropping cards with none — `lib/sourceFilter.ts`); selecting a resource narrows the split to 4/8 and
+  Activity feed, narrowed by the page's Filters dropdown (see "Filters"),
+  which also narrows the resource list beside it. selecting a resource narrows the split to 4/8 and
   swaps the feed for `ResourceDetailPane`, keeping the list visible (only
   the spans change, so it stays mounted) and highlighting the selected card. Narrow with
   nothing selected shows a Resources/Activity tab bar (like the home page's
@@ -3418,6 +3416,55 @@ in **v0.2.5** (`buildPRStateJSON`/`buildJiraStateJSON` in `~/git/watcher`).
 Author is shown on PR cards; **reporter is cached but intentionally not
 displayed** in the UI (a deliberate product decision, not an oversight — if
 you want to show it later, it's already in the cached state JSON).
+
+## Filters
+
+Each page (home, worktree detail) owns one `usePageFilters` state
+(`hooks/usePageFilters.ts`): the resource type (`type`, single-select, null =
+all), the resource subfilters (`sub`), the event categories (`cats`), Humans
+only and, on the home page only, Include archived. Changing the type clears
+`sub` and `cats`, so a stale PR state never narrows a Jira selection. Unreads
+only is separate (`useUnreadOnly`) and is not counted in the dropdown's "+N".
+`FiltersMenu` edits the state; `FiltersBar` carries the dropdown, Unreads only
+and the clear link in the page header (`components/filters/`). The dropdown's
+three sections are headed by what they narrow, which is the scope rule:
+
+| Section | Controls | Narrows |
+|---|---|---|
+| Worktrees, activity and resources | `ResourceTypeFilter` over `pr`/`jira`/`slack` and each type's resource subfilters (`SubFilters`) | worktree cards (home), the activity feed, resource lists |
+| Activity | `ResourceTypeFilter` over `task`, the event categories (`EventTypeFilter`), Humans only and (home page only) Include archived | the activity feed |
+| Resources | `ResourceTypeFilter` over `mine` and `link` | resource lists |
+
+`ResourceTypeFilter` is one component rendered in the activity list, in the
+dropdown (three times, each over a disjoint subset of the values) and in the
+Resources tab. Which panes a type value reaches is `scopeOf` (`lib/pageFilters.ts`):
+`pr`, `jira`, `slack` and no type reach cards, feed and resource lists; `task`
+the feed only; `mine` and `link` the resource lists only. Humans only and
+Include archived also sit in the activity tab bar.
+
+**Subfilters narrow the feed by resource.** A subfilter (PR state, CI
+failing, Jira status, Slack channel, "My PRs"/"My issues") is a property of a
+resource, which an event does not carry. `matchingKeys` (`usePageFilters.ts`)
+applies `matchesSubFilter` to the page's resources and returns the matching
+`type:id` keys, sorted so click order is one query-cache entry. They are sent
+as `resources=` on `/api/timeline` and `/api/worktree-timeline`, an
+exact-match key filter on `watcher_event_resources` (task events are kept only
+when the keys include `task:` ones, and then only for those tasks; `taskKeysSelected`, `narrowTaskIDs`).
+`matchingKeys` has three results that callers must tell apart, and takes the
+resources query's failed flag as a required argument:
+
+- `null`: no key filter applies (no subfilter on, or the type does not reach
+  the feed). Fetch unfiltered.
+- `undefined`: a filter applies but the resources have not loaded. The feed is
+  held (not fetched, reported loading), because fetching unfiltered would show
+  rows the filter excludes.
+- `string[]`: the keys. `[]` means nothing matched and shows an empty feed; it
+  is never sent, since an empty `resources=` is an absent one to the server.
+
+A resources query that failed falls through to `null` rather than `undefined`:
+it will not load, so holding would be a permanent spinner. Unreads only and
+search stay server-side on the feed; the keys count only the type and
+subfilters.
 
 ## Home page Resources tab
 
