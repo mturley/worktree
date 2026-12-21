@@ -21,7 +21,7 @@ vi.mock("../hooks/useTimeline", () => ({
 
 import { useActivityPanel, type EventSelectMode } from "./ActivityPanel"
 import { api } from "../api/client"
-import { usePageFilters } from "../hooks/usePageFilters"
+import { usePageFilters, type PageFilters } from "../hooks/usePageFilters"
 
 function Host({ select }: { select: EventSelectMode }) {
   const activity = useActivityPanel({ unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select })
@@ -200,3 +200,13 @@ describe("the Tasks source", () => {
     expect(sourcesOf(mocks.timelineArgs.at(-1)!)).toEqual(["task"])
   })
 })
+
+// Compile-time only (vitest does not type-check; `tsc` does): `filters` without
+// `resourceKeys` must not type-check, or a page could pass one and forget the
+// other and render a permanent spinner. If `resourceKeys` becomes optional
+// again, the directive below is unused and tsc fails with TS2578.
+export function filtersWithoutResourceKeysIsATypeError(filters: PageFilters) {
+  // @ts-expect-error resourceKeys is required alongside filters
+  const page: Parameters<typeof useActivityPanel>[0]["page"] = { filters }
+  return page
+}

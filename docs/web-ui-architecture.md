@@ -3620,17 +3620,18 @@ save changes a list. It only marks: removing a pattern does not un-mark.
 `worktree setup` seeds `github.bot_usernames: ["*ci-bot*"]` into a config
 that has never had a `github` block.
 
-**Activity toggles.** Every activity feed has a row of switches
-(`ActivityToggles`) above its filter buttons, left-aligned with them:
-the home page and /mini have Unreads only, Humans only and Include archived;
-the worktree page's unified feed and a selected resource's feed Unreads only
-and Humans only (both narrow the resource's feed too). Unreads only also
-narrows the worktree and resource lists, so wherever the feed's row is out of
-sight it is offered there too: on the home page's narrow Worktrees tab (after
-the sort picker) and in its Resources tab's controls, and on the worktree
-page's resource list while narrow. Wide, the home page's worktree list and
-the worktree page's resource list each carry a "Filter" hint (`FilterHint`)
-saying the activity filters narrow them.
+**Activity toggles.** The home page and /mini have a row of switches
+(`ActivityToggles`) above their feed's filter buttons: Unreads only, Humans
+only and Include archived. The worktree page has none: its header holds the
+search bar (left, after Switch cmux, capped at 320px), then `FiltersBar`
+(Unreads only and the Filters dropdown). That row wraps on a phone rather than
+shrinking any control. The dropdown has no Include archived there, and while a
+resource is selected it drops the event-category row, which a selected
+resource's feed (fetched without event types) would ignore; Humans only and
+Unreads only still narrow that feed, and the type and subfilters still narrow
+the resource list, which keeps the selected resource listed whatever they keep.
+The subfilters narrow the unified feed by resource (`useWorktreeDetail` derives
+the keys with `matchingKeys`).
 
 Each page provides `NarrowingContext` (`components/search/NarrowingContext`):
 whether the search, Unreads only and any of its filters are on, and

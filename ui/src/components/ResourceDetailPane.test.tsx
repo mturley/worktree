@@ -142,6 +142,12 @@ describe("ResourceDetailPane", () => {
     expect(useWorktreeTimeline).toHaveBeenCalledWith("/wt/foo", { type: "jira", id: "J-1" }, [], false, [], "", false)
   })
 
+  it("has no Unreads only or Humans only row: the page's header owns them", () => {
+    wrap(<ResourceDetailPane path="/wt/foo" resource={jira} />)
+    expect(screen.queryByRole("switch", { name: "Unreads only" })).toBeNull()
+    expect(screen.queryByRole("switch", { name: "Humans only" })).toBeNull()
+  })
+
   it("counts matching events directly above the feed while searching", async () => {
     window.history.replaceState({}, "", "/worktree/wt?q=kumquat")
     useWorktreeTimeline.mockReturnValue({
