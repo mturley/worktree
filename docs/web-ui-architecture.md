@@ -3436,8 +3436,8 @@ three sections are headed by what they narrow, which is the scope rule:
 | Resources | `ResourceTypeFilter` over `mine` and `link` | resource lists |
 
 `ResourceTypeFilter` is one component rendered in the activity list, in the
-dropdown (three times, each over a disjoint subset of the values) and in the
-Resources tab. Which panes a type value reaches is `scopeOf` (`lib/pageFilters.ts`):
+dropdown (three times, each over a disjoint subset of the values), in the
+Resources tab and in the Watcher logs modal's log tab (`watcherlog/LogTab.tsx`). Which panes a type value reaches is `scopeOf` (`lib/pageFilters.ts`):
 `pr`, `jira`, `slack` and no type reach cards, feed and resource lists; `task`
 the feed only; `mine` and `link` the resource lists only. Humans only and
 Include archived also sit in the activity tab bar.
@@ -3646,10 +3646,10 @@ and filters.", "N resources with unread events.", "N unread events match your
 filters.", and so on, ending in `SeeEverythingLink` and an `Esc` hint. There
 is no separate "Clear filters" control.
 
-Which filters reach which pane (the `filtered` prop): the source toggles
-narrow the worktree cards, the feeds and the worktree page's resource list;
-the event types only the feeds; the Resources tab has its own type/subfilters.
-Humans only (`useHumansOnly`, UI-wide and remembered like Unreads only) is a
+Which filters reach which pane (the `filtered` prop) is the scope table in
+"Filters": the type and its subfilters reach the worktree cards, the feeds
+and the resource lists (the Resources tab shares the same state); the event
+categories only the feeds. Humans only (`useHumansOnly`, UI-wide and remembered like Unreads only) is a
 filter of the feeds: the server drops bots' events (`author_type = 'bot'`)
 and every `ci_*` event (`humans_only=true` on both timeline endpoints). It
 reaches the home page's worktree cards only together with Unreads only, via
