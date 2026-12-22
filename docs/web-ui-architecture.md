@@ -5357,7 +5357,7 @@ API, so skipping `useTabPresence` alone would not be enough.
 | `open {url}` | `openFullUi` (`lib/miniMode.ts`) | "take me to the full UI": steers the front window there (see "Steering"). A URL **not** on the server origin goes to the browser instead |
 | `ready` | `MiniPage` on mount | clears the disconnected / needs-login icon |
 | `login` | `LoginPage` | needs-login icon |
-| `unreachable` | `ServerUnreachable` | disconnected icon |
+| `unreachable` | `ServerUnreachable` | disconnected icon, and starts `ServerWatch` (see "Taking back `unreachable`") |
 | `view {view, taskOpen}` | `useMacDropdownView`: `collapsed` or `expanded`, and whether a task is open | moves the dropdown to that mode's size, at least 768 wide while a task is open (see "Dropdown sizes") |
 | `close` | `MiniPage`'s `SearchBar` `onEscapeIdle`: Esc with no modal, menu or suggestions open and nothing to clear | closes the panel, unless "Close dropdown on Esc" is off |
 
@@ -5383,6 +5383,30 @@ scripts running, and their retries would keep failing behind the view. Then
 any kind reloads the last /mini URL. The countdown belongs to the web UI's own
 `ServerUnreachable` screen (`RELOAD_AFTER_SECONDS = 6`, `App.tsx`), which
 shows first when a loaded page loses the server.
+
+**Taking back `unreachable`.** That countdown is the page's, and the
+dropdown's page runs in a web view inside a closed panel — which WebKit
+throttles and may suspend outright, so the countdown can simply stop. Nothing
+else used to clear a `.disconnected` icon: `ServerWatch` ran only behind the
+native offline view, and a `UnreadWatch` report is refused while the icon
+shows offline or needs-login (the CLI reads the database and says nothing
+about either). The icon therefore stayed crossed out, with a dead stream
+behind it, until somebody opened the dropdown.
+
+So `AppDelegate` now records that the dropdown's page said it
+(`pageUnreachable`, set and cleared only for that web view; a window's
+`unreachable` still moves the icon, but a window is not the dropdown's page
+and has its own offline view to start the watch). A one-shot timer gives the
+page `unreachableGrace` (10s, comfortably past its own
+`RELOAD_AFTER_SECONDS`) to reload itself; a page that is merely wrong does,
+and `unread`, `ready` or a dropdown `login` clears the flag before the timer
+fires. Only a page that has stopped running JS at all gets further, and then
+the timer starts `ServerWatch`. Its first HTTP answer of any kind reloads
+`/mini` from the app side — which is also what wakes a suspended web view —
+and takes the icon back to `lastUnread`'s state, since a server that answers
+is not unreachable however the icon came by it; the reloaded page says so
+again for itself a moment later. The grace is what keeps this from turning a
+page that genuinely cannot reach the server into a 2s app-driven reload loop.
 
 **`?settings` deep link.** `SettingsProvider` opens the Settings modal when the
 page loads with `?settings` (optionally `?settings=<tab>`), then strips the

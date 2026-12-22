@@ -1,6 +1,7 @@
 import Foundation
 
-/// Watches for the web UI server to come back while the offline view shows.
+/// Watches for the web UI server to come back: while the offline view shows,
+/// and while a page has claimed (`unreachable`) that the server is gone.
 ///
 /// Asks the server directly every couple of seconds rather than reloading
 /// the web view: a failed load flashes the view and, worse, leaves the old
