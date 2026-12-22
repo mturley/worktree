@@ -843,7 +843,7 @@ describe("WorktreeDetailPage Filters dropdown", () => {
     setViewport("wide")
     wrap()
     const dialog = await pick(userEvent.setup())
-    within(dialog).getByRole("switch", { name: "Humans only" })
+    within(dialog).getByRole("switch", { name: "Human activity only" })
     expect(within(dialog).queryByRole("switch", { name: "Include archived" })).toBeNull()
   })
 
@@ -854,7 +854,7 @@ describe("WorktreeDetailPage Filters dropdown", () => {
     const dialog = await pick(user, "GitHub", "Open")
     expect(lastFilters()).toMatchObject({ feedTypes: ["pr"], sub: { prStates: ["OPEN"] } })
     expect(lastFilters().humansOnly).toBe(false)
-    await user.click(within(dialog).getByRole("switch", { name: "Humans only" }))
+    await user.click(within(dialog).getByRole("switch", { name: "Human activity only" }))
     expect(lastFilters().humansOnly).toBe(true)
   })
 
@@ -891,7 +891,7 @@ describe("WorktreeDetailPage Filters dropdown", () => {
     const dialog = await pick(user, "GitHub")
     expect(within(dialog).queryByTestId("event-type-filter")).toBeNull()
     // Humans only and the subfilters still reach a selected resource.
-    within(dialog).getByRole("switch", { name: "Humans only" })
+    within(dialog).getByRole("switch", { name: "Human activity only" })
     within(dialog).getByRole("button", { name: "Open" })
   })
 
@@ -922,7 +922,7 @@ describe("WorktreeDetailPage Filters dropdown", () => {
     const resourceFeed = () => timelineMock.args.filter((a) => (a[1] as { id?: string } | undefined)?.id === "o/r#1").at(-1)
     expect(resourceFeed()?.[6]).toBe(false)
     const dialog = await pick(user)
-    await user.click(within(dialog).getByRole("switch", { name: "Humans only" }))
+    await user.click(within(dialog).getByRole("switch", { name: "Human activity only" }))
     expect(resourceFeed()?.[6]).toBe(true)
     expect(screen.getAllByRole("switch", { name: "Unreads only" })).toHaveLength(1)
   })

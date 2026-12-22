@@ -31,7 +31,7 @@ describe("FiltersBar", () => {
   it("orders Unreads only, then Filters, then the clear link", () => {
     bar(makeFilters({ type: "pr", active: true, count: 1 }))
     const unreads = screen.getByRole("switch", { name: "Unreads only" })
-    const filters = screen.getByRole("button", { name: "Filters: GitHub" })
+    const filters = screen.getByRole("button", { name: "Filtered: GitHub" })
     const clear = screen.getByRole("button", { name: /Clear filters/ })
     const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     expect(follows(unreads, filters)).toBe(true)
@@ -58,10 +58,21 @@ describe("FiltersBar", () => {
     expect(button.textContent).toContain("+2")
   })
 
-  it("shows the type icon alone, not its name, for a bare type", () => {
+  it("keeps 'Filtered:' and the filter icon, and shows the type's icon not its name", () => {
     bar(makeFilters({ type: "pr", active: true, count: 1 }))
-    const button = screen.getByRole("button", { name: "Filters: GitHub" })
-    expect(button.textContent).toBe("")
+    const button = screen.getByRole("button", { name: "Filtered: GitHub" })
+    expect(button.textContent).toBe("Filtered:")
+    // The filter icon and the brand's, so neither is dropped once a type is on.
+    expect(button.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2)
+  })
+
+  it("keeps the filter icon with several filters on, beside the lead and +N", () => {
+    bar(makeFilters({
+      type: "pr", sub: { ...EMPTY_FILTER, prStates: ["OPEN"] }, humansOnly: true, cats: ["ci"],
+      active: true, count: 4,
+    }))
+    const button = screen.getByRole("button", { name: /Open/ })
+    expect(button.textContent).toContain("Filtered:")
     expect(button.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2)
   })
 })

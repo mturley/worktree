@@ -43,7 +43,7 @@ describe("FiltersMenu", () => {
     const h1 = at("Worktrees, activity and resources")
     const h2 = at("Activity")
     const h3 = at("Resources")
-    const humans = screen.getByRole("switch", { name: "Humans only" })
+    const humans = screen.getByRole("switch", { name: "Human activity only" })
     const archived = screen.getByRole("switch", { name: "Include archived" })
     const subs = screen.getByTestId("resource-subfilters")
     const cats = screen.getByTestId("event-type-filter")
@@ -111,7 +111,7 @@ describe("FiltersMenu", () => {
   it("keeps Humans only and the subfilters while a resource is selected", async () => {
     wrap(<FiltersMenu filters={prOn} all={[]} resourceSelected />)
     await open()
-    expect(screen.getByRole("switch", { name: "Humans only" })).toBeInTheDocument()
+    expect(screen.getByRole("switch", { name: "Human activity only" })).toBeInTheDocument()
     expect(screen.getByTestId("resource-subfilters")).toBeInTheDocument()
   })
 
@@ -121,7 +121,7 @@ describe("FiltersMenu", () => {
     await open()
     fireEvent.click(screen.getByRole("button", { name: "Merged" }))
     expect(filters.setSub).toHaveBeenCalledWith({ ...EMPTY_FILTER, prStates: ["MERGED"] })
-    fireEvent.click(screen.getByRole("switch", { name: "Humans only" }))
+    fireEvent.click(screen.getByRole("switch", { name: "Human activity only" }))
     expect(filters.setHumansOnly).toHaveBeenCalledWith(true)
   })
 

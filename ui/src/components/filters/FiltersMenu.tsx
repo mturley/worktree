@@ -7,6 +7,7 @@ import { EventTypeFilter } from "../EventTypeFilter"
 import { HumansOnlyToggle } from "../HumansOnlyToggle"
 import { ArchivedToggle } from "../ArchivedToggle"
 import { SeeEverythingLink } from "../search/SeeEverythingLink"
+import { useNarrowing } from "../search/NarrowingContext"
 import { ResourceTypeFilter, typeBrand } from "./ResourceTypeFilter"
 import { SubFilters } from "./SubFilters"
 
@@ -60,6 +61,7 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
   /** A resource is selected, so the event-category row reaches nothing. */
   resourceSelected?: boolean
 }) {
+  const narrowing = useNarrowing()
   const { type } = filters
   const summary = filterSummary(filters)
   const brand = summary.type ? typeBrand(summary.type) : undefined
@@ -67,6 +69,10 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
   // A selected resource's feed is fetched without an event-type filter, so the
   // category row would reach nothing. Humans only and the subfilters still do.
   const showCats = type !== null && !resourceSelected
+  // The footer repeats the page's one way back, so it only belongs here while
+  // that would undo something: the search and Unreads only count, not just the
+  // filters, since it clears all of them together.
+  const clearable = narrowing.search || narrowing.unread || narrowing.filters
 
   return (
     <Popover position="bottom-start" shadow="md" width={460} trapFocus={false}>
@@ -74,13 +80,17 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
         <Button
           size="compact-sm"
           variant={filters.active ? "light" : "default"}
-          leftSection={brand && summary.lead === null
-            ? <Group gap={4} wrap="nowrap"><IconFilter size={14} />{brand.icon}</Group>
-            : brand ? brand.icon : <IconFilter size={14} />}
-          aria-label={filters.active && summary.lead === null && brand ? `Filters: ${brand.label}` : undefined}
+          leftSection={<IconFilter size={14} />}
+          aria-label={filters.active && summary.lead === null && brand ? `Filtered: ${brand.label}` : undefined}
           rightSection={summary.more > 0 ? <Badge size="xs" circle={false} variant="filled">+{summary.more}</Badge> : undefined}
         >
-          {filters.active ? summary.lead : "Filters"}
+          {filters.active ? (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              Filtered:
+              {brand?.icon}
+              {summary.lead}
+            </span>
+          ) : "Filters"}
         </Button>
       </Popover.Target>
       <Popover.Dropdown>
@@ -101,8 +111,10 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
               <EventTypeFilter sources={[type]} value={filters.cats} onChange={filters.setCats} />
             </Labelled>
           )}
-          <HumansOnlyToggle value={filters.humansOnly} onChange={filters.setHumansOnly} />
-          {canArchive && <ArchivedToggle value={filters.archived} onChange={filters.setArchived} />}
+          <Group gap="md" wrap="wrap">
+            <HumansOnlyToggle value={filters.humansOnly} onChange={filters.setHumansOnly} long />
+            {canArchive && <ArchivedToggle value={filters.archived} onChange={filters.setArchived} />}
+          </Group>
           <Divider />
           <SectionHeading>Resources</SectionHeading>
           <ResourceTypeFilter
@@ -112,8 +124,12 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
             hideLink={!all.some((r) => r.type === "link")}
             wrap
           />
-          <Divider />
-          <SeeEverythingLink />
+          {clearable && (
+            <>
+              <Divider />
+              <SeeEverythingLink />
+            </>
+          )}
         </Stack>
       </Popover.Dropdown>
     </Popover>
