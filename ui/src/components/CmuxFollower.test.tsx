@@ -31,14 +31,23 @@ const wrap = (children: React.ReactNode) => {
 
 const focus = (path: string) => act(() => emitCmuxFocus({ workspace_id: "W", path }))
 
+/** The mac app's one-way message channel, as useMacFollowBridge's tests stub it. */
+const bridge = () => {
+  const post = vi.fn()
+  vi.stubGlobal("webkit", { messageHandlers: { worktree: { postMessage: post } } })
+  return post
+}
+
 beforeEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   window.sessionStorage.clear()
   window.history.replaceState({}, "", pageOf(A))
 })
 afterEach(() => {
   cleanup()
   act(() => setFollowCmux(false))
+  vi.unstubAllGlobals()
 })
 
 describe("worktreeAt", () => {
@@ -621,5 +630,52 @@ describe("catching up after being away", () => {
     await act(async () => {})
     expect(asked).not.toHaveBeenCalled()
     expect(window.location.pathname).toBe(pageOf(A))
+  })
+})
+
+describe("the mac bridge", () => {
+  it("reports a cmux-driven steer to the app", () => {
+    const post = bridge()
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    focus(B)
+    expect(window.location.pathname).toBe(pageOf(B))
+    expect(post).toHaveBeenCalledWith({ type: "cmuxSteered" })
+  })
+
+  it("says nothing while following is off", () => {
+    const post = bridge()
+    wrap(<CmuxFollower />)
+    focus(B)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it("says nothing when the page navigates itself", async () => {
+    const post = bridge()
+    vi.spyOn(api, "cmux").mockResolvedValue({ available: true, matches: {} })
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    act(() => navigate(pageOf(B)))
+    await waitFor(() => expect(window.location.pathname).toBe(pageOf(B)))
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it("says nothing when cmux reports the worktree already shown", () => {
+    const post = bridge()
+    act(() => setFollowCmux(true))
+    wrap(<CmuxFollower />)
+    focus(A)
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it("says nothing when a switch is ignored, and reports one that is followed", async () => {
+    const post = bridge()
+    act(() => setFollowCmux(true))
+    wrap(<><Dirty /><CmuxFollower /></>)
+    focus(B)
+    await screen.findByText("Unsaved changes")
+    expect(post).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole("button", { name: "Discard and follow" }))
+    expect(post).toHaveBeenCalledWith({ type: "cmuxSteered" })
   })
 })

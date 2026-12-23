@@ -5409,6 +5409,7 @@ API, so skipping `useTabPresence` alone would not be enough.
 | `unreachable` | `ServerUnreachable` | disconnected icon, and starts `ServerWatch` (see "Taking back `unreachable`") |
 | `view {view, taskOpen}` | `useMacDropdownView`: `collapsed` or `expanded`, and whether a task is open | moves the dropdown to that mode's size, at least 768 wide while a task is open (see "Dropdown sizes") |
 | `close` | `MiniPage`'s `SearchBar` `onEscapeIdle`: Esc with no modal, menu or suggestions open and nothing to clear | closes the panel, unless "Close dropdown on Esc" is off |
+| `cmuxSteered` | `CmuxFollower`'s `go`, i.e. a navigation cmux drove | raises the sending window **without focus**, unless "Raise window on cmux sync" is off (see "Follow cmux lives in the toolbar") |
 
 **Messages are routed per web view.** The same `worktree` handler name is
 registered on the dropdown's web view and on every full window's, so
@@ -5423,6 +5424,11 @@ registered on the dropdown's web view and on every full window's, so
   `unreachable`, `LoginPage.tsx` posts `login`), so a window noticing the
   server is down is news the icon should carry. Accepting them is deliberate.
 - **Any web view** — `open`. Either surface may ask for the full UI.
+- **A full window's page only** — `cmuxFollow` and `cmuxSteered`, both resolved
+  through `windows.window(for:)`, which answers nil for the dropdown's web view
+  and for a window closed between the post and the handling: then the app does
+  nothing rather than act on another window. Syncing is a window property and
+  the dropdown has none, so it sends neither.
 
 When a load fails at the network level there is no page to count down, so
 the app shows its own native view (`OfflineView`), with no countdown. It loads
@@ -5580,6 +5586,34 @@ of spawning another near-identical browser tab.
   page's own icon is — a greyed control invites a hunt for why. The toggle
   calls the setter through a feature-detected `evaluateJavaScript`, since a
   window on the login or offline screen has no hook.
+  **A cmux-driven steer surfaces the window.** `CmuxFollower`'s `go` posts
+  `cmuxSteered` (see the bridge table), and the app answers with
+  `FullWindow.surface()`, which is `orderFrontRegardless()` and nothing
+  else. No `NSApp.activate`, no `makeKey`, no `deminiaturize` — the switch
+  came from the terminal, so the window comes forward and the typing stays
+  where it is. That is why it is a method of its own next to `raise()`, which
+  notification clicks and "Open full UI" use and which *does* activate: a
+  steer that should take focus must not turn into one that does not by a flag
+  flip. Two cases are left where they are, for one reason — waiting beats
+  yanking: a window on another Space stays there (raising without activating
+  cannot switch Spaces), and a **minimised** window stays in the Dock, because
+  `deminiaturize` makes a window key and so would swallow the next keystroke.
+  Its page has still moved, so it shows the steered worktree when the user
+  comes back to it. `TestSurfaceNeverTakesFocus` (`internal/macapp`) pins
+  that: it reads `surface()` out of the Swift and fails if a focus-taking
+  call appears in it, which is the only check available with no Swift test
+  harness in the repo. The
+  status item's right-click menu has "Raise window on cmux sync" (on by
+  default, `raiseOnCmuxSync` in the app's `UserDefaults`); off, the app
+  ignores `cmuxSteered` and the window steers where it sits. The page posts
+  it from `go` and nowhere else, which is what keeps it to cmux's switches:
+  the user's own navigation drives cmux through the location effect and never
+  calls `go`, so the window never rises under their own click. Nothing about
+  a browser tab changes — a tab cannot raise its own window.
+  The reverse — cmux coming to the front when the *page* drives the switch —
+  is upstream's: `cmux workspace select` takes no focus flag, unlike
+  `cmux open` and `new-workspace`, which have `--focus`/`--no-focus`, so a
+  fix means a `--no-focus` on `select-workspace` in cmux itself.
   The page's `CmuxSyncButton` is shown under the bridge too, unlike the
   toggle and banner it replaced: both read the same sessionStorage flag and
   the bridge keeps the toolbar in step, so they cannot disagree, and the icon
