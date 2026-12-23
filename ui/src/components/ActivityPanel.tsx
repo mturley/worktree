@@ -105,6 +105,7 @@ export function useActivityPanel(opts: {
     archived, filters.feedTypes, unreadOnly, filters.eventTypes, search?.debouncedQ ?? "", humansOnly,
     // Held (undefined) fetches nothing, as does a filter that matches nothing.
     resourceKeys === null ? undefined : resourceKeys ?? [],
+    filters.mineOnly,
   )
   // A held feed is loading, whatever the (disabled) query says: it is not
   // empty, it is not known yet.

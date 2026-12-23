@@ -101,6 +101,20 @@ describe("resources", () => {
   })
 })
 
+describe("mine_only", () => {
+  it("is sent on both timelines only when asked for", async () => {
+    const calls = stubFetch()
+    await api.globalTimeline(false, 50, undefined, [], false, [], undefined, false, undefined, true)
+    await api.globalTimeline(false, 50)
+    await api.worktreeTimeline("/wt/foo", 50, undefined, undefined, [], false, [], undefined, false, undefined, true)
+    await api.worktreeTimeline("/wt/foo", 50)
+    expect(calls[0]).toContain("mine_only=true")
+    expect(calls[1]).not.toContain("mine_only")
+    expect(calls[2]).toContain("mine_only=true")
+    expect(calls[3]).not.toContain("mine_only")
+  })
+})
+
 describe("api.worktreeTimeline", () => {
   it("omits resource params when no resource is given", async () => {
     const calls = stubFetch()

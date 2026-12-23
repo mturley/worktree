@@ -59,6 +59,19 @@ describe("usePageFilters", () => {
     expect(result.current.subActive).toBe(true)
   })
 
+  it("My activity only counts as one filter, survives a type change, and clears", () => {
+    const { result } = renderHook(() => usePageFilters())
+    act(() => result.current.setMineOnly(true))
+    expect(result.current.mineOnly).toBe(true)
+    expect(result.current.count).toBe(1)
+    expect(result.current.active).toBe(true)
+    act(() => result.current.setType("jira"))
+    expect(result.current.mineOnly).toBe(true)
+    act(() => result.current.clear())
+    expect(result.current.mineOnly).toBe(false)
+    expect(result.current.active).toBe(false)
+  })
+
   it("is inactive and archived is false when the page passes none", () => {
     const { result } = renderHook(() => usePageFilters())
     expect(result.current.archived).toBe(false)

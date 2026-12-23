@@ -34,7 +34,7 @@ export function filterSummary(f: PageFilters): FilterSummary {
     : (type && EVENT_CATEGORIES[type]?.find((c) => c.key === catKey)?.label) ?? catKey
 
   const typeLead = type && TYPE_LABELS[type] ? TYPE_LABELS[type] : null
-  const lead = typeLead ?? subLead ?? catLead ?? (f.humansOnly ? "Humans only" : f.archived ? "Include archived" : null)
+  const lead = typeLead ?? subLead ?? catLead ?? (f.humansOnly ? "Humans only" : f.mineOnly ? "My activity only" : f.archived ? "Include archived" : null)
 
   // The type is carried by the icon; when its own label is the lead, that is the same one.
   const spoken = (type ? 1 : 0) + (lead !== null && typeLead === null ? 1 : 0)

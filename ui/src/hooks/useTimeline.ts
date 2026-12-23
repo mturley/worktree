@@ -59,8 +59,9 @@ function keysKey(resourceKeys: string[] | undefined): string[] {
 /**
  * `unreadOnly` filters on the SERVER, like the source filter: the feed is
  * paginated, so dropping read events from a fetched page would leave it short
- * or empty while unread ones sat further back. So does `humansOnly` (no bots'
- * events, no CI events), for the same reason.
+ * or empty while unread ones sat further back. So do `humansOnly` (no bots'
+ * events, no CI events) and `mineOnly` (only what the user did), for the same
+ * reason.
  *
  * `resourceKeys` is the subfilters' resource set (`matchingKeys`): undefined
  * means no key filter, and an empty array means no resource matches, which
@@ -76,6 +77,7 @@ export function useGlobalTimeline(
   q = "",
   humansOnly = false,
   resourceKeys?: string[],
+  mineOnly = false,
 ): TimelineResult {
   return flatten(
     useInfiniteQuery({
@@ -87,10 +89,11 @@ export function useGlobalTimeline(
       queryKey: [
         "timeline", "global", archived, [...resourceTypes].sort().join(","), unreadOnly,
         [...eventTypes].sort().join(","), ...(q ? [q] : []), ...(humansOnly ? ["humans-only"] : []),
+        ...(mineOnly ? ["mine-only"] : []),
         ...keysKey(resourceKeys),
       ],
       queryFn: ({ pageParam }) =>
-        api.globalTimeline(archived, TIMELINE_PAGE_SIZE, pageParam, resourceTypes, unreadOnly, eventTypes, q || undefined, humansOnly, resourceKeys),
+        api.globalTimeline(archived, TIMELINE_PAGE_SIZE, pageParam, resourceTypes, unreadOnly, eventTypes, q || undefined, humansOnly, resourceKeys, mineOnly),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
       enabled: resourceKeys?.length !== 0,
@@ -107,6 +110,7 @@ export function useWorktreeTimeline(
   q = "",
   humansOnly = false,
   resourceKeys?: string[],
+  mineOnly = false,
 ): TimelineResult {
   return flatten(
     // The resource is part of the key so switching selection is a normal
@@ -118,10 +122,11 @@ export function useWorktreeTimeline(
         "timeline", "worktree", path, resource?.type ?? "", resource?.id ?? "",
         [...resourceTypes].sort().join(","), unreadOnly, [...eventTypes].sort().join(","),
         ...(q ? [q] : []), ...(humansOnly ? ["humans-only"] : []),
+        ...(mineOnly ? ["mine-only"] : []),
         ...keysKey(resourceKeys),
       ],
       queryFn: ({ pageParam }) =>
-        api.worktreeTimeline(path, TIMELINE_PAGE_SIZE, resource, pageParam, resourceTypes, unreadOnly, eventTypes, q || undefined, humansOnly, resourceKeys),
+        api.worktreeTimeline(path, TIMELINE_PAGE_SIZE, resource, pageParam, resourceTypes, unreadOnly, eventTypes, q || undefined, humansOnly, resourceKeys, mineOnly),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
       enabled: !!path && resourceKeys?.length !== 0,
