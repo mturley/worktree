@@ -142,8 +142,8 @@ export function WorktreeDetailPage() {
   usePublishEscLeaves(escLeaves)
   // Everything that narrows the page, and the one way back (Esc, and every
   // narrowing line's link): see NarrowingContext. The type and subfilters
-  // narrow the resource list as well as the feed; the event types and Humans
-  // only the feed.
+  // narrow the resource list as well as the feed; the event types, Humans
+  // only and My activity only the feed.
   const narrowing = useMemo(() => ({
     search: search.terms.length > 0,
     unread: unreadOnly,

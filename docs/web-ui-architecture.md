@@ -3662,8 +3662,10 @@ not filters.
 resource's included: `mine_only=true` keeps watcher events whose `author_id` is
 the user's own on that source (`selfid.MineSQL`, or `selfid.IsMine` in the
 worktree timeline's scan) and task events whose actor is `user`. An agent
-posting with the user's account therefore counts; an event with no author (CI)
-never does. It never reaches the worktree cards. It is held in memory, not
+posting with the user's account therefore counts. An event with no recorded
+author never does: CI, a PR closed without merging (GitHub does not say who
+closed it), and a push whose commits have mixed authors or are not linked to a
+GitHub account. It never reaches the worktree cards. It is held in memory, not
 remembered by the browser: left on, it would hide everyone else's new activity.
 With Unreads only the feed is always empty, since the user's own events are
 never unread, and `SearchSummary`'s `note` says so.
@@ -3679,10 +3681,10 @@ save changes a list. It only marks: removing a pattern does not un-mark.
 that has never had a `github` block.
 
 **Activity toggles.** Only /mini has a row of switches (`ActivityToggles`)
-above its feed's filter buttons: Unreads only, Humans only, My activity
-only and Include archived. The home page's three controls are in its header `FiltersBar`
-(Unreads only, and the Filters dropdown with Humans only, My activity
-only and Include archived). The worktree page has no such row either: its header holds the
+above its feed's filter buttons: Unreads only, Humans only, My activity only
+and Include archived. The home page's are in its header `FiltersBar` (Unreads
+only, and the Filters dropdown with Humans only, My activity only and Include
+archived). The worktree page has no such row either: its header holds the
 search bar (left, after Switch cmux, capped at 320px), then `FiltersBar`
 (Unreads only and the Filters dropdown). That row wraps on a phone rather than
 shrinking any control. The dropdown has no Include archived there, and while a

@@ -60,9 +60,10 @@ export function useActivityPanel(opts: {
   archived?: [boolean, (v: boolean) => void]
   /**
    * The page's own filter state (home): the Filters dropdown edits it, so the
-   * panel renders no Unreads only / Humans only / My activity only / Include archived row of its
-   * own and puts the last two in its controls. Omitted (/mini), the panel
-   * keeps its own state and its own in-panel switches.
+   * panel renders no Unreads only / Humans only / My activity only / Include
+   * archived row of its own and puts all but the first in its controls.
+   * Omitted (/mini), the panel keeps its own state and its own in-panel
+   * switches.
    *
    * The two are one unit so a page cannot pass one without the other:
    * `resourceKeys` is `matchingKeys`' result, where undefined means "a key
@@ -230,7 +231,7 @@ export function useActivityPanel(opts: {
         {/* Wide, the tab bar, which carries this tab's controls; narrow,
             where the tab bar has no room for them, the controls alone. */}
         {top ?? controls}
-        {/* On a page with its own Filters dropdown these three are in its
+        {/* On a page with its own Filters dropdown these are in its
             header and this tab's controls. */}
         {!external && (
           <ActivityToggles>

@@ -33,7 +33,8 @@ resource lists stay whole.
 | Task | the actor is `user` (not `agent` or `system`) |
 
 An agent posting with the user's own account counts, since it cannot be told
-apart. An event with no recorded author never matches: CI, and some older
+apart. An event with no recorded author never matches: CI, a PR closed
+without merging, a push with mixed or unlinked commit authors, and some older
 history. A source whose ID has not been resolved contributes nothing.
 
 **With other filters**
