@@ -5515,14 +5515,21 @@ of spawning another near-identical browser tab.
   window on the login or offline screen has no hook.
   **A cmux-driven steer surfaces the window.** `CmuxFollower`'s `go` posts
   `cmuxSteered` (see the bridge table), and the app answers with
-  `FullWindow.surface()`: deminiaturize if it is minimised, then
-  `orderFrontRegardless()`. No `NSApp.activate`, no `makeKey` — the switch
+  `FullWindow.surface()`, which is `orderFrontRegardless()` and nothing
+  else. No `NSApp.activate`, no `makeKey`, no `deminiaturize` — the switch
   came from the terminal, so the window comes forward and the typing stays
   where it is. That is why it is a method of its own next to `raise()`, which
   notification clicks and "Open full UI" use and which *does* activate: a
   steer that should take focus must not turn into one that does not by a flag
-  flip. A window on another Space stays there, since raising without
-  activating cannot switch Spaces — the better failure of the two. The
+  flip. Two cases are left where they are, for one reason — waiting beats
+  yanking: a window on another Space stays there (raising without activating
+  cannot switch Spaces), and a **minimised** window stays in the Dock, because
+  `deminiaturize` makes a window key and so would swallow the next keystroke.
+  Its page has still moved, so it shows the steered worktree when the user
+  comes back to it. `TestSurfaceNeverTakesFocus` (`internal/macapp`) pins
+  that: it reads `surface()` out of the Swift and fails if a focus-taking
+  call appears in it, which is the only check available with no Swift test
+  harness in the repo. The
   status item's right-click menu has "Raise window on cmux sync" (on by
   default, `raiseOnCmuxSync` in the app's `UserDefaults`); off, the app
   ignores `cmuxSteered` and the window steers where it sits. The page posts

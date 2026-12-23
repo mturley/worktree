@@ -292,12 +292,22 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
     /// that should take focus (a notification click, "Open full UI") must not
     /// become one that does not by someone flipping an argument.
     ///
-    /// A window on another Space stays where it is — raising without
-    /// activating cannot switch Spaces — which is the better failure: yanking
-    /// the user's Space out from under them would be worse than the window
-    /// waiting where it is until they come back to it.
+    /// Two cases are left alone on purpose, both for the same reason — the
+    /// window waiting where it is beats yanking the user somewhere:
+    ///
+    /// - **Another Space**: raising without activating cannot switch Spaces,
+    ///   so the window stays on its own.
+    /// - **Minimised**: it stays in the Dock. `raise()` deminiaturizes, but
+    ///   that makes the window key, which is exactly the focus this must not
+    ///   take; a window that un-minimised itself and swallowed the next
+    ///   keystroke would be worse than one that waits. The page has still
+    ///   moved, so it is on the steered worktree when the user comes back
+    ///   to it.
+    ///
+    /// Anything added here must keep that promise: no `showWindow`, no
+    /// `makeKey`, no `NSApp.activate`, no `deminiaturize`.
+    /// `TestSurfaceNeverTakesFocus` (internal/macapp) fails if one appears.
     func surface() {
-        if window?.isMiniaturized ?? false { window?.deminiaturize(nil) }
         window?.orderFrontRegardless()
     }
 

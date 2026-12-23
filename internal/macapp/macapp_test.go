@@ -599,3 +599,30 @@ func TestAppIconTileMatchesFavicon(t *testing.T) {
 		}
 	}
 }
+
+// A cmux switch comes from the terminal, so the window it steers comes
+// forward without taking the keystrokes with it: `surface` may order the
+// window front and nothing else. Every call here either makes a window key or
+// activates the app, which is `raise`'s job and the one thing `surface`
+// exists not to do — and no test can watch a screen, so the invariant is
+// pinned to the source.
+func TestSurfaceNeverTakesFocus(t *testing.T) {
+	t.Parallel()
+	src, err := fs.ReadFile(Source, "FullWindow.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)\n    func surface\(\) \{\n(.*?)\n    \}`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("FullWindow.swift has no surface() method")
+	}
+	body := string(m[1])
+	if !strings.Contains(body, "orderFrontRegardless()") {
+		t.Errorf("surface() does not call orderFrontRegardless():\n%s", body)
+	}
+	for _, call := range []string{"deminiaturize", "showWindow", "makeKey", "NSApp.activate"} {
+		if strings.Contains(body, call) {
+			t.Errorf("surface() calls %s, which takes focus:\n%s", call, body)
+		}
+	}
+}
