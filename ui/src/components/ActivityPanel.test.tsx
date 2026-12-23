@@ -147,6 +147,28 @@ describe("useActivityPanel: a task picked in search", () => {
 })
 
 describe("useActivityPanel with the page's filters", () => {
+  // Directly after Humans only, wherever that is.
+  const afterHumansOnly = (el: HTMLElement) => {
+    const names = within(el).getAllByRole("switch").map((s) => s.closest("label")?.textContent ?? s.getAttribute("aria-label") ?? (s as HTMLInputElement).labels?.[0]?.textContent)
+    return names[names.indexOf("Humans only") + 1]
+  }
+
+  it("puts My activity only after Humans only, in the controls", () => {
+    function Page() {
+      const filters = usePageFilters()
+      return useActivityPanel({ unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select: "route", page: { filters, resourceKeys: null } }).render()
+    }
+    render(<QueryClientProvider client={new QueryClient()}><MantineProvider><TaskModalProvider><Page /></TaskModalProvider></MantineProvider></QueryClientProvider>)
+    expect(afterHumansOnly(screen.getByTestId("activity-controls"))).toBe("My activity only")
+  })
+
+  it("puts My activity only after Humans only in the mini view's row, narrowing its feed", async () => {
+    wrap("details")
+    expect(afterHumansOnly(screen.getByTestId("activity-toggles"))).toBe("My activity only")
+    await userEvent.click(screen.getByRole("switch", { name: "My activity only" }))
+    expect(mocks.timelineArgs.at(-1)?.[7]).toBe(true)
+  })
+
   it("leaves the toggles row out and puts Humans only and Include archived in the controls", () => {
     function Page() {
       const archived = useState(false)

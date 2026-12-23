@@ -1416,7 +1416,8 @@ specific number. The cursor only moves forward, so a stale replay is a no-op.
 **Mark all read** (`ui/src/components/MarkAllReadButton.tsx`, on the worktree
 page's unified Activity header and the home page's Activity controls, over
 `/api/all-resources`) keeps that promise across resources. It is hidden while
-a search, source toggle, event-type filter or Humans only narrows the feed:
+a search, source toggle, event-type filter, Humans only or My activity only
+narrows the feed:
 cursors are per resource, so it can only clear everything, and beside a
 narrowed feed it would clear what is not shown. Unreads only and Include
 archived do not hide it.
@@ -3422,7 +3423,7 @@ you want to show it later, it's already in the cached state JSON).
 Each page (home, worktree detail) owns one `usePageFilters` state
 (`hooks/usePageFilters.ts`): the resource type (`type`, single-select, null =
 all), the resource subfilters (`sub`), the event categories (`cats`), Humans
-only and, on the home page only, Include archived. Changing the type clears
+only, My activity only and, on the home page only, Include archived. Changing the type clears
 `sub` and `cats`, so a stale PR state never narrows a Jira selection. Unreads
 only is separate (`useUnreadOnly`) and is not counted in the dropdown's "+N".
 `FiltersMenu` edits the state; `FiltersBar` carries the dropdown, Unreads only
@@ -3432,15 +3433,15 @@ three sections are headed by what they narrow, which is the scope rule:
 | Section | Controls | Narrows |
 |---|---|---|
 | Worktrees, activity and resources | `ResourceTypeFilter` over `pr`/`jira`/`slack` and each type's resource subfilters (`SubFilters`) | worktree cards (home), the activity feed, resource lists |
-| Activity | `ResourceTypeFilter` over `task`, the event categories (`EventTypeFilter`), Humans only and (home page only) Include archived | the activity feed |
+| Activity | `ResourceTypeFilter` over `task`, the event categories (`EventTypeFilter`), Humans only, My activity only and (home page only) Include archived | the activity feed |
 | Resources | `ResourceTypeFilter` over `mine` and `link` | resource lists |
 
 `ResourceTypeFilter` is one component rendered in the activity list, in the
 dropdown (three times, each over a disjoint subset of the values), in the
 Resources tab and in the Watcher logs modal's log tab (`watcherlog/LogTab.tsx`). Which panes a type value reaches is `scopeOf` (`lib/pageFilters.ts`):
 `pr`, `jira`, `slack` and no type reach cards, feed and resource lists; `task`
-the feed only; `mine` and `link` the resource lists only. Humans only and
-Include archived also sit in the activity tab bar.
+the feed only; `mine` and `link` the resource lists only. Humans only, My
+activity only and Include archived also sit in the activity tab bar.
 
 **Subfilters narrow the feed by resource.** A subfilter (PR state, CI
 failing, Jira status, Slack channel, "My PRs"/"My issues") is a property of a
@@ -3657,6 +3658,16 @@ reaches the home page's worktree cards only together with Unreads only, via
 let through); it never narrows them alone. "Include archived" and sort are
 not filters.
 
+**My activity only** (`useMineOnly`) is a filter of the same feeds, a selected
+resource's included: `mine_only=true` keeps watcher events whose `author_id` is
+the user's own on that source (`selfid.MineSQL`, or `selfid.IsMine` in the
+worktree timeline's scan) and task events whose actor is `user`. An agent
+posting with the user's account therefore counts; an event with no author (CI)
+never does. It never reaches the worktree cards. It is held in memory, not
+remembered by the browser: left on, it would hide everyone else's new activity.
+With Unreads only the feed is always empty, since the user's own events are
+never unread, and `SearchSummary`'s `note` says so.
+
 **Bot accounts.** An event is a bot's when its `author_type` is `bot`: GitHub
 says so for its `Bot` accounts, and the watcher library adds any login
 matching the patterns in worktree's `config.yaml` (`github.bot_usernames`,
@@ -3668,16 +3679,16 @@ save changes a list. It only marks: removing a pattern does not un-mark.
 that has never had a `github` block.
 
 **Activity toggles.** Only /mini has a row of switches (`ActivityToggles`)
-above its feed's filter buttons: Unreads only, Humans only and Include
-archived. The home page's three controls are in its header `FiltersBar`
-(Unreads only, and the Filters dropdown with Humans only and Include
-archived). The worktree page has no such row either: its header holds the
+above its feed's filter buttons: Unreads only, Humans only, My activity
+only and Include archived. The home page's three controls are in its header `FiltersBar`
+(Unreads only, and the Filters dropdown with Humans only, My activity
+only and Include archived). The worktree page has no such row either: its header holds the
 search bar (left, after Switch cmux, capped at 320px), then `FiltersBar`
 (Unreads only and the Filters dropdown). That row wraps on a phone rather than
 shrinking any control. The dropdown has no Include archived there, and while a
 resource is selected it drops the event-category row, which a selected
-resource's feed (fetched without event types) would ignore; Humans only and
-Unreads only still narrow that feed, and the type and subfilters still narrow
+resource's feed (fetched without event types) would ignore; Humans only, My
+activity only and Unreads only still narrow that feed, and the type and subfilters still narrow
 the resource list, which keeps the selected resource listed whatever they keep.
 The subfilters narrow the unified feed by resource (`useWorktreeDetail` derives
 the keys with `matchingKeys`, as the home page does). The feed is held while

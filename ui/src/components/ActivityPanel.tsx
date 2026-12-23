@@ -14,6 +14,7 @@ import { ArchivedToggle } from "./ArchivedToggle"
 import { UnreadOnlyToggle } from "./UnreadOnlyToggle"
 import { ActivityToggles } from "./ActivityToggles"
 import { HumansOnlyToggle } from "./HumansOnlyToggle"
+import { MineOnlyToggle, mineUnreadNote } from "./MineOnlyToggle"
 import { ResourceTypeFilter } from "./filters/ResourceTypeFilter"
 import { EventTypeFilter } from "./EventTypeFilter"
 import { SearchSummary } from "./search/SearchSummary"
@@ -59,7 +60,7 @@ export function useActivityPanel(opts: {
   archived?: [boolean, (v: boolean) => void]
   /**
    * The page's own filter state (home): the Filters dropdown edits it, so the
-   * panel renders no Unreads only / Humans only / Include archived row of its
+   * panel renders no Unreads only / Humans only / My activity only / Include archived row of its
    * own and puts the last two in its controls. Omitted (/mini), the panel
    * keeps its own state and its own in-panel switches.
    *
@@ -95,7 +96,7 @@ export function useActivityPanel(opts: {
   const ownFilters = usePageFilters({ archived: [archived, setArchived] })
   const external = opts.page !== undefined
   const filters = opts.page?.filters ?? ownFilters
-  const { humansOnly, setHumansOnly } = filters
+  const { humansOnly, setHumansOnly, mineOnly, setMineOnly } = filters
   // Only a page that passes its own filters has any (matchingKeys' result,
   // where undefined is "not loaded"); /mini's never narrow by resource.
   const resourceKeys = opts.page ? opts.page.resourceKeys : null
@@ -105,7 +106,7 @@ export function useActivityPanel(opts: {
     archived, filters.feedTypes, unreadOnly, filters.eventTypes, search?.debouncedQ ?? "", humansOnly,
     // Held (undefined) fetches nothing, as does a filter that matches nothing.
     resourceKeys === null ? undefined : resourceKeys ?? [],
-    filters.mineOnly,
+    mineOnly,
   )
   // A held feed is loading, whatever the (disabled) query says: it is not
   // empty, it is not known yet.
@@ -178,23 +179,26 @@ export function useActivityPanel(opts: {
   const searchOrUnread = searching || unreadOnly
   const eventNoun: [string, string] = unreadOnly ? ["unread event", "unread events"] : ["event", "events"]
   // The type (when it reaches the feed: not My stuff or Links), the event
-  // categories and Humans only all narrow the feed.
+  // categories, Humans only and My activity only all narrow the feed.
   const { type, setType, cats, setCats } = filters
-  const filtered = (type !== null && scopeOf(type).feed) || cats.length > 0 || humansOnly
+  const filtered = (type !== null && scopeOf(type).feed) || cats.length > 0 || humansOnly || mineOnly
   // Clears the subfilters and event categories with the type (usePageFilters).
   const clearFilters = useCallback(() => {
     setType(null)
     setHumansOnly(false)
-  }, [setType, setHumansOnly])
+    setMineOnly(false)
+  }, [setType, setHumansOnly, setMineOnly])
 
   // The Activity tab's own controls: mark all read, and on a page with its own
-  // Filters dropdown the two switches that narrow only this feed. (Refresh is
+  // Filters dropdown the three switches that narrow only this feed. (Refresh is
   // in the page header.)
   const controls = (
-    <Group gap="sm" wrap="nowrap" align="center" data-testid="activity-controls">
+    // Wraps: the switches and the button do not fit one line in a narrow column.
+    <Group gap="sm" wrap="wrap" align="center" style={{ rowGap: 6 }} data-testid="activity-controls">
       {external && (
         <>
           <HumansOnlyToggle value={humansOnly} onChange={setHumansOnly} />
+          <MineOnlyToggle value={mineOnly} onChange={setMineOnly} />
           <ArchivedToggle value={archived} onChange={setArchived} />
         </>
       )}
@@ -232,6 +236,7 @@ export function useActivityPanel(opts: {
           <ActivityToggles>
             <UnreadOnlyToggle value={unreadOnly} onChange={setUnreadOnly} hasUnread={hasUnread} />
             <HumansOnlyToggle value={humansOnly} onChange={setHumansOnly} />
+            <MineOnlyToggle value={mineOnly} onChange={setMineOnly} />
             <ArchivedToggle value={archived} onChange={setArchived} />
           </ActivityToggles>
         )}
@@ -245,7 +250,7 @@ export function useActivityPanel(opts: {
             the results for what is typed: during the debounce and the first
             fetch it would count the old ones. */}
         {(searchOrUnread || filtered) && (search?.debouncedQ ?? "") === (search?.queryText ?? "") && !tl.isLoading && (
-          <SearchSummary count={tl.events.length} more={tl.hasMore} noun={eventNoun} filtered={filtered} />
+          <SearchSummary count={tl.events.length} more={tl.hasMore} noun={eventNoun} filtered={filtered} note={mineUnreadNote(mineOnly, unreadOnly)} />
         )}
       </Stack>
       <TimelineFeed

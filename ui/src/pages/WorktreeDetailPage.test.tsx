@@ -927,6 +927,37 @@ describe("WorktreeDetailPage Filters dropdown", () => {
     expect(screen.getAllByRole("switch", { name: "Unreads only" })).toHaveLength(1)
   })
 
+  it("narrows the worktree's feed with My activity only, and explains it with Unreads only", async () => {
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    const dialog = await pick(user)
+    await user.click(within(dialog).getByRole("switch", { name: "My activity only" }))
+    expect(lastFilters().mineOnly).toBe(true)
+    const text = () => screen.queryAllByTestId("search-summary").map((n) => n.textContent).join("|")
+    expect(text()).not.toContain("Your own activity is never unread.")
+    await user.click(screen.getByRole("switch", { name: "Unreads only" }))
+    expect(text()).toContain("Your own activity is never unread.")
+  })
+
+  it("narrows a selected resource's own feed with My activity only from the dropdown", async () => {
+    window.history.replaceState({}, "", prUrl)
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await screen.findByRole("button", { name: /all resources/i })
+    const resourceFeed = () => timelineMock.args.filter((a) => (a[1] as { id?: string } | undefined)?.id === "o/r#1").at(-1)
+    expect(resourceFeed()?.[8]).toBe(false)
+    const dialog = await pick(user)
+    await user.click(within(dialog).getByRole("switch", { name: "My activity only" }))
+    expect(resourceFeed()?.[8]).toBe(true)
+    // It counts what the filter kept, and says why there is nothing unread.
+    const text = () => screen.queryAllByTestId("search-summary").map((n) => n.textContent).join("|")
+    expect(text()).toContain("match your filters.")
+    await user.click(screen.getByRole("switch", { name: "Unreads only" }))
+    expect(text()).toContain("Your own activity is never unread.")
+  })
+
   it("narrows a selected resource's own feed with Unreads only from the header", async () => {
     window.history.replaceState({}, "", prUrl)
     resources = [{ ...baseResources[0], unread_count: 1 }, baseResources[1]]

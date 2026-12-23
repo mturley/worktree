@@ -3,6 +3,8 @@ import { Box, Button, Center, Group, Stack, Tabs, Text } from "@mantine/core"
 import type { ResourceDTO } from "../api/types"
 import { useWorktreeTimeline } from "../hooks/useTimeline"
 import { useHumansOnly } from "../hooks/useHumansOnly"
+import { useMineOnly } from "../hooks/useMineOnly"
+import { mineUnreadNote } from "./MineOnlyToggle"
 import { useUnreadOnly } from "../hooks/useUnreadOnly"
 import { useSearchQuery } from "../hooks/useSearchQuery"
 import { SearchSummary } from "./search/SearchSummary"
@@ -84,12 +86,14 @@ function TimelineBody({
 }) {
   const search = useSearchQuery()
   const { debouncedQ } = search
-  // The page header's Unreads only and the dropdown's Humans only, both
-  // UI-wide: they narrow this feed too.
+  // The page header's Unreads only and the dropdown's Humans only and My
+  // activity only, all UI-wide: they narrow this feed too.
   const [unreadOnly] = useUnreadOnly()
   const [humansOnly] = useHumansOnly()
-  const narrowed = search.terms.length > 0 || unreadOnly || humansOnly
-  const timeline = useWorktreeTimeline(path, { type: resource.type, id: resource.id }, [], unreadOnly, [], debouncedQ, humansOnly)
+  const [mineOnly] = useMineOnly()
+  const filtered = humansOnly || mineOnly
+  const narrowed = search.terms.length > 0 || unreadOnly || filtered
+  const timeline = useWorktreeTimeline(path, { type: resource.type, id: resource.id }, [], unreadOnly, [], debouncedQ, humansOnly, undefined, mineOnly)
   const makeTaskFromEvent = useMakeTaskFromEvent(path)
   // The tasks linking this resource put their events in its feed; a row of
   // one opens the task.
@@ -175,8 +179,8 @@ function TimelineBody({
                 )}
                 <WatcherErrorMark status={watcher} />
                 {/* Only over the whole feed, as on the worktree's: searching
-                    or with Humans only, it would clear events they hide. */}
-                {search.terms.length === 0 && !humansOnly && (
+                    or filtered, it would clear events they hide. */}
+                {search.terms.length === 0 && !filtered && (
                   <MarkAllReadButton
                     single
                     resources={[resource]}
@@ -200,7 +204,8 @@ function TimelineBody({
               count={timeline.events.length}
               more={timeline.hasMore}
               noun={unreadOnly ? ["unread event", "unread events"] : ["event", "events"]}
-              filtered={humansOnly}
+              filtered={filtered}
+              note={mineUnreadNote(mineOnly, unreadOnly)}
             />
           )}
           <TimelineFeed

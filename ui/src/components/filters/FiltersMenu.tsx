@@ -5,6 +5,7 @@ import type { PageFilters } from "../../hooks/usePageFilters"
 import { filterSummary } from "../../lib/filterSummary"
 import { EventTypeFilter } from "../EventTypeFilter"
 import { HumansOnlyToggle } from "../HumansOnlyToggle"
+import { MineOnlyToggle } from "../MineOnlyToggle"
 import { ArchivedToggle } from "../ArchivedToggle"
 import { SeeEverythingLink } from "../search/SeeEverythingLink"
 import { useNarrowing } from "../search/NarrowingContext"
@@ -67,7 +68,8 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
   const brand = summary.type ? typeBrand(summary.type) : undefined
   const [resourcePrefix, eventPrefix] = (type && PREFIXES[type]) || ["", ""]
   // A selected resource's feed is fetched without an event-type filter, so the
-  // category row would reach nothing. Humans only and the subfilters still do.
+  // category row would reach nothing. Humans only, My activity only and the
+  // subfilters still do.
   const showCats = type !== null && !resourceSelected
   // The footer repeats the page's one way back, so it only belongs here while
   // that would undo something: the search and Unreads only count, not just the
@@ -86,7 +88,9 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
         >
           {filters.active ? (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              Filtered:
+              {/* With no icon between them the label and the lead are one run
+                  of text, which the gap does not space. */}
+              {brand ? "Filtered:" : "Filtered: "}
               {brand?.icon}
               {summary.lead}
             </span>
@@ -113,6 +117,7 @@ export function FiltersMenu({ filters, all, canArchive, resourceSelected }: {
           )}
           <Group gap="md" wrap="wrap">
             <HumansOnlyToggle value={filters.humansOnly} onChange={filters.setHumansOnly} long />
+            <MineOnlyToggle value={filters.mineOnly} onChange={filters.setMineOnly} />
             {canArchive && <ArchivedToggle value={filters.archived} onChange={filters.setArchived} />}
           </Group>
           <Divider />

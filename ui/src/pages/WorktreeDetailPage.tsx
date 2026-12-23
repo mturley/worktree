@@ -37,6 +37,7 @@ import { usePageFilters } from "../hooks/usePageFilters"
 import { scopeOf } from "../lib/pageFilters"
 import { matchesSubFilter } from "../lib/resourceListFilter"
 import { HeaderActions } from "../components/HeaderActions"
+import { mineUnreadNote } from "../components/MineOnlyToggle"
 import { MarkAllReadButton } from "../components/MarkAllReadButton"
 import { isStuck } from "../hooks/useTooltipLayer"
 import { useUnreadOnly } from "../hooks/useUnreadOnly"
@@ -86,7 +87,8 @@ export function WorktreeDetailPage() {
   // A task event's row opens its task, over this page.
   const { open: openTask } = useTaskModal()
   // The one filter state the Filters dropdown edits: it narrows the resource
-  // list and the unified feed, and Humans only a selected resource's feed too.
+  // list and the unified feed, and Humans only and My activity only a selected
+  // resource's feed too.
   // No Include archived: this page has no archived view.
   const filters = usePageFilters()
   const { type, sub } = filters
@@ -496,6 +498,7 @@ export function WorktreeDetailPage() {
             more={timeline.hasMore}
             noun={unreadOnly ? ["unread event", "unread events"] : ["event", "events"]}
             filtered={narrowing.filters}
+            note={mineUnreadNote(filters.mineOnly, unreadOnly)}
           />
         )}
       </Stack>
