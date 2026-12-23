@@ -5,6 +5,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { api } from "../api/client"
 import { emitCmuxFocus, lastCmuxFocus, onCmuxFocus, recordCmuxFocus } from "../lib/cmuxFocusBus"
 import { hasUnsavedChanges } from "../lib/unsavedChanges"
+import { postToMac } from "../lib/macBridge"
 import { worktreeName } from "../lib/homeWorktree"
 import { WorktreeGlyph } from "./WorktreeGlyph"
 import { useFollowCmux } from "../hooks/useFollowCmux"
@@ -199,9 +200,21 @@ export function CmuxFollower() {
   const expectedRef = useRef<string | null>(null)
   const prevLocation = useRef(location)
 
+  /**
+   * Moves this tab to `path` because cmux went there.
+   *
+   * The mac app is told, so a synced window can come forward from under
+   * other windows (it raises without taking focus: the switch came from the
+   * terminal, and the typing belongs there). Telling it from HERE is what
+   * keeps that to cmux-driven moves only: `go` is called from the focus
+   * listener and from the prompt's "Discard and follow", both of them cmux
+   * switches, while the user's own navigation reaches cmux through the
+   * location effect below, which never calls `go`. A no-op outside the app.
+   */
   const go = (path: string) => {
     expectedRef.current = path
     navigateRef.current(`${PREFIX}${encodeURIComponent(path)}`)
+    postToMac({ type: "cmuxSteered" })
   }
 
   useEffect(() => {

@@ -5360,6 +5360,7 @@ API, so skipping `useTabPresence` alone would not be enough.
 | `unreachable` | `ServerUnreachable` | disconnected icon |
 | `view {view, taskOpen}` | `useMacDropdownView`: `collapsed` or `expanded`, and whether a task is open | moves the dropdown to that mode's size, at least 768 wide while a task is open (see "Dropdown sizes") |
 | `close` | `MiniPage`'s `SearchBar` `onEscapeIdle`: Esc with no modal, menu or suggestions open and nothing to clear | closes the panel, unless "Close dropdown on Esc" is off |
+| `cmuxSteered` | `CmuxFollower`'s `go`, i.e. a navigation cmux drove | raises the sending window **without focus**, unless "Raise window on cmux sync" is off (see "Follow cmux lives in the toolbar") |
 
 **Messages are routed per web view.** The same `worktree` handler name is
 registered on the dropdown's web view and on every full window's, so
@@ -5374,6 +5375,11 @@ registered on the dropdown's web view and on every full window's, so
   `unreachable`, `LoginPage.tsx` posts `login`), so a window noticing the
   server is down is news the icon should carry. Accepting them is deliberate.
 - **Any web view** — `open`. Either surface may ask for the full UI.
+- **A full window's page only** — `cmuxFollow` and `cmuxSteered`, both resolved
+  through `windows.window(for:)`, which answers nil for the dropdown's web view
+  and for a window closed between the post and the handling: then the app does
+  nothing rather than act on another window. Syncing is a window property and
+  the dropdown has none, so it sends neither.
 
 When a load fails at the network level there is no page to count down, so
 the app shows its own native view (`OfflineView`), with no countdown. It loads

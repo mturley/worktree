@@ -13,6 +13,13 @@ export type MacMessage =
   // owns it (sessionStorage, per document = per window), so the app's copy is
   // a view: reported on mount and on every change.
   | { type: "cmuxFollow"; available: boolean; following: boolean }
+  // A cmux workspace switch just steered this window to another worktree. The
+  // app brings the sending window to the front WITHOUT taking focus, unless
+  // "Raise window on cmux sync" is off. Only a cmux-driven navigation sends
+  // it: the page's own (which switches cmux the other way) does not, so the
+  // window never rises under the user's own click. No payload — the path is
+  // the page's business.
+  | { type: "cmuxSteered" }
 
 import type { NotificationMsg } from "../api/types"
 
