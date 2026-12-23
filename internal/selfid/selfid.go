@@ -10,12 +10,16 @@ import (
 	"time"
 )
 
-// NotMineSQL is the condition "this event was not caused by the user", over
-// a watcher_events row aliased e. Matched on source AND id: IDs are only
+// MineSQL is the condition "the user caused this event", over a
+// watcher_events row aliased e. Matched on source AND id: IDs are only
 // unique within a source. A NULL author_id never matches, so authorless and
 // pre-v5 events always count as someone else's.
-const NotMineSQL = `NOT EXISTS (SELECT 1 FROM self_identity si
+const MineSQL = `EXISTS (SELECT 1 FROM self_identity si
 	WHERE si.source = e.source AND si.author_id = e.author_id)`
+
+// NotMineSQL is MineSQL's opposite: someone else caused the event, or nobody
+// is recorded as having.
+const NotMineSQL = `NOT ` + MineSQL
 
 // Set stores the user's ID for source, replacing any previous one.
 func Set(conn *sql.DB, source, id string) error {
@@ -44,7 +48,7 @@ func Load(conn *sql.DB) (map[string]string, error) {
 	return out, rows.Err()
 }
 
-// IsMine is NotMineSQL's Go twin, for code that already holds an event.
+// IsMine is MineSQL's Go twin, for code that already holds an event.
 func IsMine(ids map[string]string, source, authorID string) bool {
 	return authorID != "" && ids[source] == authorID
 }

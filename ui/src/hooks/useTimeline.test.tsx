@@ -55,3 +55,28 @@ describe("the resource key set", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 })
+
+describe("My activity only", () => {
+  const wrapper = () => {
+    const qc = new QueryClient()
+    return ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+  }
+
+  it("fetches the global feed again rather than reusing the whole one", async () => {
+    const spy = vi.spyOn(api, "globalTimeline").mockReset().mockResolvedValue({ events: [], next_cursor: "" })
+    const { rerender } = renderHook(({ mine }) => useGlobalTimeline(false, [], false, [], "", false, undefined, mine), { wrapper: wrapper(), initialProps: { mine: false } })
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
+    rerender({ mine: true })
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
+    expect(spy.mock.calls.map((c) => c[9])).toEqual([false, true])
+  })
+
+  it("fetches a worktree's feed again too", async () => {
+    const spy = vi.spyOn(api, "worktreeTimeline").mockReset().mockResolvedValue({ events: [], next_cursor: "" })
+    const { rerender } = renderHook(({ mine }) => useWorktreeTimeline("/wt", undefined, [], false, [], "", false, undefined, mine), { wrapper: wrapper(), initialProps: { mine: false } })
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
+    rerender({ mine: true })
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
+    expect(spy.mock.calls.map((c) => c[10])).toEqual([false, true])
+  })
+})

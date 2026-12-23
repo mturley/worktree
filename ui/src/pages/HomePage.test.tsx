@@ -357,6 +357,34 @@ describe("HomePage humans-only toggle", () => {
     expect(mocks.timelineArgs.at(-1)?.[5]).toBe(false)
   })
 
+  it("My activity only narrows the feed alone, counts as a filter, and clears with the filters", async () => {
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    expect(mocks.timelineArgs.at(-1)?.[7]).toBe(false)
+    await user.click(screen.getByRole("switch", { name: "My activity only" }))
+    expect(mocks.timelineArgs.at(-1)?.[7]).toBe(true)
+    expect(screen.getByText(/my-branch/)).toBeInTheDocument()
+    const line = await screen.findByTestId("search-summary")
+    expect(line.textContent).toBe("0 events match your filters. Clear filters Esc")
+    await user.click(within(line).getByRole("button", { name: "Clear filters" }))
+    expect(screen.getByRole("switch", { name: "My activity only" })).not.toBeChecked()
+    expect(mocks.timelineArgs.at(-1)?.[7]).toBe(false)
+  })
+
+  it("explains the empty feed My activity only and Unreads only make together", async () => {
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    const text = () => screen.queryAllByTestId("search-summary").map((n) => n.textContent).join("|")
+    await user.click(screen.getByRole("switch", { name: "Unreads only" }))
+    expect(text()).not.toContain("Your own activity is never unread.")
+    await user.click(screen.getByRole("switch", { name: "My activity only" }))
+    expect(text()).toContain("0 unread events match your filters. Your own activity is never unread.")
+    await user.click(screen.getByRole("switch", { name: "Unreads only" }))
+    expect(text()).not.toContain("Your own activity is never unread.")
+  })
+
   it("with Unreads only, hides worktrees whose unread activity is all bots and CI", () => {
     window.localStorage.setItem("worktree.unreadOnly", "true")
     window.localStorage.setItem("worktree.humansOnly", "true")
@@ -796,6 +824,14 @@ describe("HomePage mark all read", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Mark all read" }))
     const dialog = await screen.findByRole("dialog")
     expect(within(dialog).getByRole("checkbox", { name: "Mark 1 GitHub event in 1 PR as read" })).toBeChecked()
+  })
+
+  it("is hidden with My activity only on", async () => {
+    setViewport("wide")
+    wrap()
+    await screen.findByRole("button", { name: "Mark all read" })
+    await userEvent.click(screen.getByRole("switch", { name: "My activity only" }))
+    expect(button()).toBeNull()
   })
 
   it("is hidden while searching", async () => {

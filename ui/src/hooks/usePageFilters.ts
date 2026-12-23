@@ -5,6 +5,7 @@ import { scopeOf } from "../lib/pageFilters"
 import { serializeResourceKey } from "../lib/resourceKey"
 import { EMPTY_FILTER, matchesSubFilter, type ResourceFilter } from "../lib/resourceListFilter"
 import { useHumansOnly } from "./useHumansOnly"
+import { useMineOnly } from "./useMineOnly"
 
 export interface PageFilters {
   type: string | null
@@ -16,6 +17,8 @@ export interface PageFilters {
   setCats: (c: string[]) => void
   humansOnly: boolean
   setHumansOnly: (v: boolean) => void
+  mineOnly: boolean
+  setMineOnly: (v: boolean) => void
   /** Always false when the page passes none. */
   archived: boolean
   setArchived: (v: boolean) => void
@@ -40,6 +43,7 @@ export function usePageFilters(opts?: { archived?: [boolean, (v: boolean) => voi
   const [sub, setSub] = useState<ResourceFilter>(EMPTY_FILTER)
   const [cats, setCats] = useState<string[]>([])
   const [humansOnly, setHumansOnly] = useHumansOnly()
+  const [mineOnly, setMineOnly] = useMineOnly()
   const [archived, setArchived] = opts?.archived ?? NO_ARCHIVED
 
   const setType = useCallback((t: string | null) => {
@@ -51,15 +55,18 @@ export function usePageFilters(opts?: { archived?: [boolean, (v: boolean) => voi
   const clear = useCallback(() => {
     setType(null)
     setHumansOnly(false)
+    setMineOnly(false)
     setArchived(false)
-  }, [setType, setHumansOnly, setArchived])
+  }, [setType, setHumansOnly, setMineOnly, setArchived])
 
   const subCount = sub.prStates.length + sub.prConditions.length + sub.jiraStatuses.length
     + sub.slackChannels.length + (sub.mine ? 1 : 0)
-  const count = (type ? 1 : 0) + subCount + cats.length + (humansOnly ? 1 : 0) + (archived ? 1 : 0)
+  const count = (type ? 1 : 0) + subCount + cats.length + (humansOnly ? 1 : 0) + (mineOnly ? 1 : 0)
+    + (archived ? 1 : 0)
 
   return {
-    type, setType, sub, setSub, cats, setCats, humansOnly, setHumansOnly, archived, setArchived,
+    type, setType, sub, setSub, cats, setCats, humansOnly, setHumansOnly,
+    mineOnly, setMineOnly, archived, setArchived,
     feedTypes: type && scopeOf(type).feed ? [type] : [],
     eventTypes: eventTypesFor(type ? [type] : [], cats),
     subActive: type !== null && subCount > 0,

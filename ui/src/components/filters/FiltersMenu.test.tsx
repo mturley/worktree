@@ -125,6 +125,19 @@ describe("FiltersMenu", () => {
     expect(filters.setHumansOnly).toHaveBeenCalledWith(true)
   })
 
+  it("spaces the button's label from a filter that has no icon", () => {
+    wrap(<FiltersMenu filters={makeFilters({ mineOnly: true, active: true, count: 1 })} all={[]} />)
+    expect(screen.getByRole("button", { name: "Filtered: My activity only" })).toBeInTheDocument()
+  })
+
+  it("offers My activity only, also while a resource is selected", async () => {
+    const filters = makeFilters()
+    wrap(<FiltersMenu filters={filters} all={[]} resourceSelected />)
+    await open()
+    fireEvent.click(screen.getByRole("switch", { name: "My activity only" }))
+    expect(filters.setMineOnly).toHaveBeenCalledWith(true)
+  })
+
   it("the footer's Clear filters clears without closing the panel", async () => {
     const clearAll = vi.fn()
     wrap(<FiltersMenu filters={prOn} all={[]} />, clearAll)

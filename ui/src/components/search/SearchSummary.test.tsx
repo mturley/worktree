@@ -21,6 +21,10 @@ describe("SearchSummary", () => {
     wrap(<SearchSummary count={3} noun={["worktree", "worktrees"]} />)
     expect(screen.getByTestId("search-summary").textContent).toBe("3 worktrees match your search. Clear search Esc")
   })
+  it("adds a note before the way out", () => {
+    wrap(<SearchSummary count={0} noun={["event", "events"]} note="Because of that." />)
+    expect(screen.getByTestId("search-summary").textContent).toBe("0 events match your search. Because of that. Clear search Esc")
+  })
   it("counts in the singular", () => {
     wrap(<SearchSummary count={1} noun={["worktree", "worktrees"]} />)
     expect(screen.getByTestId("search-summary").textContent).toContain("1 worktree matches your search.")

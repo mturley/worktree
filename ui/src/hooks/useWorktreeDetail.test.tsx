@@ -60,6 +60,13 @@ describe("useWorktreeDetail", () => {
       await waitFor(() => expect(result.current.timeline.isLoading).toBe(false))
     })
 
+    it("asks for only the user's own events with My activity only on", async () => {
+      vi.mocked(api.worktreeResources).mockResolvedValue([open] as never)
+      vi.mocked(api.worktreeTimeline).mockClear()
+      mount(makeFilters({ mineOnly: true, active: true, count: 1 }))
+      await waitFor(() => expect(timelineCalls().at(-1)?.[10]).toBe(true))
+    })
+
     it("holds the feed, loading and unfetched, until the resources have loaded", async () => {
       let release: (r: never) => void = () => {}
       vi.mocked(api.worktreeResources).mockReturnValue(new Promise((res) => { release = res as never }))

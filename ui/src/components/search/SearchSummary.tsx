@@ -13,6 +13,7 @@ export function SearchSummary({
   noun,
   qualifier,
   filtered = false,
+  note,
 }: {
   count: number
   /** The feed has more pages, so the count is a floor: "50+ events". */
@@ -23,6 +24,8 @@ export function SearchSummary({
   qualifier?: string
   /** Whether the page's filters narrow THIS pane (they don't all reach every pane). */
   filtered?: boolean
+  /** A sentence about the count, before the way out: why it is zero. */
+  note?: string
 }) {
   const one = count === 1 && !more
   // "match your search", "… your filters", "… your search and filters", or,
@@ -40,6 +43,7 @@ export function SearchSummary({
       </Text>
       {qualifier && ` ${qualifier}`}
       {by ? ` ${one ? "matches" : "match"} your ${by}. ` : ". "}
+      {note && `${note} `}
       <SeeEverythingLink />
     </Text>
   )

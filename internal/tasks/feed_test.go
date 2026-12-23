@@ -163,3 +163,23 @@ func TestFeedEventsTypes(t *testing.T) {
 		t.Fatalf("Types filter = %v, want [%d]", ids, wl.ID)
 	}
 }
+
+// The user's own events only, chosen before the limit: an older one is still
+// found behind an agent's and the system's.
+func TestFeedEventsUserActorOnly(t *testing.T) {
+	conn := newDB(t)
+	tk := mustCreate(t, conn, "one")
+	clearEvents(t, conn)
+	mine := feedEvent(t, conn, tk.ID, "2026-01-01T00:00:01Z", ActorUser)
+	feedEvent(t, conn, tk.ID, "2026-01-01T00:00:02Z", ActorAgent)
+	feedEvent(t, conn, tk.ID, "2026-01-01T00:00:03Z", ActorSystem)
+	for _, limit := range []int{0, 1} {
+		evs, err := FeedEvents(conn, FeedQuery{UserActorOnly: true, Limit: limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !equalIDs(feedIDs(evs), []int64{mine}) {
+			t.Fatalf("limit %d: %v", limit, feedIDs(evs))
+		}
+	}
+}

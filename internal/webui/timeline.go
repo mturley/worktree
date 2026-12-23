@@ -309,7 +309,7 @@ func humanEvent(ev watcher.Event) bool {
 	return !strings.HasPrefix(string(ev.Type), "ci_")
 }
 
-// handleGlobalTimeline: GET /api/timeline?archived=&limit=&before=&resource_types=&event_types=&unread_only=&humans_only=&q=
+// handleGlobalTimeline: GET /api/timeline?archived=&limit=&before=&resource_types=&event_types=&unread_only=&humans_only=&mine_only=&q=
 func (s *Server) handleGlobalTimeline(w http.ResponseWriter, r *http.Request) {
 	out, err := s.Timeline(TimelineQuery{
 		ResourceTypes: parseResourceTypes(r),
@@ -318,6 +318,7 @@ func (s *Server) handleGlobalTimeline(w http.ResponseWriter, r *http.Request) {
 		UnreadOnly:    r.URL.Query().Get("unread_only") == "true",
 		Limit:         parseLimit(r),
 		HumansOnly:    r.URL.Query().Get("humans_only") == "true",
+		MineOnly:      r.URL.Query().Get("mine_only") == "true",
 		Archived:      r.URL.Query().Get("archived") == "true",
 		Query:         r.URL.Query().Get("q"),
 		EventTypes:    r.URL.Query()["event_types"],
@@ -344,6 +345,7 @@ type TimelineQuery struct {
 
 	Archived   bool     // global only: include events of resources no worktree follows
 	HumansOnly bool     // leave out bots' events and CI events (humansOnlyClause)
+	MineOnly   bool     // only what the user did (selfid.MineSQL; tasks.ActorUser)
 	Query      string   // search text, parsed by parseSearchTerms
 	EventTypes []string // event_types values (exact, or a trailing * for a prefix)
 }
@@ -415,6 +417,9 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 	if q.HumansOnly {
 		unreadClause += humansOnlyClause
 	}
+	if q.MineOnly {
+		unreadClause += "AND " + selfid.MineSQL + " "
+	}
 
 	// restArgs are the args of every clause after the cursor's.
 	restArgs := []any{}
@@ -476,6 +481,7 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 		before:     q.Before,
 		limit:      limit,
 		unreadOnly: q.UnreadOnly,
+		mineOnly:   q.MineOnly,
 		terms:      terms,
 	}
 	// A resource filter narrows task events to the tasks linking it.
@@ -555,6 +561,7 @@ type taskFeedQuery struct {
 	before     string   // exclusive ts cursor, as the watcher side's
 	limit      int
 	unreadOnly bool
+	mineOnly   bool
 	terms      []string
 }
 
@@ -580,7 +587,7 @@ func (s *Server) mergeTaskEvents(rows []TimelineEvent, q taskFeedQuery) ([]Timel
 	if !q.include {
 		return rows, nil
 	}
-	fq := tasks.FeedQuery{TaskIDs: q.taskIDs, Types: q.types, Before: q.before, Limit: q.limit, UnreadActorsOnly: q.unreadOnly}
+	fq := tasks.FeedQuery{TaskIDs: q.taskIDs, Types: q.types, Before: q.before, Limit: q.limit, UnreadActorsOnly: q.unreadOnly, UserActorOnly: q.mineOnly}
 	if q.unreadOnly || len(q.terms) > 0 {
 		fq.Limit = 0
 	}
@@ -708,7 +715,7 @@ func (s *Server) eventIDsForResource(rtype, rid string) (map[string]struct{}, er
 	return ids, rows.Err()
 }
 
-// handleWorktreeTimeline: GET /api/worktree-timeline?path=<path>&limit=&before=&resource_type=&resource_id=&resource_types=&event_types=&unread_only=&humans_only=&q=
+// handleWorktreeTimeline: GET /api/worktree-timeline?path=<path>&limit=&before=&resource_type=&resource_id=&resource_types=&event_types=&unread_only=&humans_only=&mine_only=&q=
 // A query param (not a path segment) is used because worktree paths contain
 // slashes, which the Go 1.22 mux {wildcard} would split awkwardly.
 //
@@ -739,6 +746,7 @@ func (s *Server) handleWorktreeTimeline(w http.ResponseWriter, r *http.Request) 
 		UnreadOnly:    r.URL.Query().Get("unread_only") == "true",
 		Limit:         parseLimit(r),
 		HumansOnly:    r.URL.Query().Get("humans_only") == "true",
+		MineOnly:      r.URL.Query().Get("mine_only") == "true",
 		Query:         r.URL.Query().Get("q"),
 		EventTypes:    r.URL.Query()["event_types"],
 	})
@@ -779,6 +787,12 @@ func (s *Server) worktreeTimeline(q TimelineQuery) ([]TimelineEvent, error) {
 	for _, t := range types {
 		typeAllowed[t] = true
 	}
+	var self map[string]string
+	if q.MineOnly {
+		if self, err = selfid.Load(s.DB); err != nil {
+			return nil, err
+		}
+	}
 	outCap := limit
 	if len(evs) < outCap {
 		outCap = len(evs)
@@ -814,6 +828,9 @@ func (s *Server) worktreeTimeline(q TimelineQuery) ([]TimelineEvent, error) {
 			continue
 		}
 		if q.HumansOnly && !humanEvent(evs[i]) {
+			continue
+		}
+		if q.MineOnly && (evs[i].AuthorID == nil || !selfid.IsMine(self, evs[i].Source, *evs[i].AuthorID)) {
 			continue
 		}
 		te := enricher.enrich(evs[i])
@@ -854,6 +871,7 @@ func (s *Server) worktreeTimeline(q TimelineQuery) ([]TimelineEvent, error) {
 		before:     before,
 		limit:      limit,
 		unreadOnly: unreadOnly,
+		mineOnly:   q.MineOnly,
 		terms:      terms,
 	}
 	if tq.include {

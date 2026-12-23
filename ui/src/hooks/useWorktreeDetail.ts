@@ -33,6 +33,7 @@ export function useWorktreeDetail(path: string, filters: PageFilters, unreadOnly
     path, undefined, filters.feedTypes, unreadOnly, filters.eventTypes, q, filters.humansOnly,
     // Held (undefined) fetches nothing, as does a filter that matches nothing.
     resourceKeys === null ? undefined : resourceKeys ?? [],
+    filters.mineOnly,
   )
   const timeline = { ...feed, isLoading: feed.isLoading || resourceKeys === undefined }
   // For changes to which resources are followed or how they are grouped.

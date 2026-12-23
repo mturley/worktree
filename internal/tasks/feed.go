@@ -14,7 +14,10 @@ type FeedQuery struct {
 	// UnreadActorsOnly keeps only events whose actor counts as unread
 	// (UnreadActorSQL).
 	UnreadActorsOnly bool
-	SinceTS          string // inclusive lower bound; "" = none (for unread)
+	// UserActorOnly keeps only what the user did: no agent's events and none
+	// of worktree's own (ActorSystem).
+	UserActorOnly bool
+	SinceTS       string // inclusive lower bound; "" = none (for unread)
 	// AtTS selects only events at exactly this ts; "" = any. The feeds use
 	// it to fetch the rest of a same-second cluster a LIMIT cut through.
 	AtTS string
@@ -63,6 +66,10 @@ func FeedEvents(conn *sql.DB, q FeedQuery) ([]FeedEvent, error) {
 		clause, a := UnreadActorSQL("e.actor")
 		query += ` AND ` + clause
 		args = append(args, a...)
+	}
+	if q.UserActorOnly {
+		query += ` AND e.actor = ?`
+		args = append(args, ActorUser)
 	}
 	if len(q.Types) > 0 {
 		marks := make([]string, len(q.Types))

@@ -8,6 +8,7 @@ interface State {
   sub?: Partial<ResourceFilter>
   cats?: string[]
   humansOnly?: boolean
+  mineOnly?: boolean
   archived?: boolean
 }
 
@@ -18,9 +19,9 @@ function filters(s: State): PageFilters {
   const cats = s.cats ?? []
   const subCount = sub.prStates.length + sub.prConditions.length + sub.jiraStatuses.length
     + sub.slackChannels.length + (sub.mine ? 1 : 0)
-  const count = (type ? 1 : 0) + subCount + cats.length + (s.humansOnly ? 1 : 0) + (s.archived ? 1 : 0)
+  const count = (type ? 1 : 0) + subCount + cats.length + (s.humansOnly ? 1 : 0) + (s.mineOnly ? 1 : 0) + (s.archived ? 1 : 0)
   return {
-    type, sub, cats, humansOnly: !!s.humansOnly, archived: !!s.archived,
+    type, sub, cats, humansOnly: !!s.humansOnly, mineOnly: !!s.mineOnly, archived: !!s.archived,
     subActive: subCount > 0, active: count > 0, count,
   } as PageFilters
 }
@@ -46,6 +47,10 @@ const cases: [string, State, { type: string | null; lead: string | null; more: n
   ["GitHub + Archived", { type: "pr", archived: true }, { type: "pr", lead: "Include archived", more: 0 }],
   ["no type, Humans only", { humansOnly: true }, { type: null, lead: "Humans only", more: 0 }],
   ["no type, Humans only + Archived", { humansOnly: true, archived: true }, { type: null, lead: "Humans only", more: 1 }],
+  ["no type, My activity only", { mineOnly: true }, { type: null, lead: "My activity only", more: 0 }],
+  ["Jira + My activity only", { type: "jira", mineOnly: true }, { type: "jira", lead: "My activity only", more: 0 }],
+  ["Humans only + My activity only", { humansOnly: true, mineOnly: true }, { type: null, lead: "Humans only", more: 1 }],
+  ["My activity only + Archived", { mineOnly: true, archived: true }, { type: null, lead: "My activity only", more: 1 }],
   ["no type, Archived", { archived: true }, { type: null, lead: "Include archived", more: 0 }],
   ["no type, My stuff", { type: "mine" }, { type: "mine", lead: "My stuff", more: 0 }],
   ["My stuff + Humans only", { type: "mine", humansOnly: true }, { type: "mine", lead: "My stuff", more: 1 }],

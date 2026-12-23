@@ -1,4 +1,6 @@
 import "@testing-library/jest-dom"
+import { afterEach } from "vitest"
+import { resetMineOnly } from "./hooks/useMineOnly"
 
 // jsdom does not implement ResizeObserver, which Mantine components such as
 // SegmentedControl (via FloatingIndicator) rely on. Provide a no-op stub so
@@ -43,3 +45,6 @@ if (typeof globalThis.localStorage?.getItem !== "function" && jsdomStorage) {
 if (typeof Element.prototype.scrollIntoView !== "function") {
   Element.prototype.scrollIntoView = () => {}
 }
+
+// "My activity only" lives in memory, so one test's choice would reach the next.
+afterEach(resetMineOnly)

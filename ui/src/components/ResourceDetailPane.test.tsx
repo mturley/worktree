@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
-import { render, cleanup, screen, act, waitFor, within } from "@testing-library/react"
+import { render, renderHook, cleanup, screen, act, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MantineProvider } from "@mantine/core"
 import { TaskModalProvider } from "./tasks/modal/TaskModalProvider"
@@ -28,6 +28,7 @@ vi.mock("../api/client", async (orig) => {
 })
 
 import { ResourceDetailPane } from "./ResourceDetailPane"
+import { useMineOnly } from "../hooks/useMineOnly"
 
 const jira: ResourceDTO = {
   type: "jira", id: "J-1", url: "https://jira/browse/J-1", primary: true,
@@ -139,7 +140,7 @@ describe("ResourceDetailPane", () => {
   it("requests the timeline filtered to the selected resource", () => {
     useWorktreeTimeline.mockReturnValue({ events: [], isLoading: false, error: null, hasMore: false, loadMore: () => {}, loadingMore: false })
     wrap(<ResourceDetailPane path="/wt/foo" resource={jira} />)
-    expect(useWorktreeTimeline).toHaveBeenCalledWith("/wt/foo", { type: "jira", id: "J-1" }, [], false, [], "", false)
+    expect(useWorktreeTimeline).toHaveBeenCalledWith("/wt/foo", { type: "jira", id: "J-1" }, [], false, [], "", false, undefined, false)
   })
 
   it("has no Unreads only or Humans only row: the page's header owns them", () => {
@@ -258,6 +259,15 @@ describe("mark-read button", () => {
     })
   const unread = (n: number) =>
     ({ ...jira, unread_count: n, unread_through_ts: "2099-01-02T00:00:00Z" }) as ResourceDTO
+
+  it("is hidden with My activity only on, which would hide what it marks", () => {
+    withEvents()
+    const mine = renderHook(() => useMineOnly())
+    wrap(<ResourceDetailPane path="/wt/foo" resource={unread(2)} />)
+    expect(screen.getByRole("button", { name: "Mark all read" })).toBeInTheDocument()
+    act(() => mine.result.current[1](true))
+    expect(screen.queryByRole("button", { name: "Mark all read" })).toBeNull()
+  })
 
   it("sits in the tab bar as Mark all read, like the other feeds'", () => {
     withEvents()

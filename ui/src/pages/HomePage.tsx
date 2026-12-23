@@ -227,7 +227,8 @@ export function HomePage() {
   // Unreads only narrows every pane here, so their match lines say so.
   const withUnread = unreadOnly ? "with unread events" : undefined
   // Which filters reach which pane (scopeOf): the type narrows the cards, the
-  // feed and the resource lists; the event types and Humans only the feed.
+  // feed and the resource lists; the event types, Humans only
+  // and My activity only the feed.
   const cardsFiltered = type !== null && scopeOf(type).cards
   const resourcesFiltered = type !== null && scopeOf(type).resources
   // Everything that narrows the page, and the one way back (Esc, and every
