@@ -4,7 +4,7 @@
  *
  * Each category is a set of watcher event types, sent to the server as
  * `event_types` — filtering is server-side for the same reason the source
- * filter's is (see SourceFilter). A value ending in `*` is a prefix: CI has
+ * filter's is (see ResourceTypeFilter). A value ending in `*` is a prefix: CI has
  * many variants and the library keeps adding more, so "CI" names the family
  * rather than a list that would go stale.
  */

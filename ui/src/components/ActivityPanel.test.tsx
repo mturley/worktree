@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
+import { useState } from "react"
 import { render, cleanup, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MantineProvider } from "@mantine/core"
@@ -9,15 +10,18 @@ import type { TimelineEvent } from "../api/types"
 const mocks = vi.hoisted(() => ({
   events: [] as TimelineEvent[],
   pick: null as { id: number; title: string; paths: string[] } | null,
+  timelineArgs: [] as unknown[][],
 }))
 vi.mock("../hooks/useTimeline", () => ({
-  useGlobalTimeline: () => ({
+  useGlobalTimeline: (...args: unknown[]) => ({
+    ...(mocks.timelineArgs.push(args), {}),
     events: mocks.events, isLoading: false, error: null, hasMore: false, loadMore: () => {}, loadingMore: false,
   }),
 }))
 
 import { useActivityPanel, type EventSelectMode } from "./ActivityPanel"
 import { api } from "../api/client"
+import { usePageFilters, type PageFilters } from "../hooks/usePageFilters"
 
 function Host({ select }: { select: EventSelectMode }) {
   const activity = useActivityPanel({ unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select })
@@ -50,6 +54,7 @@ beforeEach(() => {
   window.localStorage.clear()
   window.sessionStorage.clear()
   mocks.events = []
+  mocks.timelineArgs = []
   vi.spyOn(api, "cmux").mockResolvedValue({ available: false })
   vi.spyOn(api, "tasks").mockResolvedValue([])
   vi.spyOn(api, "allResources").mockResolvedValue([])
@@ -140,3 +145,68 @@ describe("useActivityPanel: a task picked in search", () => {
     expect(window.location.search).toBe("?task=12")
   })
 })
+
+describe("useActivityPanel with the page's filters", () => {
+  it("leaves the toggles row out and puts Humans only and Include archived in the controls", () => {
+    function Page() {
+      const archived = useState(false)
+      const filters = usePageFilters({ archived })
+      const activity = useActivityPanel({
+        unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select: "route", archived, page: { filters, resourceKeys: null },
+      })
+      return activity.render()
+    }
+    render(<QueryClientProvider client={new QueryClient()}><MantineProvider><TaskModalProvider><Page /></TaskModalProvider></MantineProvider></QueryClientProvider>)
+    expect(document.querySelector("[data-activity-toggles]")).toBeNull()
+    const controls = within(screen.getByTestId("activity-controls"))
+    expect(controls.getByRole("switch", { name: "Humans only" })).toBeInTheDocument()
+    expect(controls.getByRole("switch", { name: "Include archived" })).toBeInTheDocument()
+  })
+
+  it("holds the feed (no fetch of the unfiltered one) while the keys are unknown, and sends nothing for none", () => {
+    function Page({ keys }: { keys: string[] | null | undefined }) {
+      const filters = usePageFilters()
+      const activity = useActivityPanel({ unreadOnly: false, setUnreadOnly: () => {}, hasUnread: false, select: "route", page: { filters, resourceKeys: keys } })
+      return activity.render()
+    }
+    const qc = new QueryClient()
+    const wrapPage = (keys: string[] | null | undefined) => (
+      <QueryClientProvider client={qc}><MantineProvider><TaskModalProvider><Page keys={keys} /></TaskModalProvider></MantineProvider></QueryClientProvider>
+    )
+    mocks.events = [event]
+    const { rerender } = render(wrapPage(undefined))
+    // Held: the hook is asked for nothing, and the panel says it is loading.
+    expect(mocks.timelineArgs.at(-1)?.[6]).toEqual([])
+    expect(document.querySelector(".mantine-Loader-root")).not.toBeNull()
+    rerender(wrapPage([]))
+    expect(mocks.timelineArgs.at(-1)?.[6]).toEqual([])
+    expect(document.querySelector(".mantine-Loader-root")).toBeNull()
+    rerender(wrapPage(["pr:a"]))
+    expect(mocks.timelineArgs.at(-1)?.[6]).toEqual(["pr:a"])
+    rerender(wrapPage(null))
+    expect(mocks.timelineArgs.at(-1)?.[6]).toBeUndefined()
+  })
+})
+
+describe("the Tasks source", () => {
+  it("narrows the timeline query to task events", async () => {
+    vi.spyOn(api, "watchers").mockResolvedValue({ watchers: [], polling: false })
+    const user = userEvent.setup()
+    wrap("details")
+    const sourcesOf = (call: unknown[]) => call[1]
+    expect(sourcesOf(mocks.timelineArgs.at(-1)!)).toEqual([])
+    await user.click(await screen.findByRole("button", { name: /tasks/i }))
+    // "task" is the resource_types value the server filters task events on.
+    expect(sourcesOf(mocks.timelineArgs.at(-1)!)).toEqual(["task"])
+  })
+})
+
+// Compile-time only (vitest does not type-check; `tsc` does): `filters` without
+// `resourceKeys` must not type-check, or a page could pass one and forget the
+// other and render a permanent spinner. If `resourceKeys` becomes optional
+// again, the directive below is unused and tsc fails with TS2578.
+export function filtersWithoutResourceKeysIsATypeError(filters: PageFilters) {
+  // @ts-expect-error resourceKeys is required alongside filters
+  const page: Parameters<typeof useActivityPanel>[0]["page"] = { filters }
+  return page
+}

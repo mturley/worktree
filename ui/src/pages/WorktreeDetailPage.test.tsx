@@ -5,6 +5,7 @@ import { MantineProvider } from "@mantine/core"
 import { TaskModalProvider } from "../components/tasks/modal/TaskModalProvider"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ResourceDTO, Task } from "../api/types"
+import type { PageFilters } from "../hooks/usePageFilters"
 import { api } from "../api/client"
 import { listFlipInset } from "../lib/stickyList"
 import { setRecentsStripChrome } from "../lib/recentsStrip"
@@ -18,6 +19,7 @@ let resources = baseResources
 let events: unknown[] = []
 
 const detailArgs = vi.hoisted(() => [] as unknown[][])
+const lastFilters = () => detailArgs.at(-1)?.[1] as PageFilters
 vi.mock("../hooks/useWorktreeDetail", () => ({
   useWorktreeDetail: (...args: unknown[]) => (detailArgs.push(args), {
     resources: { data: resources, refetch: vi.fn() },
@@ -675,8 +677,8 @@ describe("WorktreeDetailPage wide layout", () => {
     // The list is sticky beside the feed just as it is beside a selection;
     // only a column with something next to it is sticky.
     expect(listCol!.style.position).toBe("sticky")
-    // Same filter toggles as the home page's feed.
-    expect(screen.getByRole("button", { name: /jira/i })).toBeInTheDocument()
+    // The filters are the page header's, not the feed's.
+    expect(within(heading.closest<HTMLElement>(".mantine-Grid-col")!).queryByRole("button", { name: "Filters" })).toBeNull()
   })
 
   it("splits evenly with nothing selected, and narrows the list for a selection", async () => {
@@ -719,7 +721,6 @@ describe("WorktreeDetailPage narrow layout", () => {
     await user.click(screen.getByRole("tab", { name: "Activity" }))
     // The tab names the feed; its header carries the feed's controls.
     expect(screen.getByTestId("activity-controls")).toBeVisible()
-    expect(screen.getByRole("button", { name: /jira/i })).toBeInTheDocument()
   })
 
   it("returns to the tab you left when backing out of a drill-down", async () => {
@@ -802,21 +803,141 @@ describe("WorktreeDetailPage scroll model", () => {
   })
 })
 
-describe("WorktreeDetailPage activity toggles", () => {
-  it("puts Unreads only and Humans only above the feed's filters, not in the resource list, when wide", async () => {
+describe("WorktreeDetailPage Filters dropdown", () => {
+  const prUrl = `/worktree/${encodeURIComponent("/wt/foo")}?resource=pr:o%2Fr%231`
+  const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+  const pick = async (user: ReturnType<typeof userEvent.setup>, ...names: string[]) => {
+    await user.click(screen.getByRole("button", { name: "Filters" }))
+    const dialog = await screen.findByRole("dialog")
+    for (const n of names) await user.click(within(dialog).getByRole("button", { name: n }))
+    return dialog
+  }
+
+  for (const viewport of ["wide", "narrow"] as const) {
+    it(`puts the search bar left of Unreads only and Filters, after Switch cmux (${viewport})`, async () => {
+      vi.spyOn(api, "cmux").mockResolvedValue({
+        available: true,
+        matches: { "/wt/foo": [{ ref: "workspace:1", title: "My workspace", color: "#AD1457", selected: false }] },
+      })
+      setViewport(viewport)
+      wrap()
+      const cmux = await screen.findByRole("button", { name: /switch cmux/i })
+      const search = screen.getByRole("searchbox")
+      const toggle = screen.getByRole("switch", { name: "Unreads only" })
+      const filters = screen.getByRole("button", { name: "Filters" })
+      expect(follows(cmux, search)).toBe(true)
+      expect(follows(search, toggle)).toBe(true)
+      expect(follows(toggle, filters)).toBe(true)
+      vi.restoreAllMocks()
+    })
+
+    it(`has Unreads only once, in the header (${viewport})`, async () => {
+      setViewport(viewport)
+      wrap()
+      await screen.findByRole("button", { name: /Follow resource/ })
+      expect(screen.getAllByRole("switch", { name: "Unreads only" })).toHaveLength(1)
+    })
+  }
+
+  it("omits Include archived, which does not apply here", async () => {
+    setViewport("wide")
+    wrap()
+    const dialog = await pick(userEvent.setup())
+    within(dialog).getByRole("switch", { name: "Human activity only" })
+    expect(within(dialog).queryByRole("switch", { name: "Include archived" })).toBeNull()
+  })
+
+  it("hands the worktree's feed the page filters, and Humans only follows the dropdown", async () => {
     setViewport("wide")
     const user = userEvent.setup()
     wrap()
-    const row = await screen.findByTestId("activity-toggles")
-    within(row).getByRole("switch", { name: "Unreads only" })
-    const humans = within(row).getByRole("switch", { name: "Humans only" })
+    const dialog = await pick(user, "GitHub", "Open")
+    expect(lastFilters()).toMatchObject({ feedTypes: ["pr"], sub: { prStates: ["OPEN"] } })
+    expect(lastFilters().humansOnly).toBe(false)
+    await user.click(within(dialog).getByRole("switch", { name: "Human activity only" }))
+    expect(lastFilters().humansOnly).toBe(true)
+  })
+
+  it("lists only the resources the type and subfilters keep", async () => {
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await screen.findByRole("button", { name: /select resource o\/r#1/i })
+    await pick(user, "GitHub", "Merged")
+    expect(screen.queryByRole("button", { name: /select resource o\/r#1/i })).toBeNull()
+  })
+
+  it("leaves the resource list whole when Tasks is picked: tasks narrow the feed only", async () => {
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await screen.findByRole("button", { name: /select resource o\/r#1/i })
+    await pick(user, "Tasks")
+    expect(lastFilters().type).toBe("task")
+    expect(screen.getByRole("button", { name: /select resource o\/r#1/i })).toBeInTheDocument()
+  })
+
+  it("shows the event-category row with nothing selected, and hides it while a resource is", async () => {
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await pick(user, "GitHub")
+    expect(screen.getByTestId("event-type-filter")).toBeInTheDocument()
+    cleanup()
+
+    window.history.replaceState({}, "", prUrl)
+    wrap()
+    await screen.findByRole("button", { name: /all resources/i })
+    const dialog = await pick(user, "GitHub")
+    expect(within(dialog).queryByTestId("event-type-filter")).toBeNull()
+    // Humans only and the subfilters still reach a selected resource.
+    within(dialog).getByRole("switch", { name: "Human activity only" })
+    within(dialog).getByRole("button", { name: "Open" })
+  })
+
+  it("keeps the selected resource listed and selected when a type filter would exclude it", async () => {
+    // A second, unselected PR: it must go when Jira is picked, which proves
+    // the filter applied and that o/r#1 survived because it is selected.
+    resources = [...baseResources, { ...baseResources[0], id: "o/r#2", title: "Another PR" } as ResourceDTO]
+    window.history.replaceState({}, "", prUrl)
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await screen.findByRole("button", { name: /all resources/i })
+    expect(screen.getByRole("button", { name: /select resource o\/r#2/i })).toBeInTheDocument()
+    await pick(user, "Jira")
+    expect(screen.queryByRole("button", { name: /select resource o\/r#2/i })).toBeNull()
+    expect(screen.getByRole("button", { name: /select resource J-1/i })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /select resource o\/r#1/i })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /all resources/i })).toBeInTheDocument()
+    expect(window.location.search).toContain("resource=pr:o%2Fr%231")
+  })
+
+  it("narrows a selected resource's own feed with Humans only from the dropdown, with no row in the pane", async () => {
+    window.history.replaceState({}, "", prUrl)
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await screen.findByRole("button", { name: /all resources/i })
+    const resourceFeed = () => timelineMock.args.filter((a) => (a[1] as { id?: string } | undefined)?.id === "o/r#1").at(-1)
+    expect(resourceFeed()?.[6]).toBe(false)
+    const dialog = await pick(user)
+    await user.click(within(dialog).getByRole("switch", { name: "Human activity only" }))
+    expect(resourceFeed()?.[6]).toBe(true)
     expect(screen.getAllByRole("switch", { name: "Unreads only" })).toHaveLength(1)
-    // Above the filter buttons.
-    const filter = within(row.closest<HTMLElement>("[data-activity-header]")!).getByRole("button", { name: /GitHub/ })
-    expect(row.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(detailArgs.at(-1)?.[5]).toBe(false)
-    await user.click(humans)
-    expect(detailArgs.at(-1)?.[5]).toBe(true)
+  })
+
+  it("narrows a selected resource's own feed with Unreads only from the header", async () => {
+    window.history.replaceState({}, "", prUrl)
+    resources = [{ ...baseResources[0], unread_count: 1 }, baseResources[1]]
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await screen.findByRole("button", { name: /all resources/i })
+    const resourceFeed = () => timelineMock.args.filter((a) => (a[1] as { id?: string } | undefined)?.id === "o/r#1").at(-1)
+    expect(resourceFeed()?.[3]).toBe(false)
+    await user.click(screen.getByRole("switch", { name: "Unreads only" }))
+    expect(resourceFeed()?.[3]).toBe(true)
   })
 })
 
@@ -843,62 +964,6 @@ describe("WorktreeDetailPage unread-only toggle", () => {
     await user.click(toggle)
     expect(detailArgs.at(-1)?.[2]).toBe(true)
     expect(window.localStorage.getItem("worktree.unreadOnly")).toBe("true")
-  })
-
-  it("moves to a selected resource's activity row, and narrows that feed", async () => {
-    window.history.replaceState({}, "", `/worktree/${encodeURIComponent("/wt/foo")}?resource=pr:o%2Fr%231`)
-    resources = [{ ...baseResources[0], unread_count: 1 }, baseResources[1]]
-    setViewport("wide")
-    const user = userEvent.setup()
-    wrap()
-    await screen.findByRole("button", { name: /all resources/i })
-    const row = screen.getByTestId("activity-toggles")
-    const toggle = within(row).getByRole("switch", { name: "Unreads only" })
-    within(row).getByRole("switch", { name: "Humans only" })
-    // Once only: not beside Follow resource any more.
-    expect(screen.getAllByRole("switch", { name: "Unreads only" })).toHaveLength(1)
-    // The resource's own feed: (path, resource, types, unreadOnly, …).
-    const resourceFeed = () => timelineMock.args.filter((a) => (a[1] as { id?: string } | undefined)?.id === "o/r#1").at(-1)
-    expect(resourceFeed()?.[3]).toBe(false)
-    await user.click(toggle)
-    expect(resourceFeed()?.[3]).toBe(true)
-  })
-
-  it("wide, the resource list says the activity filters narrow it too", async () => {
-    setViewport("wide")
-    wrap()
-    const hint = await screen.findByTestId("resources-filter-hint")
-    expect(hint).toHaveTextContent("Filter")
-    await userEvent.hover(hint)
-    expect(await screen.findByText("Filters in the activity list on the right also filter resources")).toBeInTheDocument()
-  })
-
-  it("opens the list's tooltips over the notes card at the top, and under it once the list scrolls beneath", async () => {
-    setViewport("wide")
-    wrap()
-    await screen.findByTestId("resources-filter-hint")
-    const layer = screen.getByTestId("list-tooltip-layer")
-    expect(layer.style.zIndex).toBe("var(--mantine-z-index-app)")
-    const card = screen.getByTestId("column-card")
-    const list = card.nextElementSibling as HTMLElement
-    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) })
-    vi.spyOn(card, "getBoundingClientRect").mockReturnValue(rect(0, 200) as DOMRect)
-    // Scrolled: the list's top has moved up under the card's bottom.
-    vi.spyOn(list, "getBoundingClientRect").mockReturnValue(rect(50, 900) as DOMRect)
-    fireEvent.scroll(screen.getByTestId("list-scroller"))
-    expect(layer.style.zIndex).toBe("calc(var(--mantine-z-index-app) - 2)")
-    // Back at the top: the list starts below the card again.
-    vi.spyOn(list, "getBoundingClientRect").mockReturnValue(rect(216, 900) as DOMRect)
-    fireEvent.scroll(screen.getByTestId("list-scroller"))
-    expect(layer.style.zIndex).toBe("var(--mantine-z-index-app)")
-  })
-
-  it("narrow, also sits above the resource list, without the Filter hint", async () => {
-    setViewport("narrow")
-    wrap()
-    const follow = await screen.findByRole("button", { name: /Follow resource/ })
-    expect(follow.parentElement).toContainElement(screen.getByRole("switch", { name: "Unreads only" }))
-    expect(screen.queryByTestId("resources-filter-hint")).toBeNull()
   })
 
   it("hides resources without unread events", async () => {
@@ -964,20 +1029,6 @@ describe("WorktreeDetailPage re-requested selection", () => {
     goTo(prUrl)
     const toggle = await screen.findByRole("switch", { name: "Unreads only" })
     await waitFor(() => expect(toggle).not.toBeChecked())
-    expect(window.location.search).toContain("resource=pr:o%2Fr%231")
-  })
-
-  it("also turns a source filter off when the requested resource is hidden by it", async () => {
-    setViewport("wide")
-    const user = userEvent.setup()
-    wrap()
-    const jira = await screen.findByRole("button", { name: /Jira/ })
-    await user.click(jira)
-    expect(jira).toHaveAttribute("aria-pressed", "true")
-    expect(screen.queryByRole("button", { name: /select resource o\/r#1/i })).not.toBeInTheDocument()
-    goTo(prUrl)
-    await screen.findByRole("button", { name: /all resources/i })
-    expect(await screen.findByRole("button", { name: /select resource o\/r#1/i })).toBeInTheDocument()
     expect(window.location.search).toContain("resource=pr:o%2Fr%231")
   })
 })
@@ -1124,7 +1175,7 @@ describe("search", () => {
     setViewport("wide")
     window.history.replaceState({}, "", url("q=oauth"))
     wrap()
-    await waitFor(() => expect(detailArgs.at(-1)?.[4]).toBe("oauth"))
+    await waitFor(() => expect(detailArgs.at(-1)?.[3]).toBe("oauth"))
   })
 
   it.each(["wide", "narrow"] as const)("puts Switch cmux right before the search bar (%s)", async (viewport) => {
@@ -1160,7 +1211,7 @@ describe("search", () => {
     expect(new URLSearchParams(window.location.search).has("q")).toBe(false)
   })
 
-  it("puts each match line directly above its results, below the toggles and filters", async () => {
+  it("puts each match line directly above its results, below the controls", async () => {
     setViewport("wide")
     events = [{
       id: "e1", ts: "2026-10-01T00:00:00Z", external_ts: "", source: "jira", type: "jira_comment", type_label: "",
@@ -1175,9 +1226,7 @@ describe("search", () => {
     expect(after(screen.getByRole("switch", { name: /Notify on all/ }), resourceLine)).toBe(true)
     await waitFor(() => expect(lines().some((n) => /event/.test(n.textContent ?? ""))).toBe(true))
     const eventLine = lines().find((n) => /event/.test(n.textContent ?? ""))!
-    const activityHeader = document.querySelector<HTMLElement>("[data-activity-header]")!
-    const lastFilter = within(activityHeader).getAllByRole("button").filter((b) => !eventLine.contains(b)).at(-1)!
-    expect(after(lastFilter, eventLine)).toBe(true)
+    expect(after(screen.getByTestId("activity-controls"), eventLine)).toBe(true)
   })
 
   it("heads the resources and the feed with what Unreads only leaves, with no search", async () => {
@@ -1245,13 +1294,15 @@ describe("search", () => {
     const user = userEvent.setup()
     wrap()
     expect(screen.queryByTestId("search-summary")).toBeNull()
-    await user.click(screen.getByRole("button", { name: /GitHub/ }))
-    expect(detailArgs.at(-1)?.[1]).toEqual(["pr"])
+    await user.click(screen.getByRole("button", { name: "Filters" }))
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "GitHub" }))
+    await user.keyboard("{Escape}")
+    expect(lastFilters().feedTypes).toEqual(["pr"])
     const lines = () => screen.getAllByTestId("search-summary").map((n) => n.textContent)
     expect(lines()).toContain("1 resource matches your filters. Clear filters Esc")
     await waitFor(() => expect(lines()).toContain("0 events match your filters. Clear filters Esc"))
     await user.click(screen.getAllByRole("button", { name: "Clear filters" })[0])
-    expect(detailArgs.at(-1)?.[1]).toEqual([])
+    expect(lastFilters().feedTypes).toEqual([])
     expect(screen.queryByTestId("search-summary")).toBeNull()
   })
 
@@ -1260,9 +1311,13 @@ describe("search", () => {
     window.history.replaceState({}, "", url(""))
     const user = userEvent.setup()
     wrap()
-    await user.click(screen.getByRole("button", { name: /GitHub/ }))
+    await user.click(screen.getByRole("button", { name: "Filters" }))
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "GitHub" }))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(lastFilters().feedTypes).toEqual(["pr"])
     fireEvent.keyDown(document.body, { key: "Escape" })
-    expect(detailArgs.at(-1)?.[1]).toEqual([])
+    expect(lastFilters().feedTypes).toEqual([])
   })
 
   it("says 0 match when no resource does, and no other empty text", () => {
@@ -1309,7 +1364,8 @@ describe("WorktreeDetailPage mark all read", () => {
     resources = unread()
     const user = userEvent.setup()
     wrap()
-    await user.click(screen.getByRole("button", { name: /GitHub/ }))
+    await user.click(screen.getByRole("button", { name: "Filters" }))
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "GitHub" }))
     expect(button()).toBeNull()
   })
 

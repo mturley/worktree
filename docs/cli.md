@@ -19,7 +19,7 @@ Every command is available as `worktree <command>` or `wt <command>`. Run `workt
 
 ```bash
 worktree add <arg>               # Create a worktree (see below)
-worktree list [--json [--git]]   # List worktrees; [open] marks those with a cmux workspace; --git adds git state
+worktree ls [--json [--git]]     # List worktrees; [open] marks those with a cmux workspace; --git adds git state
 worktree cd [name]               # Change into a worktree by directory name or branch, then show its info
 worktree info [path] [--json]    # Branch, environment, and resources with their cached state
 worktree open [path]             # Open the worktree in your editor

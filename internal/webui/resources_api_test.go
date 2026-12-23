@@ -14,6 +14,7 @@ import (
 	watcherdb "github.com/mturley/watcher/db"
 	wdb "github.com/mturley/worktree/internal/db"
 	"github.com/mturley/worktree/internal/resources"
+	"github.com/mturley/worktree/internal/selfid"
 	"github.com/mturley/worktree/internal/testgit"
 )
 
@@ -224,5 +225,44 @@ func TestEnrichResourceDTOLogsRealErrors(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "GetResourceState") {
 		t.Fatalf("expected GetResourceState error to be logged, got log: %q", buf.String())
+	}
+}
+
+func TestWorktreeResourcesMine(t *testing.T) {
+	t.Parallel()
+	conn, err := wdb.OpenAt(filepath.Join(t.TempDir(), "w.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	wtPath := testgit.Worktree(t)
+	must(t, resources.Add(conn, wtPath, resources.Resource{Type: "pr", ID: "o/r#1", URL: "u1"}))
+	must(t, resources.Add(conn, wtPath, resources.Resource{Type: "pr", ID: "o/r#2", URL: "u2"}))
+	must(t, watcherdb.UpsertResourceState(conn, "pr", "o/r#1",
+		`{"title":"Mine","state":"OPEN","author_id":"101"}`, "2026-02-01T00:00:00Z", "x"))
+	must(t, watcherdb.UpsertResourceState(conn, "pr", "o/r#2",
+		`{"title":"Theirs","state":"OPEN","author_id":"202"}`, "2026-02-01T00:00:00Z", "x"))
+	must(t, selfid.Set(conn, "github", "101"))
+
+	ts := httptest.NewServer((&Server{DB: conn}).Handler())
+	defer ts.Close()
+	resp, err := http.Get(ts.URL + "/api/worktree-resources?path=" + url.QueryEscape(wtPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got []map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]map[string]any{}
+	for _, r := range got {
+		by[r["id"].(string)] = r
+	}
+	if by["o/r#1"]["mine"] != true {
+		t.Errorf("o/r#1 is the user's own PR: %+v", by["o/r#1"])
+	}
+	if by["o/r#2"]["mine"] != nil {
+		t.Errorf("o/r#2 is somebody else's: %+v", by["o/r#2"])
 	}
 }

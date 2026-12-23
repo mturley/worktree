@@ -13,6 +13,13 @@ typealias PageBridge = WKScriptMessageHandler & WKScriptMessageHandlerWithReply
 /// while the dropdown is closed, so the page's event stream keeps running and
 /// the icon stays current. The page talks back through the `worktree` script
 /// message handler (ui/src/lib/macBridge.ts).
+///
+/// That page is the icon's fast path, not its guarantee: WebKit throttles a
+/// web view it cannot see and may suspend its process, so anything the app
+/// waits on the closed dropdown's page to do by itself can simply never
+/// happen. Hence the two backstops the app runs for itself — UnreadWatch for
+/// the unread state, and ServerWatch for reachability whenever a page claims
+/// the server is gone.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate
@@ -35,6 +42,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     /// The last /mini URL that loaded (with its ?task= and such), so coming
     /// back from offline returns to it rather than to plain /mini.
     private var lastMiniURL: URL?
+    /// Whether the dropdown's page said `unreachable` and hasn't taken it
+    /// back. Set and cleared only for that web view: it is what
+    /// `serverCameUp` reloads for, and what keeps the watch running until it
+    /// does.
+    private var pageUnreachable = false
+    /// Fires once, `unreachableGrace` after that message, and starts the
+    /// watch if the page still hasn't taken it back.
+    private var unreachableTimer: Timer?
+
+    /// How long the dropdown's page gets to reload itself after saying
+    /// `unreachable` before the app goes looking for the server on its own.
+    /// Comfortably past the page's own RELOAD_AFTER_SECONDS (6, in
+    /// `App.tsx`), so a page that is merely wrong reloads on its own
+    /// schedule and the app never shortens its retries into a tighter loop.
+    /// Only a page that has stopped running JS at all — which is what a
+    /// WebKit-suspended web view in a closed panel is — gets this far.
+    private static let unreachableGrace: TimeInterval = 10
     private lazy var serverWatch = ServerWatch(url: serverURL)
     private let notifications = Notifications()
 
@@ -418,7 +442,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     /// also starts the watch now, and that must not disturb the dropdown's
     /// web view, which keeps running untouched while windows come and go.
     private func serverCameUp() {
-        if !offlineView.isHidden { loadMini() }
+        if !offlineView.isHidden || pageUnreachable { loadMini() }
+        pageIsBack()
+        // The watch just had an answer out of the server, so "the server
+        // can't be reached" is no longer true however the icon came by it —
+        // the dropdown's page or a window's. Restore what was last known;
+        // with nothing known, resting, which UnreadWatch corrects within its
+        // interval. The reload above will say so again for itself.
+        if icon.state == .disconnected {
+            icon.state = lastUnread == true ? .unread : .resting
+        }
         windows.serverCameUp()
     }
 
@@ -426,13 +459,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     /// calling onUp, so this only matters when one surface came back and
     /// another is still down.
     private func stopWatchIfEverythingIsBack() {
-        guard offlineView.isHidden, !windows.anyOffline else { return }
+        guard offlineView.isHidden, !pageUnreachable, !windows.anyOffline else { return }
         serverWatch.stop()
+    }
+
+    /// The dropdown's page is talking to the server again (it reloaded
+    /// itself, or the app reloaded it), so there is nothing left to watch
+    /// for on its behalf.
+    private func pageIsBack() {
+        guard pageUnreachable else { return }
+        pageUnreachable = false
+        unreachableTimer?.invalidate()
+        unreachableTimer = nil
+        // The page may have come back by itself, after the grace ran out and
+        // the watch started. Nothing else would stop it then: the offline
+        // view it usually belongs to was never shown.
+        stopWatchIfEverythingIsBack()
+    }
+
+    /// The dropdown's page says the server is gone. Its own countdown gets
+    /// `unreachableGrace` to prove it is still running, and only if it does
+    /// not does the app start looking.
+    private func pageSaidUnreachable() {
+        guard !pageUnreachable else { return }
+        pageUnreachable = true
+        let t = Timer(timeInterval: AppDelegate.unreachableGrace, target: self,
+                      selector: #selector(graceRanOut), userInfo: nil, repeats: false)
+        RunLoop.main.add(t, forMode: .common)
+        unreachableTimer = t
+    }
+
+    @objc private func graceRanOut() {
+        unreachableTimer = nil
+        guard pageUnreachable else { return }
+        serverWatch.start()
     }
 
     /// UnreadWatch's backstop report. It moves the icon only while the icon
     /// shows the connected states: offline and needs-login keep their look,
-    /// and the next `ready` restores from lastUnread.
+    /// because the CLI reads the database and says nothing about the server
+    /// or the login. Those two are taken back by whatever settles them —
+    /// `serverCameUp` and the next `ready`/`unread` — restoring from
+    /// lastUnread, which this keeps current meanwhile.
     private func cliUnread(_ unread: Bool) {
         lastUnread = unread
         if icon.state == .resting || icon.state == .unread {
@@ -476,10 +544,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
         switch type {
         case "unread":
             guard fromDropdown, let unread = body["unread"] as? Bool else { return }
+            pageIsBack()
             lastUnread = unread
             icon.state = unread ? .unread : .resting
         case "ready":
             guard fromDropdown else { return }
+            pageIsBack()
             // Restore what the page last said; with nothing said yet, leave
             // the icon alone until its first unread report arrives.
             if let unread = lastUnread { icon.state = unread ? .unread : .resting }
@@ -491,6 +561,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
                   let view = DropdownView(rawValue: name) else { return }
             setView(view, taskOpen: body["taskOpen"] as? Bool ?? false)
         case "login":
+            if fromDropdown { pageIsBack() }
             icon.state = .needsLogin
             // A window on the login page has no follow hook, so its cached
             // report is stale and the toggle would act on a page that cannot
@@ -509,6 +580,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
             // The page shows its own countdown and reloads itself; if that
             // reload fails at the network level, didFailProvisionalNavigation
             // brings up the offline view.
+            //
+            // But the dropdown's page says this from a web view in a closed
+            // panel, and WebKit throttles a page it cannot see and may
+            // suspend its process entirely — so that countdown can simply
+            // stop, leaving the icon crossed out and the stream dead until
+            // somebody opens the dropdown. So the app gives it
+            // `unreachableGrace` to reload itself and then watches for the
+            // server on its own, reloading the page from this side (which is
+            // also what wakes a suspended web view) once the server answers.
+            //
+            // A window's `unreachable` moves the icon too, but it is not the
+            // dropdown's page and has no grace to wait out: its own
+            // countdown runs, and a load that fails brings up its offline
+            // view, which starts the watch (`onLostServer`).
+            if fromDropdown { pageSaidUnreachable() }
             icon.state = .disconnected
         default:
             break

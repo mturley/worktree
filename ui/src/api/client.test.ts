@@ -87,6 +87,20 @@ describe("event_types", () => {
   })
 })
 
+describe("resources", () => {
+  it("is sent on both timelines only when there are keys", async () => {
+    const calls = stubFetch()
+    await api.globalTimeline(false, 50, undefined, [], false, [], undefined, false, ["pr:o%2Fr%231", "pr:o%2Fr%232"])
+    await api.globalTimeline(false, 50, undefined, [], false, [], undefined, false, [])
+    await api.worktreeTimeline("/wt/foo", 50, undefined, undefined, [], false, [], undefined, false, ["jira:J-1"])
+    await api.worktreeTimeline("/wt/foo", 50)
+    expect(new URL(calls[0], "http://x").searchParams.get("resources")).toBe("pr:o%2Fr%231,pr:o%2Fr%232")
+    expect(calls[1]).not.toContain("resources=")
+    expect(new URL(calls[2], "http://x").searchParams.get("resources")).toBe("jira:J-1")
+    expect(calls[3]).not.toContain("resources=")
+  })
+})
+
 describe("api.worktreeTimeline", () => {
   it("omits resource params when no resource is given", async () => {
     const calls = stubFetch()

@@ -69,11 +69,11 @@ func seedReadFixture(t *testing.T) (live, gone string) {
 	return live, gone
 }
 
-func TestListJSONShape(t *testing.T) {
+func TestLsJSONShape(t *testing.T) {
 	live, gone := seedReadFixture(t)
-	out, err := runCLI(t, "list", "--json")
+	out, err := runCLI(t, "ls", "--json")
 	if err != nil {
-		t.Fatalf("list --json: %v\n%s", err, out)
+		t.Fatalf("ls --json: %v\n%s", err, out)
 	}
 	var got []map[string]any
 	decodeEnvelope(t, out, "worktrees", &got)
@@ -102,7 +102,7 @@ func TestListJSONShape(t *testing.T) {
 
 // updated_at is the custom-name time and resource_updated_at the resource's
 // own, as in every other output carrying resources.
-func TestListJSONFocusResourcesTimes(t *testing.T) {
+func TestLsJSONFocusResourcesTimes(t *testing.T) {
 	live, _ := seedReadFixture(t)
 	conn, err := wdb.Open()
 	if err != nil {
@@ -124,7 +124,7 @@ func TestListJSONFocusResourcesTimes(t *testing.T) {
 	if err := resources.SetMetaAt(conn, "pr", "o/r#1", "named", "", "2026-10-01T00:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runCLI(t, "list", "--json")
+	out, err := runCLI(t, "ls", "--json")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -152,11 +152,11 @@ func TestListJSONFocusResourcesTimes(t *testing.T) {
 	}
 }
 
-func TestListJSONGitFlag(t *testing.T) {
+func TestLsJSONGitFlag(t *testing.T) {
 	live, gone := seedReadFixture(t)
-	out, err := runCLI(t, "list", "--json", "--git")
+	out, err := runCLI(t, "ls", "--json", "--git")
 	if err != nil {
-		t.Fatalf("list --json --git: %v\n%s", err, out)
+		t.Fatalf("ls --json --git: %v\n%s", err, out)
 	}
 	var got []map[string]any
 	decodeEnvelope(t, out, "worktrees", &got)
@@ -178,7 +178,7 @@ func TestListJSONGitFlag(t *testing.T) {
 	}
 }
 
-func TestListJSONEmptyIsArray(t *testing.T) {
+func TestLsJSONEmptyIsArray(t *testing.T) {
 	t.Setenv("CMUX_SOCKET_PATH", "")
 	t.Setenv("WORKTREE_DB", filepath.Join(t.TempDir(), "w.db"))
 	conn, err := wdb.Open()
@@ -186,7 +186,7 @@ func TestListJSONEmptyIsArray(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn.Close()
-	out, err := runCLI(t, "list", "--json")
+	out, err := runCLI(t, "ls", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,9 +216,9 @@ func TestPortsJSON(t *testing.T) {
 	}
 }
 
-func TestListJSONHasName(t *testing.T) {
+func TestLsJSONHasName(t *testing.T) {
 	live, gone := seedReadFixture(t)
-	out, err := runCLI(t, "list", "--json")
+	out, err := runCLI(t, "ls", "--json")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -235,12 +235,12 @@ func TestListJSONHasName(t *testing.T) {
 	}
 }
 
-// A RELATED resource in list --json carries the same time semantics as a
+// A RELATED resource in ls --json carries the same time semantics as a
 // focus one: the resource's own time under resource_updated_at, and
 // updated_at reserved for the custom-name write (docs/cli.md). The summary's
 // own related_resources would serialize its state time as updated_at, which
 // in this output means something else entirely.
-func TestListJSONRelatedResourcesTimes(t *testing.T) {
+func TestLsJSONRelatedResourcesTimes(t *testing.T) {
 	live, _ := seedReadFixture(t)
 	conn, err := wdb.Open()
 	if err != nil {
@@ -257,7 +257,7 @@ func TestListJSONRelatedResourcesTimes(t *testing.T) {
 	if err := resources.SetMetaAt(conn, "jira", "J-1", "named", "", "2026-10-01T00:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := runCLI(t, "list", "--json")
+	out, err := runCLI(t, "ls", "--json")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

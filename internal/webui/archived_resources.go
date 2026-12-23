@@ -95,6 +95,7 @@ func (s *Server) ArchivedResources() ([]AllResource, error) {
 		ix.fill(&dto)
 		dto.OpenTaskCount = resourceTaskCount(counts, dto.Type, dto.ID)
 		dto.BlocksCount = blocks[dto.Type+":"+dto.ID]
+		dto.Mine = isMine(dto, self)
 		last := make([]resourceWorktree, 0, len(f.paths))
 		for _, p := range f.paths {
 			if wt, ok := registered[wdb.Subscriber(p)]; ok {
@@ -108,7 +109,6 @@ func (s *Server) ArchivedResources() ([]AllResource, error) {
 			Worktrees:      []resourceWorktree{},
 			Archived:       true,
 			LastFollowedBy: last,
-			Mine:           isMine(dto, self),
 		})
 	}
 	return out, nil

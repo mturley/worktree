@@ -277,6 +277,7 @@ export const api = {
     eventTypes?: string[],
     q?: string,
     humansOnly = false,
+    resourceKeys?: string[],
   ) => {
     const params = new URLSearchParams({ archived: String(archived), limit: String(limit) })
     if (before) params.set("before", before)
@@ -285,6 +286,7 @@ export const api = {
     if (unreadOnly) params.set("unread_only", "true")
     if (humansOnly) params.set("humans_only", "true")
     if (q) params.set("q", q)
+    if (resourceKeys?.length) params.set("resources", resourceKeys.join(","))
     return fetchJSON<TimelineResponse>(`/api/timeline?${params.toString()}`)
   },
   worktreeTimeline: (
@@ -297,6 +299,7 @@ export const api = {
     eventTypes?: string[],
     q?: string,
     humansOnly = false,
+    resourceKeys?: string[],
   ) => {
     const params = new URLSearchParams({ path, limit: String(limit) })
     if (resource) {
@@ -309,6 +312,7 @@ export const api = {
     if (unreadOnly) params.set("unread_only", "true")
     if (humansOnly) params.set("humans_only", "true")
     if (q) params.set("q", q)
+    if (resourceKeys?.length) params.set("resources", resourceKeys.join(","))
     return fetchJSON<TimelineResponse>(`/api/worktree-timeline?${params.toString()}`)
   },
   worktreeInfo: (path: string) =>

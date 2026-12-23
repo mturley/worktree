@@ -215,9 +215,9 @@ contract; `ui/src/api/types.ts` must match it field-for-field.
 | Method | Path | Params | Response |
 |---|---|---|---|
 | GET | `/api/worktrees` | — | `[]worktreeSummary` |
-| GET | `/api/timeline` | `archived` (`"true"`/else false), `limit` (1-500, default 100), `before` (RFC3339 ts, exclusive upper bound), `resource_types`, `event_types` (exact event types, or a prefix ending in `*` such as `ci_*`; the Activity subfilters, see `ui/src/lib/eventTypeFilter.ts`), `unread_only` (`"true"`: unread events only), `q` (search; see "Search") | `timelineResponse` |
-| GET | `/api/worktree-timeline` | `path` (required, worktree path), `limit`, `before`, `resource_type` + `resource_id` (optional, filters to one resource's events; must be supplied together or the request 400s), `resource_types`, `event_types`, `unread_only`, `q` | `timelineResponse` |
-| GET | `/api/worktree-resources` | `path` (required) | `[]resourceDTO` |
+| GET | `/api/timeline` | `archived` (`"true"`/else false), `limit` (1-500, default 100), `before` (RFC3339 ts, exclusive upper bound), `resource_types`, `event_types` (exact event types, or a prefix ending in `*` such as `ci_*`; the Activity subfilters, see `ui/src/lib/eventTypeFilter.ts`), `unread_only` (`"true"`: unread events only), `resources` (exact `<type>:<id>` keys, comma-separated, id query-escaped; see "Filters"), `q` (search; see "Search") | `timelineResponse` |
+| GET | `/api/worktree-timeline` | `path` (required, worktree path), `limit`, `before`, `resource_type` + `resource_id` (optional, filters to one resource's events; must be supplied together or the request 400s), `resource_types`, `event_types`, `unread_only`, `resources` (as the global timeline's), `q` | `timelineResponse` |
+| GET | `/api/worktree-resources` | `path` (required) | `[]resourceDTO` (each carries `mine`, as `/api/all-resources` does) |
 | GET | `/api/all-resources` | — | `[]allResourceDTO` (every followed resource once, with its worktrees; see "Home page Resources tab"); `archived=true` also appends archived resources (`archived`, `last_followed_by`) |
 | POST | `/api/worktrees/poll` | `path` (required) | `{"polled": bool}` |
 | POST | `/api/resource-meta` | body: `{type, id, name, description}` | — |
@@ -2823,7 +2823,7 @@ A read-only diagnostic view in its own **Watcher logs** modal
 header and the mini view; see "Header actions") showing what the watcher library's
 pollers have been doing, across every watched resource. Two sub-tabs: **Watcher
 log** (poll lifecycle rows and HTTP request rows, narrowed by the same
-single-select `SourceFilter` toggles as the activity feeds — none on shows every
+single-select `ResourceTypeFilter` toggles as the activity feeds — none on shows every
 source) and **Resource status** (per-resource last attempt / success / error).
 Backend: `internal/webui/watcher_log_api.go`.
 
@@ -3189,10 +3189,8 @@ way:
 - **`WorktreeDetailPage`** combines the two: wide renders `ResourceList`
   (sticky) and a right-hand pane side by side in a `Grid`. With nothing
   selected the split is 6/6 and the right pane is the worktree's unified
-  Activity feed, with the same GitHub/Jira/Slack `SourceFilter` toggles as
-  the home page's feed. The toggles also narrow the resource list beside
-  it to that source (and, on the home page, each worktree card's resources,
-  dropping cards with none — `lib/sourceFilter.ts`); selecting a resource narrows the split to 4/8 and
+  Activity feed, narrowed by the page's Filters dropdown (see "Filters"),
+  which also narrows the resource list beside it. Selecting a resource narrows the split to 4/8 and
   swaps the feed for `ResourceDetailPane`, keeping the list visible (only
   the spans change, so it stays mounted) and highlighting the selected card. Narrow with
   nothing selected shows a Resources/Activity tab bar (like the home page's
@@ -3289,6 +3287,15 @@ which decisions were the user's and what each cost.
   lets entries unmount, which is why there is no hidden-pages machinery —
   and why the seven call sites that navigate with a payload needed no
   changes.
+- **Wide viewports only** (`useIsWide`, the app's single responsive
+  predicate): narrow, `RecentsStrip` renders `null` and publishes
+  `{shown: false, height: 0}` whatever the entries say, so the logo and the
+  back link go back to `HomeHeader` and `WorktreeDetailPage`'s own header —
+  the same fallback the hide rule below already uses, and the reason this
+  needed no page-side change. A phone has no room for a row of tabs: they
+  crowd out the heading and have to be scrolled sideways, and nothing that
+  pays for the strip's height there (number keys, drag to reorder, hovering a
+  tab) is within reach.
 - **The hide rule** (`holdsPlace`): fewer than two worktree entries and
   `RecentsStrip` renders `null`, giving the back-home affordance back to
   `WorktreeDetailPage`'s header — unless one of them is **pinned**, which
@@ -3445,6 +3452,55 @@ in **v0.2.5** (`buildPRStateJSON`/`buildJiraStateJSON` in `~/git/watcher`).
 Author is shown on PR cards; **reporter is cached but intentionally not
 displayed** in the UI (a deliberate product decision, not an oversight — if
 you want to show it later, it's already in the cached state JSON).
+
+## Filters
+
+Each page (home, worktree detail) owns one `usePageFilters` state
+(`hooks/usePageFilters.ts`): the resource type (`type`, single-select, null =
+all), the resource subfilters (`sub`), the event categories (`cats`), Humans
+only and, on the home page only, Include archived. Changing the type clears
+`sub` and `cats`, so a stale PR state never narrows a Jira selection. Unreads
+only is separate (`useUnreadOnly`) and is not counted in the dropdown's "+N".
+`FiltersMenu` edits the state; `FiltersBar` carries the dropdown, Unreads only
+and the clear link in the page header (`components/filters/`). The dropdown's
+three sections are headed by what they narrow, which is the scope rule:
+
+| Section | Controls | Narrows |
+|---|---|---|
+| Worktrees, activity and resources | `ResourceTypeFilter` over `pr`/`jira`/`slack` and each type's resource subfilters (`SubFilters`) | worktree cards (home), the activity feed, resource lists |
+| Activity | `ResourceTypeFilter` over `task`, the event categories (`EventTypeFilter`), Humans only and (home page only) Include archived | the activity feed |
+| Resources | `ResourceTypeFilter` over `mine` and `link` | resource lists |
+
+`ResourceTypeFilter` is one component rendered in the activity list, in the
+dropdown (three times, each over a disjoint subset of the values), in the
+Resources tab and in the Watcher logs modal's log tab (`watcherlog/LogTab.tsx`). Which panes a type value reaches is `scopeOf` (`lib/pageFilters.ts`):
+`pr`, `jira`, `slack` and no type reach cards, feed and resource lists; `task`
+the feed only; `mine` and `link` the resource lists only. Humans only and
+Include archived also sit in the activity tab bar.
+
+**Subfilters narrow the feed by resource.** A subfilter (PR state, CI
+failing, Jira status, Slack channel, "My PRs"/"My issues") is a property of a
+resource, which an event does not carry. `matchingKeys` (`usePageFilters.ts`)
+applies `matchesSubFilter` to the page's resources and returns the matching
+`type:id` keys, sorted so click order is one query-cache entry. They are sent
+as `resources=` on `/api/timeline` and `/api/worktree-timeline`, an
+exact-match key filter on `watcher_event_resources` (task events are kept only
+when the keys include `task:` ones, and then only for those tasks; `taskKeysSelected`, `narrowTaskIDs`).
+`matchingKeys` has three results that callers must tell apart, and takes the
+resources query's failed flag as a required argument:
+
+- `null`: no key filter applies (no subfilter on, or the type does not reach
+  the feed). Fetch unfiltered.
+- `undefined`: a filter applies but the resources have not loaded. The feed is
+  held (not fetched, reported loading), because fetching unfiltered would show
+  rows the filter excludes.
+- `string[]`: the keys. `[]` means nothing matched and shows an empty feed; it
+  is never sent, since an empty `resources=` is an absent one to the server.
+
+A resources query that failed falls through to `null` rather than `undefined`:
+it will not load, so holding would be a permanent spinner. Unreads only and
+search stay server-side on the feed; the keys count only the type and
+subfilters.
 
 ## Home page Resources tab
 
@@ -3626,10 +3682,10 @@ and filters.", "N resources with unread events.", "N unread events match your
 filters.", and so on, ending in `SeeEverythingLink` and an `Esc` hint. There
 is no separate "Clear filters" control.
 
-Which filters reach which pane (the `filtered` prop): the source toggles
-narrow the worktree cards, the feeds and the worktree page's resource list;
-the event types only the feeds; the Resources tab has its own type/subfilters.
-Humans only (`useHumansOnly`, UI-wide and remembered like Unreads only) is a
+Which filters reach which pane (the `filtered` prop) is the scope table in
+"Filters": the type and its subfilters reach the worktree cards, the feeds
+and the resource lists (the Resources tab shares the same state); the event
+categories only the feeds. Humans only (`useHumansOnly`, UI-wide and remembered like Unreads only) is a
 filter of the feeds: the server drops bots' events (`author_type = 'bot'`)
 and every `ci_*` event (`humans_only=true` on both timeline endpoints). It
 reaches the home page's worktree cards only together with Unreads only, via
@@ -3647,17 +3703,21 @@ save changes a list. It only marks: removing a pattern does not un-mark.
 `worktree setup` seeds `github.bot_usernames: ["*ci-bot*"]` into a config
 that has never had a `github` block.
 
-**Activity toggles.** Every activity feed has a row of switches
-(`ActivityToggles`) above its filter buttons, left-aligned with them:
-the home page and /mini have Unreads only, Humans only and Include archived;
-the worktree page's unified feed and a selected resource's feed Unreads only
-and Humans only (both narrow the resource's feed too). Unreads only also
-narrows the worktree and resource lists, so wherever the feed's row is out of
-sight it is offered there too: on the home page's narrow Worktrees tab (after
-the sort picker) and in its Resources tab's controls, and on the worktree
-page's resource list while narrow. Wide, the home page's worktree list and
-the worktree page's resource list each carry a "Filter" hint (`FilterHint`)
-saying the activity filters narrow them.
+**Activity toggles.** Only /mini has a row of switches (`ActivityToggles`)
+above its feed's filter buttons: Unreads only, Humans only and Include
+archived. The home page's three controls are in its header `FiltersBar`
+(Unreads only, and the Filters dropdown with Humans only and Include
+archived). The worktree page has no such row either: its header holds the
+search bar (left, after Switch cmux, capped at 320px), then `FiltersBar`
+(Unreads only and the Filters dropdown). That row wraps on a phone rather than
+shrinking any control. The dropdown has no Include archived there, and while a
+resource is selected it drops the event-category row, which a selected
+resource's feed (fetched without event types) would ignore; Humans only and
+Unreads only still narrow that feed, and the type and subfilters still narrow
+the resource list, which keeps the selected resource listed whatever they keep.
+The subfilters narrow the unified feed by resource (`useWorktreeDetail` derives
+the keys with `matchingKeys`, as the home page does). The feed is held while
+the resources load, but a failed resources query fetches it unfiltered.
 
 Each page provides `NarrowingContext` (`components/search/NarrowingContext`):
 whether the search, Unreads only and any of its filters are on, and
@@ -5333,7 +5393,7 @@ API, so skipping `useTabPresence` alone would not be enough.
 | `open {url}` | `openFullUi` (`lib/miniMode.ts`) | "take me to the full UI": steers the front window there (see "Steering"). A URL **not** on the server origin goes to the browser instead |
 | `ready` | `MiniPage` on mount | clears the disconnected / needs-login icon |
 | `login` | `LoginPage` | needs-login icon |
-| `unreachable` | `ServerUnreachable` | disconnected icon |
+| `unreachable` | `ServerUnreachable` | disconnected icon, and starts `ServerWatch` (see "Taking back `unreachable`") |
 | `view {view, taskOpen}` | `useMacDropdownView`: `collapsed` or `expanded`, and whether a task is open | moves the dropdown to that mode's size, at least 768 wide while a task is open (see "Dropdown sizes") |
 | `close` | `MiniPage`'s `SearchBar` `onEscapeIdle`: Esc with no modal, menu or suggestions open and nothing to clear | closes the panel, unless "Close dropdown on Esc" is off |
 
@@ -5359,6 +5419,30 @@ scripts running, and their retries would keep failing behind the view. Then
 any kind reloads the last /mini URL. The countdown belongs to the web UI's own
 `ServerUnreachable` screen (`RELOAD_AFTER_SECONDS = 6`, `App.tsx`), which
 shows first when a loaded page loses the server.
+
+**Taking back `unreachable`.** That countdown is the page's, and the
+dropdown's page runs in a web view inside a closed panel — which WebKit
+throttles and may suspend outright, so the countdown can simply stop. Nothing
+else used to clear a `.disconnected` icon: `ServerWatch` ran only behind the
+native offline view, and a `UnreadWatch` report is refused while the icon
+shows offline or needs-login (the CLI reads the database and says nothing
+about either). The icon therefore stayed crossed out, with a dead stream
+behind it, until somebody opened the dropdown.
+
+So `AppDelegate` now records that the dropdown's page said it
+(`pageUnreachable`, set and cleared only for that web view; a window's
+`unreachable` still moves the icon, but a window is not the dropdown's page
+and has its own offline view to start the watch). A one-shot timer gives the
+page `unreachableGrace` (10s, comfortably past its own
+`RELOAD_AFTER_SECONDS`) to reload itself; a page that is merely wrong does,
+and `unread`, `ready` or a dropdown `login` clears the flag before the timer
+fires. Only a page that has stopped running JS at all gets further, and then
+the timer starts `ServerWatch`. Its first HTTP answer of any kind reloads
+`/mini` from the app side — which is also what wakes a suspended web view —
+and takes the icon back to `lastUnread`'s state, since a server that answers
+is not unreachable however the icon came by it; the reloaded page says so
+again for itself a moment later. The grace is what keeps this from turning a
+page that genuinely cannot reach the server into a 2s app-driven reload loop.
 
 **`?settings` deep link.** `SettingsProvider` opens the Settings modal when the
 page loads with `?settings` (optionally `?settings=<tab>`), then strips the

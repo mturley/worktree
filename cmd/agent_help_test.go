@@ -79,7 +79,7 @@ var skillReadCommands = map[string]bool{
 	"worktree jira":                 true,
 	"worktree jobs":                 true,
 	"worktree linked":               true,
-	"worktree list":                 true,
+	"worktree ls":                   true,
 	"worktree notes show":           true,
 	"worktree ports":                true,
 	"worktree search":               true,

@@ -51,11 +51,22 @@ export function flatten(q: ReturnType<typeof useInfiniteQuery<TimelineResponse>>
   }
 }
 
+/** The key set's part of a query key: absent with no key filter, so that feed's cache entry is unchanged. */
+function keysKey(resourceKeys: string[] | undefined): string[] {
+  return resourceKeys === undefined ? [] : ["resources", [...resourceKeys].sort().join(",")]
+}
+
 /**
  * `unreadOnly` filters on the SERVER, like the source filter: the feed is
  * paginated, so dropping read events from a fetched page would leave it short
  * or empty while unread ones sat further back. So does `humansOnly` (no bots'
  * events, no CI events), for the same reason.
+ *
+ * `resourceKeys` is the subfilters' resource set (`matchingKeys`): undefined
+ * means no key filter, and an empty array means no resource matches, which
+ * fetches nothing (an empty `resources=` would read as no filter). The keys
+ * are in the cache key either way, so "nothing matches" never shares an entry
+ * with the unfiltered feed.
  */
 export function useGlobalTimeline(
   archived: boolean,
@@ -64,6 +75,7 @@ export function useGlobalTimeline(
   eventTypes: string[] = [],
   q = "",
   humansOnly = false,
+  resourceKeys?: string[],
 ): TimelineResult {
   return flatten(
     useInfiniteQuery({
@@ -75,11 +87,13 @@ export function useGlobalTimeline(
       queryKey: [
         "timeline", "global", archived, [...resourceTypes].sort().join(","), unreadOnly,
         [...eventTypes].sort().join(","), ...(q ? [q] : []), ...(humansOnly ? ["humans-only"] : []),
+        ...keysKey(resourceKeys),
       ],
       queryFn: ({ pageParam }) =>
-        api.globalTimeline(archived, TIMELINE_PAGE_SIZE, pageParam, resourceTypes, unreadOnly, eventTypes, q || undefined, humansOnly),
+        api.globalTimeline(archived, TIMELINE_PAGE_SIZE, pageParam, resourceTypes, unreadOnly, eventTypes, q || undefined, humansOnly, resourceKeys),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
+      enabled: resourceKeys?.length !== 0,
     }),
   )
 }
@@ -92,6 +106,7 @@ export function useWorktreeTimeline(
   eventTypes: string[] = [],
   q = "",
   humansOnly = false,
+  resourceKeys?: string[],
 ): TimelineResult {
   return flatten(
     // The resource is part of the key so switching selection is a normal
@@ -103,12 +118,13 @@ export function useWorktreeTimeline(
         "timeline", "worktree", path, resource?.type ?? "", resource?.id ?? "",
         [...resourceTypes].sort().join(","), unreadOnly, [...eventTypes].sort().join(","),
         ...(q ? [q] : []), ...(humansOnly ? ["humans-only"] : []),
+        ...keysKey(resourceKeys),
       ],
       queryFn: ({ pageParam }) =>
-        api.worktreeTimeline(path, TIMELINE_PAGE_SIZE, resource, pageParam, resourceTypes, unreadOnly, eventTypes, q || undefined, humansOnly),
+        api.worktreeTimeline(path, TIMELINE_PAGE_SIZE, resource, pageParam, resourceTypes, unreadOnly, eventTypes, q || undefined, humansOnly, resourceKeys),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
-      enabled: !!path,
+      enabled: !!path && resourceKeys?.length !== 0,
     }),
   )
 }

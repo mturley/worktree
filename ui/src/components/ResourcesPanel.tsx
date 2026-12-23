@@ -1,16 +1,15 @@
-import { useMemo, type ReactNode } from "react"
-import { ActionIcon, Alert, Button, Center, Divider, Group, Loader, NativeSelect, Stack, Text, Tooltip } from "@mantine/core"
-import { IconSortAscending, IconSortDescending, IconUser, IconWorld } from "@tabler/icons-react"
-import type { AllResourceDTO } from "../api/types"
+import { useMemo } from "react"
+import { ActionIcon, Alert, Button, Center, Group, Loader, NativeSelect, Stack, Text, Tooltip } from "@mantine/core"
+import { IconSortAscending, IconSortDescending } from "@tabler/icons-react"
 import type { ResourcesView } from "../hooks/useResourcesView"
 import {
-  EMPTY_FILTER, MINE_TYPE, PR_CONDITIONS, PR_STATES, distinctValues, hasResourceSortDirection, isResourceSortMode,
-  type ResourceFilter, type ResourceSortMode, type SortDir,
+  MINE_TYPE, hasResourceSortDirection, isResourceSortMode,
+  type ResourceSortMode, type SortDir,
 } from "../lib/resourceListFilter"
 import { AllResourceRow } from "./AllResourceRow"
-import { GitHubMark } from "./icons/GitHubMark"
-import { JiraMark } from "./icons/JiraMark"
-import { SlackMark } from "./icons/SlackMark"
+import type { PageFilters } from "../hooks/usePageFilters"
+import { ResourceTypeFilter } from "./filters/ResourceTypeFilter"
+import { SubFilters } from "./filters/SubFilters"
 
 const SORT_LABELS: Record<ResourceSortMode, string> = {
   updated: "Last updated",
@@ -31,110 +30,15 @@ const DEFAULT_DIR: Record<ResourceSortMode, SortDir> = {
   updated: "desc", created: "desc", status: "asc", unread: "asc", name: "asc",
 }
 
-const TYPES: { type: string; label: string; icon: React.ReactNode }[] = [
-  // Not a type: PRs and Jira issues that are the user's own, together.
-  { type: MINE_TYPE, label: "My Stuff", icon: <IconUser size={14} /> },
-  { type: "pr", label: "GitHub", icon: <GitHubMark size={14} /> },
-  { type: "jira", label: "Jira", icon: <JiraMark size={14} /> },
-  { type: "slack", label: "Slack", icon: <SlackMark size={14} /> },
-  { type: "link", label: "Links", icon: <IconWorld size={14} /> },
-]
-
-/** A compact on/off button, styled as the Activity source toggles are. */
-function Toggle({ active, onClick, children, icon }: {
-  active: boolean
-  onClick: () => void
-  children: React.ReactNode
-  icon?: React.ReactNode
-}) {
-  return (
-    <Button
-      size="compact-xs"
-      variant={active ? "light" : "subtle"}
-      color={active ? undefined : "gray"}
-      aria-pressed={active}
-      leftSection={icon}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
-  )
-}
-
-function toggled(list: string[], v: string): string[] {
-  return list.includes(v) ? list.filter((x) => x !== v) : [...list, v]
-}
-
-/** The selected type's own filters, from its states and the data present. */
-function SubFilters({ all, filter, onChange }: {
-  all: AllResourceDTO[]
-  filter: ResourceFilter
-  onChange: (f: ResourceFilter) => void
-}) {
-  const sep = <Divider orientation="vertical" />
-  if (filter.type === "pr") {
-    return (
-      <Group gap={4} wrap="wrap" data-testid="resource-subfilters">
-        {PR_STATES.map((s) => (
-          <Toggle key={s.value} active={filter.prStates.includes(s.value)}
-            onClick={() => onChange({ ...filter, prStates: toggled(filter.prStates, s.value) })}>{s.label}</Toggle>
-        ))}
-        {sep}
-        {PR_CONDITIONS.map((c) => (
-          <Toggle key={c.value} active={filter.prConditions.includes(c.value)}
-            onClick={() => onChange({ ...filter, prConditions: toggled(filter.prConditions, c.value) })}>{c.label}</Toggle>
-        ))}
-        {sep}
-        <Toggle active={filter.mine} onClick={() => onChange({ ...filter, mine: !filter.mine })}>My PRs</Toggle>
-      </Group>
-    )
-  }
-  if (filter.type === "jira") {
-    const statuses = distinctValues(all, "jira", (r) => r.status)
-    return (
-      <Group gap={4} wrap="wrap" data-testid="resource-subfilters">
-        {statuses.map((s) => (
-          <Toggle key={s} active={filter.jiraStatuses.includes(s)}
-            onClick={() => onChange({ ...filter, jiraStatuses: toggled(filter.jiraStatuses, s) })}>{s}</Toggle>
-        ))}
-        {statuses.length > 0 && sep}
-        {/* Assigned to or reported by the user. */}
-        <Toggle active={filter.mine} onClick={() => onChange({ ...filter, mine: !filter.mine })}>My issues</Toggle>
-      </Group>
-    )
-  }
-  if (filter.type === "slack") {
-    const channels = distinctValues(all, "slack", (r) => r.channel_name)
-    if (channels.length === 0) return null
-    return (
-      <Group gap={4} wrap="wrap" data-testid="resource-subfilters">
-        {channels.map((c) => (
-          <Toggle key={c} active={filter.slackChannels.includes(c)}
-            onClick={() => onChange({ ...filter, slackChannels: toggled(filter.slackChannels, c) })}>#{c}</Toggle>
-        ))}
-      </Group>
-    )
-  }
-  return null
-}
-
 /**
  * The Resources tab's sort picker and count. Wide, the page puts it in the
  * right column's tab bar while this tab is active, as the worktree page does
  * with its tabs' controls; narrow, at the top of the panel.
  */
-export function ResourcesTabControls({ view, unreadToggle }: {
-  view: ResourcesView
-  /**
-   * The page's Unreads only switch: it narrows this list, and the Activity
-   * tab's toggle row, where it otherwise lives, is out of sight here.
-   */
-  unreadToggle?: ReactNode
-}) {
+export function ResourcesTabControls({ view }: { view: ResourcesView }) {
   const { mode, setMode, dir, setDir, query, all, shown, filtered } = view
   return (
     <Group gap="md" wrap="nowrap" align="center">
-      {unreadToggle}
       <Group gap={6} wrap="nowrap" align="center">
         <NativeSelect
           size="xs"
@@ -168,13 +72,14 @@ export function ResourcesTabControls({ view, unreadToggle }: {
 
 /**
  * The home page's Resources tab: every resource any worktree follows, once
- * each, filterable. The type toggles are all-or-one like the Activity source
- * toggles; picking one opens that type's own filters, and switching type
- * clears them. The global unread-only toggle narrows it too. Sorting lives in
- * ResourcesTabControls; the state is the page's (useResourcesView).
+ * each, filterable. The type toggles and the type's own filters are the
+ * page's shared filter state (the same one the Filters dropdown and the
+ * Activity list edit); the global unread-only toggle narrows it too. Sorting
+ * lives in ResourcesTabControls; the list is the page's (useResourcesView).
  */
-export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
+export function ResourcesPanel({ view, filters, headerStyle, top, searchSummary }: {
   view: ResourcesView
+  filters: PageFilters
   /** Rendered first inside the (pinned) header: the tab bar wide, the sort row narrow. */
   top?: React.ReactNode
   /** The "N resources match your search" line, directly above the results while searching. */
@@ -182,7 +87,8 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
   /** Pins the controls at the top of a scrolling column; see pinnedStyle. */
   headerStyle?: React.CSSProperties
 }) {
-  const { query: q, all, shown, filter, setFilter, unreadOnly, terms } = view
+  const { query: q, all, shown, unreadOnly, terms } = view
+  const { type, setType, sub, setSub } = filters
   const presentTypes = useMemo(() => new Set(all.map((r) => r.type)), [all])
 
   const controls = (
@@ -193,20 +99,15 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
       data-testid="resources-header"
     >
       {top}
-      <Group gap={4} wrap="wrap">
-        {TYPES.filter((t) => t.type !== "link" || presentTypes.has("link")).map((t) => (
-          <Toggle
-            key={t.type}
-            icon={t.icon}
-            active={filter.type === t.type}
-            // All-or-one; switching type drops the old type's subfilters.
-            onClick={() => setFilter(filter.type === t.type ? EMPTY_FILTER : { ...EMPTY_FILTER, type: t.type })}
-          >
-            {t.label}
-          </Toggle>
-        ))}
-      </Group>
-      <SubFilters all={all} filter={filter} onChange={setFilter} />
+      <ResourceTypeFilter
+        value={type}
+        // All-or-one; switching type drops the old type's subfilters.
+        onChange={setType}
+        extra={[MINE_TYPE, "link"]}
+        hideLink={!presentTypes.has("link")}
+        wrap
+      />
+      <SubFilters all={all} type={type} filter={sub} onChange={setSub} />
       {searchSummary}
     </Stack>
   )
@@ -223,7 +124,7 @@ export function ResourcesPanel({ view, headerStyle, top, searchSummary }: {
     )
   } else if (!q.data) {
     body = <Center py="md"><Loader size="sm" /></Center>
-  } else if (shown.length === 0 && all.length > 0 && (terms.length > 0 || unreadOnly || filter.type !== null)) {
+  } else if (shown.length === 0 && all.length > 0 && (terms.length > 0 || unreadOnly || type !== null)) {
     // The "0 resources match your search/filters" or "with unread events"
     // line above says it.
     body = null

@@ -4,10 +4,6 @@ import type { ResourceDTO } from "../api/types"
 import { useWorktreeTimeline } from "../hooks/useTimeline"
 import { useHumansOnly } from "../hooks/useHumansOnly"
 import { useUnreadOnly } from "../hooks/useUnreadOnly"
-import { hasUnread } from "../lib/unread"
-import { UnreadOnlyToggle } from "./UnreadOnlyToggle"
-import { HumansOnlyToggle } from "./HumansOnlyToggle"
-import { ActivityToggles } from "./ActivityToggles"
 import { useSearchQuery } from "../hooks/useSearchQuery"
 import { SearchSummary } from "./search/SearchSummary"
 import { filterLinkedSections } from "../lib/linkedSearch"
@@ -88,9 +84,10 @@ function TimelineBody({
 }) {
   const search = useSearchQuery()
   const { debouncedQ } = search
-  // The worktree feed's toggles, both UI-wide: they narrow this feed too.
-  const [unreadOnly, setUnreadOnly] = useUnreadOnly()
-  const [humansOnly, setHumansOnly] = useHumansOnly()
+  // The page header's Unreads only and the dropdown's Humans only, both
+  // UI-wide: they narrow this feed too.
+  const [unreadOnly] = useUnreadOnly()
+  const [humansOnly] = useHumansOnly()
   const narrowed = search.terms.length > 0 || unreadOnly || humansOnly
   const timeline = useWorktreeTimeline(path, { type: resource.type, id: resource.id }, [], unreadOnly, [], debouncedQ, humansOnly)
   const makeTaskFromEvent = useMakeTaskFromEvent(path)
@@ -196,10 +193,6 @@ function TimelineBody({
       </Box>
       <Tabs.Panel value="activity" pt="sm" keepMounted>
         <Stack gap="sm">
-          <ActivityToggles>
-            <UnreadOnlyToggle value={unreadOnly} onChange={setUnreadOnly} hasUnread={hasUnread(resource)} />
-            <HumansOnlyToggle value={humansOnly} onChange={setHumansOnly} />
-          </ActivityToggles>
           {/* Directly above the results it counts, once the feed holds the
               results for what is typed (not mid-debounce). */}
           {narrowed && debouncedQ === search.q.trim() && !timeline.isLoading && (

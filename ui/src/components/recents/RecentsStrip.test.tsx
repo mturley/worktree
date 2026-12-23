@@ -10,6 +10,7 @@ import { api } from "../../api/client"
 import { RECENTS_CAP, clearRecents, closeRecent, setRecentPinned, visitRecent, readRecents } from "../../lib/recents"
 import { usePublishEscLeaves } from "../../lib/escapeHint"
 import { recentsStripChrome, setRecentsStripChrome, useRecentsStripChrome, type RecentsStripChrome } from "../../lib/recentsStrip"
+import { setViewport } from "../../testing/viewport"
 import type { CmuxResponse, WorktreeSummary } from "../../api/types"
 
 function wt(path: string, extra: Partial<WorktreeSummary> = {}): WorktreeSummary {
@@ -53,6 +54,9 @@ beforeEach(() => {
   window.localStorage.clear()
   window.sessionStorage.clear()
   reset()
+  // The strip is a wide-viewport affordance (see "small viewports" below),
+  // and test-setup stubs matchMedia narrow, so every test here says so.
+  setViewport("wide")
 })
 afterEach(() => {
   cleanup()
@@ -317,11 +321,11 @@ describe("RecentsStrip", () => {
   })
 })
 
-describe("RecentsStrip, on a narrow window", () => {
+describe("RecentsStrip, against the pages below it", () => {
   it("sits above the pages' own app chrome, which would otherwise slide over it", () => {
-    // The home page's header is opaque, `position: relative`, on
-    // --mantine-z-index-app, and narrow it scrolls with the document: below
-    // it, the strip is covered as the list scrolls.
+    // The home page's header is opaque, `position: relative` and on
+    // --mantine-z-index-app: below it, the strip is covered as the page
+    // scrolls under a sticky header.
     visitRecent("/wt/a")
     visitRecent("/wt/b")
     renderStrip(ALL)
@@ -387,6 +391,44 @@ function LayoutProbe({ seen }: { seen: RecentsStripChrome[] }) {
   }, [seen])
   return null
 }
+
+describe("RecentsStrip, on small viewports", () => {
+  it("does not render, however many tabs there are", () => {
+    setViewport("narrow")
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    visitRecent("/wt/c")
+    renderStrip(ALL)
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
+  })
+
+  it("does not render for a pin either", () => {
+    setViewport("narrow")
+    visitRecent("/wt/a")
+    setRecentPinned("/wt/a", true)
+    renderStrip(ALL)
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
+    clearRecents()
+  })
+
+  it("holds no place while the worktree query is pending", () => {
+    setViewport("narrow")
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderPending()
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
+  })
+
+  it("publishes a hidden strip, so the page carries the logo and back link", () => {
+    setViewport("narrow")
+    visitRecent("/wt/a")
+    visitRecent("/wt/b")
+    renderStrip(ALL)
+    render(<Chrome />)
+    const el = screen.getByTestId("chrome")
+    expect({ shown: el.dataset.shown, height: el.dataset.height }).toEqual({ shown: "false", height: "0" })
+  })
+})
 
 describe("RecentsStrip, as chrome the pages below have to clear", () => {
   const chrome = () => {

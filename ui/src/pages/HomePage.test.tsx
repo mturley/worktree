@@ -26,22 +26,31 @@ const homeTask: Task = {
 
 const mocks = vi.hoisted(() => ({
   worktrees: [] as WorktreeSummary[], timelineArgs: [] as unknown[][], events: [] as TimelineEvent[],
+  // The tests of what the feed shows while its resource keys are held or empty
+  // run the real hook against a stubbed api.globalTimeline: that behaviour is
+  // the hook's, so a fake one would only restate the test's own expectation.
+  realTimeline: false,
 }))
 vi.mock("../hooks/useWorktrees", () => ({ useWorktrees: () => ({ data: mocks.worktrees }) }))
-vi.mock("../hooks/useTimeline", () => ({
-  useGlobalTimeline: (...args: unknown[]) => {
-    mocks.timelineArgs.push(args)
-    return { events: mocks.events, isLoading: false, error: null, hasMore: false, loadMore: () => {}, loadingMore: false }
-  },
-}))
+vi.mock("../hooks/useTimeline", async (orig) => {
+  const actual = await orig<typeof import("../hooks/useTimeline")>()
+  return {
+    ...actual,
+    useGlobalTimeline: (...args: Parameters<typeof actual.useGlobalTimeline>) => {
+      mocks.timelineArgs.push(args)
+      if (mocks.realTimeline) return actual.useGlobalTimeline(...args)
+      return { events: mocks.events, isLoading: false, error: null, hasMore: false, loadMore: () => {}, loadingMore: false }
+    },
+  }
+})
 
 import { HomePage } from "./HomePage"
 import { api } from "../api/client"
-import { parseResourceKey } from "../lib/resourceKey"
+import { parseResourceKey, serializeResourceKey } from "../lib/resourceKey"
 import { setFollowCmux } from "../hooks/useFollowCmux"
 
 const wrap = () => {
-  const qc = new QueryClient()
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
       <MantineProvider><TaskModalProvider><HomePage /></TaskModalProvider></MantineProvider>
@@ -56,6 +65,7 @@ beforeEach(() => {
   mocks.worktrees = [summary]
   mocks.timelineArgs = []
   mocks.events = []
+  mocks.realTimeline = false
   // The strip is a module-level singleton; every test starts with it hidden.
   setRecentsStripChrome({ shown: false, height: 0 })
   vi.spyOn(api, "cmux").mockResolvedValue({ available: false })
@@ -93,6 +103,23 @@ describe("HomePage responsive layout", () => {
     expect(await screen.findByText("Theirs")).toBeInTheDocument()
     // The worktree list stays.
     expect(screen.getByText(/Fix the widget/)).toBeInTheDocument()
+  })
+
+  it("leaves the Resources tab whole when Tasks is picked: tasks narrow the feed only", async () => {
+    // A search is what makes the tabs carry their counts.
+    window.history.replaceState({}, "", "/?q=Theirs")
+    setViewport("wide")
+    const user = userEvent.setup()
+    wrap()
+    await user.click(screen.getByRole("button", { name: "Filters" }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("button", { name: "Tasks" }))
+    await user.keyboard("{Escape}")
+    const tab = screen.getByRole("tab", { name: /Resources/ })
+    await waitFor(() => expect(tab.textContent).toBe("Resources1"))
+    await user.click(tab)
+    expect((await screen.findAllByText("Theirs")).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/0 resources match/)).toBeNull()
   })
 
   it("renders worktrees as cards with their focus resources in both layouts", () => {
@@ -168,8 +195,9 @@ describe("HomePage tab bar controls", () => {
     const tablist = screen.getByRole("tablist")
     expect(within(tablist).queryByRole("button", { name: "Refresh watchers" })).toBeNull()
     within(screen.getByTestId("home-header")).getByRole("button", { name: "Refresh watchers" })
-    // The feed's switches sit in their own row under the filters.
-    expect(within(tablist).queryByRole("switch", { name: "Include archived" })).toBeNull()
+    // The feed's switches sit in the tab bar, with its other controls.
+    expect(within(tablist).getByRole("switch", { name: "Humans only" })).toBeInTheDocument()
+    expect(within(tablist).getByRole("switch", { name: "Include archived" })).toBeInTheDocument()
     // Settings lives in the page header now, not the tab bar.
     expect(within(tablist).queryByRole("button", { name: "Settings" })).toBeNull()
     expect(within(tablist).queryByRole("combobox", { name: "Sort resources" })).toBeNull()
@@ -177,8 +205,9 @@ describe("HomePage tab bar controls", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Resources" }))
     const bar = screen.getByRole("tablist")
     expect(within(bar).getByRole("combobox", { name: "Sort resources" })).toBeInTheDocument()
-    // Unreads only narrows the resources, and the activity row is out of sight.
-    expect(within(bar).getByRole("switch", { name: "Unreads only" })).toBeInTheDocument()
+    // Humans only and Include archived narrow only the feed: they stay with it.
+    expect(within(bar).queryByRole("switch", { name: "Humans only" })).toBeNull()
+    expect(within(bar).queryByRole("switch", { name: "Include archived" })).toBeNull()
     expect(await within(bar).findByText("1 resource")).toBeInTheDocument()
     expect(within(bar).queryByRole("button", { name: "Refresh watchers" })).toBeNull()
   })
@@ -363,29 +392,17 @@ describe("HomePage unread-only toggle", () => {
     expect(window.localStorage.getItem("worktree.unreadOnly")).toBe("true")
   })
 
-  it("sits in the activity feed's toggle row, before Humans only and Include archived, when wide", () => {
-    setViewport("wide")
-    wrap()
-    const row = screen.getByTestId("activity-toggles")
-    const names = within(row).getAllByRole("switch").map((s) => s.getAttribute("aria-label") ?? s.closest("label")?.textContent ?? "")
-    expect(within(row).getAllByRole("switch")).toHaveLength(3)
-    expect(names.join("|")).toMatch(/Unreads only.*\|.*Humans only.*\|.*Include archived/)
-    // Above the filter buttons.
-    const filter = within(row.closest<HTMLElement>("[data-activity-header]")!).getByRole("button", { name: /GitHub/ })
-    expect(row.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(screen.getByTestId("home-header")).queryByRole("switch", { name: "Unreads only" })).toBeNull()
-    expect(screen.getAllByRole("switch", { name: "Unreads only", hidden: true })).toHaveLength(1)
-  })
-
-  it("narrow, also sits after the sort control on the Worktrees tab", async () => {
-    setViewport("narrow")
-    wrap()
-    const toolbar = screen.getByTestId("worktrees-toolbar")
-    // The sort control waits for the cmux answer before it renders.
-    const sort = await within(toolbar).findByLabelText("Sort worktrees")
-    const toggle = within(toolbar).getByRole("switch", { name: "Unreads only" })
-    expect(sort.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
+  for (const viewport of ["wide", "narrow"] as const) {
+    it(`sits in the header before the Filters button (${viewport})`, () => {
+      setViewport(viewport)
+      wrap()
+      const header = within(screen.getByTestId("home-header"))
+      const toggle = header.getByRole("switch", { name: "Unreads only", hidden: true })
+      const filters = header.getByRole("button", { name: "Filters", hidden: true })
+      expect(toggle.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(screen.getAllByRole("switch", { name: "Unreads only", hidden: true })).toHaveLength(1)
+    })
+  }
 
   it("hides worktrees without unread events", () => {
     window.localStorage.setItem("worktree.unreadOnly", "true")
@@ -665,19 +682,6 @@ describe("HomePage search", () => {
     const header = screen.getByTestId("home-header")
     expect(within(header).getByRole("searchbox")).toBeInTheDocument()
     expect(within(screen.getByTestId("worktrees-toolbar")).queryByText(/unread/i)).toBeNull()
-  })
-
-  it("says, wide only, that the activity filters also filter worktrees", async () => {
-    setViewport("wide")
-    wrap()
-    const hint = within(screen.getByTestId("worktrees-toolbar")).getByTestId("worktrees-filter-hint")
-    expect(hint).toHaveTextContent("Filter")
-    await userEvent.hover(hint)
-    expect(await screen.findByText("Filters in the activity list on the right also filter worktrees")).toBeInTheDocument()
-    cleanup()
-    setViewport("narrow")
-    wrap()
-    expect(screen.queryByTestId("worktrees-filter-hint")).toBeNull()
   })
 
   it("opens the details dialog for a picked archived event", async () => {
@@ -998,5 +1002,147 @@ describe("HomePage and the recents strip", () => {
     for (const col of columns()) {
       expect(col.style.height).toBe("calc(100dvh - 36px - var(--mantine-spacing-sm))")
     }
+  })
+})
+
+describe("HomePage Filters dropdown", () => {
+  const key = (id: string) => serializeResourceKey({ type: "pr", id })
+  const foo = { path: "/wt/foo", repo: "odh", branch: "my-branch" }
+  const bar = { path: "/wt/bar", repo: "odh", branch: "other-branch" }
+  const openPr = { type: "pr", id: "o/r#1", url: "https://gh/pr/1", primary: true, title: "Fix the widget", state: "OPEN", worktrees: [foo] }
+  const mergedPr = { type: "pr", id: "o/r#2", url: "https://gh/pr/2", primary: true, title: "Ship the gadget", state: "MERGED", worktrees: [bar] }
+  const retiredPr = { type: "pr", id: "o/r#5", url: "https://gh/pr/5", primary: true, title: "Old PR", state: "OPEN", archived: true, worktrees: [] }
+  const evt: TimelineEvent = {
+    id: "evt-1", ts: "2026-10-01T00:00:00Z", external_ts: "", source: "github",
+    type: "pr_comment", type_label: "", title: "Kumquat remark", body: "", author: "someone",
+    resource_type: "pr", resource_id: "o/r#1", resource_url: "https://gh/pr/1", resource_title: "", worktrees: ["my-branch"],
+    worktree_paths: ["/wt/foo"],
+  }
+
+  beforeEach(() => {
+    setViewport("wide")
+    mocks.worktrees = [
+      summary,
+      { ...summary, path: "/wt/bar", branch: "other-branch",
+        focus_resources: [{ type: "pr", id: "o/r#2", url: "https://gh/pr/2", primary: true, title: "Ship the gadget", state: "MERGED" }] },
+    ]
+    vi.spyOn(api, "allResources").mockImplementation(async (o) => (
+      (o?.archived ? [openPr, mergedPr, retiredPr] : [openPr, mergedPr]) as never
+    ))
+  })
+
+  const pick = async (user: ReturnType<typeof userEvent.setup>, ...names: string[]) => {
+    await user.click(within(screen.getByTestId("home-header")).getByRole("button", { name: /Filters|GitHub/ }))
+    const dialog = await screen.findByRole("dialog")
+    for (const n of names) await user.click(within(dialog).getByRole("button", { name: n }))
+    return dialog
+  }
+  const keysSent = () => mocks.timelineArgs.at(-1)?.[6]
+
+  it("puts Unreads only and Filters in the header, not the activity list", () => {
+    wrap()
+    const header = within(screen.getByTestId("home-header"))
+    expect(header.getByRole("switch", { name: "Unreads only" })).toBeInTheDocument()
+    expect(header.getByRole("button", { name: "Filters" })).toBeInTheDocument()
+    expect(screen.getAllByRole("switch", { name: "Unreads only" })).toHaveLength(1)
+    expect(document.querySelector("[data-activity-toggles]")).toBeNull()
+  })
+
+  it("keeps Humans only and Include archived in the Activity tab bar", () => {
+    wrap()
+    const controls = within(screen.getByTestId("activity-controls"))
+    expect(controls.getByRole("switch", { name: "Humans only" })).toBeInTheDocument()
+    expect(controls.getByRole("switch", { name: "Include archived" })).toBeInTheDocument()
+    expect(screen.getByRole("tablist")).toContainElement(screen.getByTestId("activity-controls"))
+  })
+
+  it("sends no resource keys while no subfilter is on", async () => {
+    wrap()
+    await pick(userEvent.setup(), "GitHub")
+    expect(keysSent()).toBeUndefined()
+  })
+
+  it("sends the matching resource keys to the timeline when a PR state is picked", async () => {
+    wrap()
+    await pick(userEvent.setup(), "GitHub", "Open")
+    await waitFor(() => expect(keysSent()).toEqual([key("o/r#1")]))
+  })
+
+  it("narrows the worktree cards by the subfilter too", async () => {
+    wrap()
+    expect(screen.getByText(/other-branch/)).toBeInTheDocument()
+    await pick(userEvent.setup(), "GitHub", "Open")
+    await waitFor(() => expect(screen.queryByText(/other-branch/)).not.toBeInTheDocument())
+    expect(screen.getByText(/my-branch/)).toBeInTheDocument()
+  })
+
+  it("includes archived resources in the key set once Include archived is on", async () => {
+    const user = userEvent.setup()
+    wrap()
+    await pick(user, "GitHub", "Open")
+    await waitFor(() => expect(keysSent()).toEqual([key("o/r#1")]))
+    await user.keyboard("{Escape}")
+    await user.click(within(screen.getByTestId("activity-controls")).getByRole("switch", { name: "Include archived" }))
+    await waitFor(() => expect(keysSent()).toEqual([key("o/r#1"), key("o/r#5")]))
+    expect(mocks.timelineArgs.at(-1)?.[0]).toBe(true)
+  })
+
+  it("takes the keys from the subfilter alone, so a search does not drop a PR whose comment matches", async () => {
+    window.history.replaceState({}, "", "/?q=kumquat")
+    wrap()
+    await pick(userEvent.setup(), "GitHub", "Open")
+    // "Fix the widget" does not match the search; its comment does.
+    await waitFor(() => expect(keysSent()).toEqual([key("o/r#1")]))
+  })
+
+  describe("the feed's own states (the real hook)", () => {
+    beforeEach(() => { mocks.realTimeline = true })
+
+    it("shows an empty feed, not every event, when a subfilter matches nothing", async () => {
+      const spy = vi.spyOn(api, "globalTimeline").mockResolvedValue({ events: [evt], next_cursor: "" })
+      const user = userEvent.setup()
+      wrap()
+      expect(await screen.findByText("Kumquat remark")).toBeInTheDocument()
+      const dialog = await pick(user, "GitHub")
+      await screen.findByText("Kumquat remark")
+      const calls = spy.mock.calls.length
+      // Nothing is closed.
+      await user.click(within(dialog).getByRole("button", { name: "Closed" }))
+      await waitFor(() => expect(screen.getAllByTestId("search-summary").map((n) => n.textContent)).toContainEqual(expect.stringMatching(/^0 events match your filters/)))
+      expect(screen.queryByText("Kumquat remark")).not.toBeInTheDocument()
+      expect(spy.mock.calls).toHaveLength(calls)
+    })
+
+    it("shows the feed unfiltered, not held, when the resources query fails", async () => {
+      vi.spyOn(api, "allResources").mockRejectedValue(new Error("boom"))
+      vi.spyOn(api, "globalTimeline").mockResolvedValue({ events: [evt], next_cursor: "" })
+      const user = userEvent.setup()
+      wrap()
+      expect(await screen.findByText("Kumquat remark")).toBeInTheDocument()
+      await pick(user, "GitHub", "Open")
+      await waitFor(() => expect(screen.getByText("Kumquat remark")).toBeInTheDocument())
+      expect(screen.queryByRole("progressbar")).toBeNull()
+    })
+
+    it("holds the feed loading until the resources query lands when a subfilter is on", async () => {
+      let land: (r: unknown[]) => void = () => {}
+      vi.spyOn(api, "allResources").mockImplementation(() => new Promise((res) => { land = res as typeof land }))
+      const spy = vi.spyOn(api, "globalTimeline").mockResolvedValue({ events: [evt], next_cursor: "" })
+      const user = userEvent.setup()
+      wrap()
+      expect(await screen.findByText("Kumquat remark")).toBeInTheDocument()
+      const dialog = await pick(user, "GitHub")
+      await screen.findByText("Kumquat remark")
+      const calls = spy.mock.calls.length
+      await user.click(within(dialog).getByRole("button", { name: "Open" }))
+      // Neither the unfiltered feed nor "0 events" while the keys are unknown.
+      await waitFor(() => expect(screen.queryByText("Kumquat remark")).not.toBeInTheDocument())
+      expect(screen.queryByText(/^0 events match your filters/)).not.toBeInTheDocument()
+      expect(document.querySelector(".mantine-Loader-root")).not.toBeNull()
+      expect(spy.mock.calls).toHaveLength(calls)
+      await act(async () => land([openPr, mergedPr]))
+      await waitFor(() => expect(spy.mock.calls.at(-1)?.[8]).toEqual([key("o/r#1")]))
+      expect(await screen.findByText("Kumquat remark")).toBeInTheDocument()
+    })
   })
 })

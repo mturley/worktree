@@ -53,7 +53,10 @@ export function SearchBar({
   onEscapeFirst,
   fillWindow,
   archivedToggle,
+  maxWidth = 520,
 }: {
+  /** The bar's widest extent, for a header that shares its row. */
+  maxWidth?: number
   value: string
   onChange: (q: string) => void
   placeholder?: string
@@ -143,7 +146,7 @@ export function SearchBar({
   }
 
   return (
-    <div data-search-root style={{ position: "relative", flex: "1 1 240px", minWidth: 0, maxWidth: 520 }}>
+    <div data-search-root style={{ position: "relative", flex: "1 1 240px", minWidth: 0, maxWidth }}>
       <TextInput
         ref={ref}
         type="text"

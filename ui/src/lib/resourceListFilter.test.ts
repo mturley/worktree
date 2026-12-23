@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { AllResourceDTO } from "../api/types"
-import { EMPTY_FILTER, MINE_TYPE, distinctValues, matchesFilter, sortResources, statusRank, timestampMs } from "./resourceListFilter"
+import { hasUnread } from "./unread"
+import { EMPTY_FILTER, MINE_TYPE, distinctValues, matchesFilter, matchesSubFilter, sortResources, statusRank, timestampMs } from "./resourceListFilter"
 
 const wt = [{ path: "/wt/a", repo: "r", branch: "a" }]
 const res = (over: Partial<AllResourceDTO>): AllResourceDTO =>
@@ -14,48 +15,73 @@ const thread = res({ type: "slack", id: "C1:1.0", channel_name: "eng", updated_t
 
 describe("matchesFilter", () => {
   it("passes everything with no filter", () => {
-    for (const r of [openPR, mergedPR, issue, thread]) expect(matchesFilter(r, EMPTY_FILTER, false)).toBe(true)
+    for (const r of [openPR, mergedPR, issue, thread]) expect(matchesFilter(r, null, EMPTY_FILTER, false)).toBe(true)
   })
 
   it("keeps only unread resources when unread-only is on", () => {
-    expect([openPR, issue, thread].filter((r) => matchesFilter(r, EMPTY_FILTER, true))).toEqual([issue, thread])
+    expect([openPR, issue, thread].filter((r) => matchesFilter(r, null, EMPTY_FILTER, true))).toEqual([issue, thread])
   })
 
   it("narrows to a type", () => {
-    const f = { ...EMPTY_FILTER, type: "jira" }
-    expect([openPR, issue, thread].filter((r) => matchesFilter(r, f, false))).toEqual([issue])
+    expect([openPR, issue, thread].filter((r) => matchesFilter(r, "jira", EMPTY_FILTER, false))).toEqual([issue])
   })
 
   it("ORs values within a PR group and ANDs across groups", () => {
-    const states = { ...EMPTY_FILTER, type: "pr", prStates: ["OPEN", "MERGED"] }
-    expect([openPR, mergedPR].filter((r) => matchesFilter(r, states, false))).toEqual([openPR, mergedPR])
+    const states = { ...EMPTY_FILTER, prStates: ["OPEN", "MERGED"] }
+    expect([openPR, mergedPR].filter((r) => matchesFilter(r, "pr", states, false))).toEqual([openPR, mergedPR])
     const openFailing = { ...states, prStates: ["MERGED"], prConditions: ["ci_failure"] }
-    expect([openPR, mergedPR].filter((r) => matchesFilter(r, openFailing, false))).toEqual([])
-    const approvedOrFailing = { ...EMPTY_FILTER, type: "pr", prConditions: ["ci_failure", "approved"] }
-    expect([openPR, mergedPR].filter((r) => matchesFilter(r, approvedOrFailing, false))).toEqual([openPR, mergedPR])
+    expect([openPR, mergedPR].filter((r) => matchesFilter(r, "pr", openFailing, false))).toEqual([])
+    const approvedOrFailing = { ...EMPTY_FILTER, prConditions: ["ci_failure", "approved"] }
+    expect([openPR, mergedPR].filter((r) => matchesFilter(r, "pr", approvedOrFailing, false))).toEqual([openPR, mergedPR])
   })
 
   it("matches the conflicts condition on CONFLICTING only", () => {
-    const f = { ...EMPTY_FILTER, type: "pr", prConditions: ["conflicts"] }
-    expect(matchesFilter({ ...openPR, mergeable: "CONFLICTING" }, f, false)).toBe(true)
-    expect(matchesFilter({ ...openPR, mergeable: "MERGEABLE" }, f, false)).toBe(false)
-    expect(matchesFilter({ ...openPR, mergeable: undefined }, f, false)).toBe(false)
-    expect(matchesFilter({ ...mergedPR, mergeable: "CONFLICTING" }, f, false)).toBe(false)
+    const f = { ...EMPTY_FILTER, prConditions: ["conflicts"] }
+    expect(matchesFilter({ ...openPR, mergeable: "CONFLICTING" }, "pr", f, false)).toBe(true)
+    expect(matchesFilter({ ...openPR, mergeable: "MERGEABLE" }, "pr", f, false)).toBe(false)
+    expect(matchesFilter({ ...openPR, mergeable: undefined }, "pr", f, false)).toBe(false)
+    expect(matchesFilter({ ...mergedPR, mergeable: "CONFLICTING" }, "pr", f, false)).toBe(false)
   })
 
   it("filters to my PRs and my issues", () => {
-    expect([openPR, mergedPR].filter((r) => matchesFilter(r, { ...EMPTY_FILTER, type: "pr", mine: true }, false))).toEqual([openPR])
-    expect([issue, blocked].filter((r) => matchesFilter(r, { ...EMPTY_FILTER, type: "jira", mine: true }, false))).toEqual([issue])
+    expect([openPR, mergedPR].filter((r) => matchesFilter(r, "pr", { ...EMPTY_FILTER, mine: true }, false))).toEqual([openPR])
+    expect([issue, blocked].filter((r) => matchesFilter(r, "jira", { ...EMPTY_FILTER, mine: true }, false))).toEqual([issue])
   })
 
   it("shows my PRs and issues together under My Stuff", () => {
-    const f = { ...EMPTY_FILTER, type: MINE_TYPE }
-    expect([openPR, mergedPR, issue, blocked, thread].filter((r) => matchesFilter(r, f, false))).toEqual([openPR, issue])
+    expect([openPR, mergedPR, issue, blocked, thread].filter((r) => matchesFilter(r, MINE_TYPE, EMPTY_FILTER, false))).toEqual([openPR, issue])
   })
 
   it("filters Jira by status and Slack by channel", () => {
-    expect([issue, blocked].filter((r) => matchesFilter(r, { ...EMPTY_FILTER, type: "jira", jiraStatuses: ["Blocked"] }, false))).toEqual([blocked])
-    expect(matchesFilter(thread, { ...EMPTY_FILTER, type: "slack", slackChannels: ["random"] }, false)).toBe(false)
+    expect([issue, blocked].filter((r) => matchesFilter(r, "jira", { ...EMPTY_FILTER, jiraStatuses: ["Blocked"] }, false))).toEqual([blocked])
+    expect(matchesFilter(thread, "slack", { ...EMPTY_FILTER, slackChannels: ["random"] }, false)).toBe(false)
+  })
+})
+
+describe("matchesFilter with unread-only", () => {
+  it("still excludes read resources when unreadOnly", () => {
+    const f = { ...EMPTY_FILTER, prStates: ["OPEN"] }
+    expect(matchesFilter(openPR, "pr", f, false)).toBe(true)
+    expect(matchesFilter(openPR, "pr", f, true)).toBe(false)
+    expect(matchesFilter(issue, "jira", EMPTY_FILTER, true)).toBe(true)
+  })
+})
+
+describe("matchesSubFilter", () => {
+  it("ignores unread state", () => {
+    expect(hasUnread(openPR)).toBe(false)
+    expect(matchesSubFilter(openPR, "pr", { ...EMPTY_FILTER, prStates: ["OPEN"] })).toBe(true)
+  })
+
+  it("with no type matches everything", () => {
+    for (const r of [openPR, mergedPR, issue, blocked, thread]) expect(matchesSubFilter(r, null, EMPTY_FILTER)).toBe(true)
+  })
+
+  it("honours MINE_TYPE across pr and jira", () => {
+    expect(matchesSubFilter(openPR, MINE_TYPE, EMPTY_FILTER)).toBe(true)
+    expect(matchesSubFilter(issue, MINE_TYPE, EMPTY_FILTER)).toBe(true)
+    expect(matchesSubFilter(mergedPR, MINE_TYPE, EMPTY_FILTER)).toBe(false)
+    expect(matchesSubFilter({ ...thread, mine: true }, MINE_TYPE, EMPTY_FILTER)).toBe(false)
   })
 })
 

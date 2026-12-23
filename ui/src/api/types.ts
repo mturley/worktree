@@ -138,6 +138,8 @@ export interface ResourceDTO {
   /** Open tasks this resource blocks, unresolved blockers only. */
   blocks_count?: number
   type: string; id: string; url: string; primary: boolean
+  /** A PR the user opened, or a Jira issue assigned to or reported by them. */
+  mine?: boolean
   /** This resource's own notification toggle; the effective state is `notify || worktree.notify_all`. */
   notify?: boolean
   // enriched from cached watcher state; absent if the resource was never polled
@@ -206,8 +208,6 @@ export interface ResourceWorktree { path: string; repo: string; branch: string }
 export interface AllResourceDTO extends ResourceDTO {
   /** In registry order; never empty. The first is where "Details" goes. */
   worktrees: ResourceWorktree[]
-  /** A PR the user opened, or a Jira issue assigned to or reported by them. */
-  mine?: boolean
   /** No worktree follows it any more (only with `archived: true`); `worktrees` is then empty. */
   archived?: boolean
   /** For archived resources: worktrees that last followed it, newest first. */

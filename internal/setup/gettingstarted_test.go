@@ -14,7 +14,7 @@ func TestGettingStartedNamesTheCommandsAndPassword(t *testing.T) {
 	got := GettingStarted(tipsConfigPath, config.UIConfig{}, true)
 	for _, want := range []string{
 		"wt ui", "http://127.0.0.1:8475", "ui.password", tipsConfigPath,
-		"wt add my-feature", "wt add 1234", "wt list", "wt info [path]",
+		"wt add my-feature", "wt add 1234", "wt ls", "wt info [path]",
 		"wt cd [name]", "main checkout",
 		"wt --help",
 	} {
@@ -83,7 +83,7 @@ func TestGettingStartedExamplesAllUseWt(t *testing.T) {
 		TLS:          config.UITLSConfig{CertFile: "c.pem", KeyFile: "k.pem"},
 	}} {
 		got := GettingStarted(tipsConfigPath, ui, false)
-		for _, long := range []string{"worktree ui", "worktree add", "worktree setup", "worktree list", "worktree info", "worktree cd", "worktree --help", "worktree <command>"} {
+		for _, long := range []string{"worktree ui", "worktree add", "worktree setup", "worktree ls", "worktree info", "worktree cd", "worktree --help", "worktree <command>"} {
 			if strings.Contains(got, long) {
 				t.Errorf("example uses %q instead of wt:\n%s", long, got)
 			}

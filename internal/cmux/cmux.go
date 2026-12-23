@@ -105,7 +105,7 @@ type listResult struct {
 
 // IsAvailable reports whether cmux can be talked to at all. It is the right
 // question for commands that drive cmux from wherever they happen to run —
-// the web UI, `worktree list` — and deliberately says nothing about where the
+// the web UI, `worktree ls` — and deliberately says nothing about where the
 // caller's own terminal lives.
 func IsAvailable() bool {
 	return os.Getenv("CMUX_SOCKET_PATH") != ""

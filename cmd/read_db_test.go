@@ -62,8 +62,8 @@ type readCommand struct {
 
 func readCommands(live string) []readCommand {
 	return []readCommand{
-		{[]string{"list"}, 0},
-		{[]string{"list", "--json"}, 0},
+		{[]string{"ls"}, 0},
+		{[]string{"ls", "--json"}, 0},
 		{[]string{"info", live}, 0},
 		{[]string{"info", live, "--json"}, 0},
 		{[]string{"ports"}, 0},

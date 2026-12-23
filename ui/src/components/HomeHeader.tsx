@@ -7,11 +7,10 @@ import { useRecentsStripChrome } from "../lib/recentsStrip"
 /**
  * The home page's header: what applies to the whole page — the logo, search,
  * and the HeaderActions group (refresh / watcher logs / cmux syncing /
- * Settings). Home page only; the worktree page keeps its own header.
- * (Unreads only sits with the activity feed's toggles, and narrow, on the
- * Worktrees tab too.)
+ * Settings), with Unreads only and the Filters dropdown after the search
+ * bar. Home page only; the worktree page keeps its own header.
  */
-export function HomeHeader({ search }: { search: React.ReactNode }) {
+export function HomeHeader({ search, filters }: { search: React.ReactNode; filters?: React.ReactNode }) {
   const wide = useIsWide()
   const strip = useRecentsStripChrome()
   return (
@@ -45,6 +44,7 @@ export function HomeHeader({ search }: { search: React.ReactNode }) {
           entry is the heading instead. */}
       {!strip.shown && <Title order={4} style={{ flex: "none" }}><Logo alt="Worktrees" /></Title>}
       {search}
+      {filters}
       <Group ml="auto" style={{ flex: "none" }}><HeaderActions /></Group>
     </Group>
   )

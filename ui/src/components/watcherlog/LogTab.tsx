@@ -3,7 +3,7 @@ import { Box, Button, Code, Group, ScrollArea, Stack, Switch, Text, UnstyledButt
 import { api } from "../../api/client"
 import type { PollLogEntry } from "../../api/types"
 import { appendOlder, httpSummary, mergeNewer } from "../../lib/watcherLog"
-import { SourceFilter } from "../SourceFilter"
+import { ResourceTypeFilter } from "../filters/ResourceTypeFilter"
 
 const POLL_MS = 3000
 const PAGE = 200
@@ -13,7 +13,7 @@ const LEVEL_COLOR: Record<PollLogEntry["level"], string> = {
   error: "var(--mantine-color-red-6)",
 }
 const SOURCE_LABEL: Record<string, string> = { github: "GitHub", jira: "Jira", slack: "Slack" }
-// SourceFilter speaks resource types; the log's GitHub source is "github", not "pr".
+// ResourceTypeFilter speaks resource types; the log's GitHub source is "github", not "pr".
 const TYPE_TO_SOURCE: Record<string, string> = { pr: "github", jira: "jira", slack: "slack" }
 const SOURCE_TO_TYPE: Record<string, string> = { github: "pr", jira: "jira", slack: "slack" }
 
@@ -113,9 +113,10 @@ export function LogTab() {
   return (
     <Stack gap="xs">
       <Group justify="space-between">
-        <SourceFilter
-          value={source ? [SOURCE_TO_TYPE[source]] : []}
-          onChange={(types) => setSource(types[0] ? TYPE_TO_SOURCE[types[0]] : undefined)}
+        <ResourceTypeFilter
+          value={source ? SOURCE_TO_TYPE[source] : null}
+          onChange={(t) => setSource(t ? TYPE_TO_SOURCE[t] : undefined)}
+          showStatus
         />
         <Switch size="xs" label="Errors & warnings only" checked={warnOnly} onChange={(e) => setWarnOnly(e.currentTarget.checked)} />
       </Group>

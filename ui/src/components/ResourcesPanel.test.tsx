@@ -6,12 +6,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { AllResourceDTO } from "../api/types"
 import { api } from "../api/client"
 import { useResourcesView } from "../hooks/useResourcesView"
+import { usePageFilters } from "../hooks/usePageFilters"
 import { ResourcesPanel, ResourcesTabControls } from "./ResourcesPanel"
 import { parseResourceKey } from "../lib/resourceKey"
 
 function Harness({ unreadOnly }: { unreadOnly: boolean }) {
-  const view = useResourcesView(unreadOnly)
-  return <ResourcesPanel view={view} top={<ResourcesTabControls view={view} />} />
+  const filters = usePageFilters()
+  const view = useResourcesView(unreadOnly, [], filters.type, filters.sub)
+  return <ResourcesPanel view={view} filters={filters} top={<ResourcesTabControls view={view} />} />
 }
 
 const a = { path: "/wt/a", repo: "r", branch: "branch-a" }
@@ -86,12 +88,12 @@ describe("ResourcesPanel", () => {
     expect(titles()).toEqual(["An issue"])
   })
 
-  it("puts My Stuff first and shows only the user's PRs and issues", async () => {
+  it("offers My Stuff after the brands and shows only the user's PRs and issues", async () => {
     const user = userEvent.setup()
     wrap()
     await screen.findByText("My open PR")
     const toggles = screen.getAllByRole("button", { name: /My Stuff|GitHub|Jira|Slack/ })
-    expect(toggles[0]).toHaveTextContent("My Stuff")
+    expect(toggles[3]).toHaveTextContent("My Stuff")
     await user.click(screen.getByRole("button", { name: "My Stuff" }))
     expect(titles()).toEqual(["My open PR"])
     expect(screen.queryByTestId("resource-subfilters")).toBeNull()

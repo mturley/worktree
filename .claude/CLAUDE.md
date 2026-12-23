@@ -212,7 +212,7 @@ minutes serially; it now runs most tests in parallel.
     afterwards, long after any connection to cmux is gone. Gate anything
     that acts on the user's *current pane* — such as `worktree add`'s offer
     to open a workspace — on `InPane`. Keep `IsAvailable` for things that
-    drive cmux from wherever they run: `worktree ui`, `worktree list` and
+    drive cmux from wherever they run: `worktree ui`, `worktree ls` and
     the web UI — but inside `internal/webui`, call `s.cmuxEnabled()`
     instead, which also honours the Settings modal's "Enable cmux features"
     toggle (`ui.cmux_features_disabled`; see "Config files ↔ Settings modal"

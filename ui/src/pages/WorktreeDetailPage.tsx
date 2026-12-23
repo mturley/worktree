@@ -29,27 +29,22 @@ import {
   clearFollowResource, clearOpenEvent, messageFocus, readFollowResource, readOpenEvent,
   type FollowResource, type MessageFocus,
 } from "../lib/openEvent"
-import type { TaskEventSnapshot, TimelineEvent } from "../api/types"
+import type { ResourceDTO, TaskEventSnapshot, TimelineEvent } from "../api/types"
 import { WorktreeDetailCard } from "../components/WorktreeDetailCard"
 import { CmuxWorkspaceActions, CmuxWorkspaceTitles } from "../components/CmuxWorkspaceHeader"
-import { SourceFilter } from "../components/SourceFilter"
-import { EventTypeFilter } from "../components/EventTypeFilter"
-import { useActivityFilter } from "../hooks/useActivityFilter"
+import { FiltersBar } from "../components/filters/FiltersBar"
+import { usePageFilters } from "../hooks/usePageFilters"
+import { scopeOf } from "../lib/pageFilters"
+import { matchesSubFilter } from "../lib/resourceListFilter"
 import { HeaderActions } from "../components/HeaderActions"
 import { MarkAllReadButton } from "../components/MarkAllReadButton"
-import { UnreadOnlyToggle } from "../components/UnreadOnlyToggle"
-import { HumansOnlyToggle } from "../components/HumansOnlyToggle"
-import { ActivityToggles } from "../components/ActivityToggles"
-import { FilterHint } from "../components/FilterHint"
 import { isStuck } from "../hooks/useTooltipLayer"
-import { useHumansOnly } from "../hooks/useHumansOnly"
 import { useUnreadOnly } from "../hooks/useUnreadOnly"
 import { useUnreadOnlyHotkey } from "../hooks/useUnreadOnlyHotkey"
 import { useBannerShown, usePublishEscLeaves } from "../lib/escapeHint"
 import { useRecentsStripChrome } from "../lib/recentsStrip"
 import { KeyHint } from "../components/search/KeyHint"
 import { hasUnread } from "../lib/unread"
-import { matchesSources } from "../lib/sourceFilter"
 import { ThreadActionsContext } from "../components/slack/ThreadActionsContext"
 import { LinkedActionsContext } from "../components/linked/LinkedActionsContext"
 import { AddResourceModal } from "../components/AddResourceModal"
@@ -90,24 +85,21 @@ export function WorktreeDetailPage() {
   const makeTaskFromEvent = useMakeTaskFromEvent(path)
   // A task event's row opens its task, over this page.
   const { open: openTask } = useTaskModal()
-  // Narrows the worktree's unified feed and the resource list. Selecting a
-  // resource already narrows the timeline to that one resource, so the
-  // toggles are hidden there rather than left as dead controls.
-  const { sources, setSources, categories, setCategories, eventTypes } = useActivityFilter()
+  // The one filter state the Filters dropdown edits: it narrows the resource
+  // list and the unified feed, and Humans only a selected resource's feed too.
+  // No Include archived: this page has no archived view.
+  const filters = usePageFilters()
+  const { type, sub } = filters
   // Shared with the home page and every other tab. Narrows the resource list,
   // the worktree's unified feed and a selected resource's own feed.
   const [unreadOnly, setUnreadOnly] = useUnreadOnly()
   useUnreadOnlyHotkey(unreadOnly, setUnreadOnly)
-  // Shared with every activity feed; narrows the unified feed here and a
-  // selected resource's own (ResourceDetailPane), never the resource list.
-  const [humansOnly, setHumansOnly] = useHumansOnly()
   // Narrows only this worktree's resources and activity; the query lives in
   // the URL, shared with the resource's own feed (ResourceDetailPane).
   const search = useSearchQuery()
   const everything = useSeeEverything()
-  const sourcesOn = sources.length > 0
   const searchContext = useMemo(() => ({ terms: search.terms }), [search.terms])
-  const { resources, timeline, refreshResources } = useWorktreeDetail(path, sources, unreadOnly, eventTypes, search.debouncedQ, humansOnly)
+  const { resources, timeline, refreshResources } = useWorktreeDetail(path, filters, unreadOnly, search.debouncedQ)
   const { selected, select, toggle, clear } = useSelectedResource()
   // `?diff`: the Code tab's drill-down replaces the page body (the details
   // card and the resources) under the same header.
@@ -140,15 +132,16 @@ export function WorktreeDetailPage() {
   const queryOn = search.q.length > 0
   const escDiff = inDiff && !queryOn
   const escNotes = !inDiff && !queryOn && detailTab.tab !== "notes"
-  const filtersOn = sourcesOn || categories.length > 0 || humansOnly
+  const filtersOn = filters.active
   const barClears = queryOn || (!inDiff && (unreadOnly || filtersOn))
   const escClears = !escNotes && barClears
   const escDeselects = !inDiff && !escNotes && !escClears && Boolean(selected)
   const escLeaves = !inDiff && !escNotes && !escClears && !selected && escHome !== path
   usePublishEscLeaves(escLeaves)
   // Everything that narrows the page, and the one way back (Esc, and every
-  // narrowing line's link): see NarrowingContext. The source toggles narrow
-  // the resource list as well as the feed; the event types only the feed.
+  // narrowing line's link): see NarrowingContext. The type and subfilters
+  // narrow the resource list as well as the feed; the event types and Humans
+  // only the feed.
   const narrowing = useMemo(() => ({
     search: search.terms.length > 0,
     unread: unreadOnly,
@@ -157,10 +150,9 @@ export function WorktreeDetailPage() {
     escHint: escClears && !queryOn,
     clearAll: () => {
       everything.seeEverything()
-      setSources([]) // clears the event types with it (useActivityFilter)
-      setHumansOnly(false)
+      filters.clear() // the type's subfilters and event types go with it
     },
-  }), [search.terms, unreadOnly, filtersOn, escClears, queryOn, everything, setSources, setHumansOnly])
+  }), [search.terms, unreadOnly, filtersOn, escClears, queryOn, everything, filters.clear])
   const bannerShown = useBannerShown()
   // The header hints Esc when leaving is what it will do next, and the
   // banner is not already saying where that is.
@@ -181,16 +173,25 @@ export function WorktreeDetailPage() {
   // undo every drag before the save landed.
   const selType = selected?.type
   const selId = selected?.id
+  // What the type, the subfilters and the search keep: the list's results.
+  const keeps = useCallback(
+    (r: ResourceDTO) =>
+      matchesSubFilter(r, type, sub) &&
+      (search.terms.length === 0 || matchResource(r, search.terms) !== null),
+    [type, sub, search.terms],
+  )
   const shownItems = useMemo(
     () => items.filter((r) =>
-      (!unreadOnly || hasUnread(r)) && matchesSources(r.type, sources) &&
-      // The selected resource stays listed while searching: typing must not
-      // deselect it (the stale-selection effect below would).
-      (search.terms.length === 0 || matchResource(r, search.terms) !== null ||
-        (r.type === selType && r.id === selId))),
-    [items, unreadOnly, sources, search.terms, selType, selId],
+      (!unreadOnly || hasUnread(r)) &&
+      // The selection stays listed whatever the type, subfilters and search
+      // keep: narrowing the list is no reason to close the open pane, and
+      // typing must not deselect it (the stale-selection effect below would).
+      // Unreads only still drops it, as it always has.
+      ((r.type === selType && r.id === selId) || keeps(r))),
+    [items, unreadOnly, keeps, selType, selId],
   )
-  const filtered = unreadOnly || sources.length > 0 || search.terms.length > 0
+  const listFiltered = type !== null && scopeOf(type).resources
+  const filtered = unreadOnly || listFiltered || search.terms.length > 0
   const summary = (worktrees.data ?? []).find((w) => w.path === path)
   const notifyMode = useNotifyMode()
   const qc = useQueryClient()
@@ -218,11 +219,11 @@ export function WorktreeDetailPage() {
   // user just marked read: there is no back to return to it while the filter
   // stands, so a push would only add a dead entry.
   //
-  // A resource the worktree does have but "Unreads only" or a source filter
-  // hides is different when it was REQUESTED that way (the Code tab's PR row
-  // selects one that may be read): the selection stands and the filters come
-  // off. One that was listed and then dropped out (just marked read) is still
-  // deselected, as above, so marking read never flips the user's filters.
+  // A resource the worktree does have but "Unreads only" hides is different
+  // when it was REQUESTED that way (the Code tab's PR row selects one that may
+  // be read): the selection stands and Unreads only comes off. One that was
+  // listed and then dropped out (just marked read) is still deselected, as
+  // above, so marking read never flips the user's filters.
   const selectedHidden = Boolean(
     selected && !selectedResource && items.some((r) => r.type === selected.type && r.id === selected.id),
   )
@@ -239,12 +240,11 @@ export function WorktreeDetailPage() {
     if (selectedResource) {
       listedKey.current = selectedKey
     } else if (selectedHidden && listedKey.current !== selectedKey) {
-      setSources([])
       setUnreadOnly(false)
     } else {
       clear({ replace: true })
     }
-  }, [selected, resources.data, selectedResource, selectedHidden, selectedKey, clear, setSources, setUnreadOnly])
+  }, [selected, resources.data, selectedResource, selectedHidden, selectedKey, clear, setUnreadOnly])
 
   // An event the home page's activity feed was clicked on to get here: its
   // details open over the resource it navigated to. Read once, at mount — the
@@ -401,28 +401,18 @@ export function WorktreeDetailPage() {
       // With none followed at all, the list's own hint; narrowed, the
       // "0 resources …" line above says it.
       emptyText={items.length === 0 ? undefined : null}
-      aboveList={(narrowing.search || unreadOnly || sourcesOn) && (
-        // Searching, matches only: the selection kept listed while it
-        // doesn't match (see shownItems) is not a result.
+      aboveList={(narrowing.search || unreadOnly || listFiltered) && (
+        // Matches only: the selection kept listed while it doesn't match
+        // (see shownItems) is not a result.
         <SearchSummary
-          count={search.terms.length > 0
-            ? shownItems.filter((r) => matchResource(r, search.terms) !== null).length
-            : shownItems.length}
+          count={shownItems.filter(keeps).length}
           noun={["resource", "resources"]}
           qualifier={unreadOnly ? "with unread events" : undefined}
-          filtered={sourcesOn}
+          filtered={listFiltered}
         />
       )}
       toolbar={
         <Group gap="lg" align="center">
-          {/* Unreads only narrows this list too, but sits with the feed's
-              toggles (the worktree's, or a selected resource's); here only
-              narrow, where the feed is on the other tab. */}
-          {!wide && (
-            <UnreadOnlyToggle value={unreadOnly} onChange={setUnreadOnly} hasUnread={!!summary?.has_unread} />
-          )}
-          {/* Wide only: narrow, the activity list isn't on the right. */}
-          {wide && <FilterHint what="resources" />}
           <NotifySwitch
             label="Notify on all"
             tooltip="Notify on new events for all resources in this worktree"
@@ -487,8 +477,7 @@ export function WorktreeDetailPage() {
   const unfiltered = (top?: ReactNode) => (
     // No gap below the header when pinned: its own padding is that space.
     <Stack gap={headerStyle ? 0 : "sm"}>
-      {/* Pinned under the page header, with the filters, while the feed
-          scrolls beneath. */}
+      {/* Pinned under the page header while the feed scrolls beneath. */}
       <Stack
         gap="sm"
         data-activity-header
@@ -498,14 +487,6 @@ export function WorktreeDetailPage() {
         {/* Wide, the tab bar, which carries the controls; narrow, where the
             page's tab bar is above, the controls alone. */}
         {top ?? activityControls}
-        <ActivityToggles>
-          <UnreadOnlyToggle value={unreadOnly} onChange={setUnreadOnly} hasUnread={!!summary?.has_unread} />
-          <HumansOnlyToggle value={humansOnly} onChange={setHumansOnly} />
-        </ActivityToggles>
-        <Group>
-          <SourceFilter value={sources} onChange={setSources} />
-        </Group>
-        <EventTypeFilter sources={sources} value={categories} onChange={setCategories} />
         {/* Directly above the results it counts. Only once the feed holds
             the results for what is typed: during the debounce it would count
             the old ones. */}
@@ -758,8 +739,6 @@ export function WorktreeDetailPage() {
       task: ({ id }) => openTask(id),
     },
   })
-  // Wide, it takes the width the titles leave free; narrow, it sits right
-  // after the cmux button, filling the rest of the row.
   // Esc with nothing left to clear: deselect, then leave — for the tab's
   // home worktree when it has one, else for the listing. On the home
   // worktree itself it stops at deselecting.
@@ -771,9 +750,9 @@ export function WorktreeDetailPage() {
     navigate(escHome ? homeWorktreeHref(escHome) : "/")
   }
   const searchBar = (
-    // The bar caps its own width (SearchBar's maxWidth), so this wrapper takes
-    // the rest of the row and right-aligns it.
-    <div style={{ flex: "1 1 160px", minWidth: 0, display: "flex", justifyContent: "flex-end" }}>
+    // Beside the cmux button, at the left, and capped narrow enough to leave
+    // the filters their room on the same row.
+    <div style={{ flex: "1 1 160px", minWidth: 0, maxWidth: 320, display: "flex" }}>
       {/* Esc backs out a level at a time: a query first, then out of the
           diff drill-down, the card back to Notes, then it sees everything
           (clears Unreads only and filters), then deselects, then leaves. */}
@@ -789,6 +768,7 @@ export function WorktreeDetailPage() {
         escapeActive={barClears}
         onEscapeIdle={escapeIdle}
         onEscapeFirst={escNotes ? () => detailTab.select("notes") : undefined}
+        maxWidth={320}
       />
     </div>
   )
@@ -796,10 +776,24 @@ export function WorktreeDetailPage() {
   // Wide, the cmux button and search bar sit beside the titles. Narrow, they
   // get a row of their own (kept beside the titles, they left them a sliver
   // of width that wrapped them a few letters per line).
+  // The filters follow the search bar. Narrow, the row wraps rather than
+  // shrinking any control to an icon, so its height is paid only once the
+  // filters are on.
+  const filtersBar = (
+    <FiltersBar
+      filters={filters}
+      all={items}
+      unreadOnly={unreadOnly}
+      setUnreadOnly={setUnreadOnly}
+      hasUnread={!!summary?.has_unread}
+      resourceSelected={Boolean(selected)}
+    />
+  )
   const toolbar = !wide && (
-    <Group gap="xs" wrap="wrap" justify="flex-end" data-detail-toolbar>
+    <Group gap="xs" wrap="wrap" justify="flex-start" align="center" data-detail-toolbar>
       {cmuxButton}
       {searchBar}
+      {filtersBar}
     </Group>
   )
 
@@ -930,6 +924,7 @@ export function WorktreeDetailPage() {
               </Stack>
               {wide && cmuxButton}
               {wide && searchBar}
+              {wide && filtersBar}
             </Group>
             <HeaderActions />
           </Group>

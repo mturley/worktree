@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -120,6 +121,35 @@ func parseResourceTypes(r *http.Request) []string {
 			if known[v] && !seen[v] {
 				seen[v] = true
 				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+// parseResourceKeys reads the repeated/comma-separated `resources` filter:
+// exact resource keys, each "<type>:<id>" with the id query-escaped (a PR id
+// is "owner/repo#1", a Slack id is itself "channel:ts"). The entry splits on
+// its FIRST colon only. Entries with no colon or an empty type or id are
+// dropped rather than passed to SQL. The type is not checked against a known
+// set: an unknown key simply matches no row. Empty means no filter.
+func parseResourceKeys(r *http.Request) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, raw := range r.URL.Query()["resources"] {
+		for _, v := range strings.Split(raw, ",") {
+			typ, id, ok := strings.Cut(strings.TrimSpace(v), ":")
+			if !ok || typ == "" {
+				continue
+			}
+			id, err := url.QueryUnescape(id)
+			if err != nil || id == "" {
+				continue
+			}
+			key := typ + ":" + id
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, key)
 			}
 		}
 	}
@@ -283,6 +313,7 @@ func humanEvent(ev watcher.Event) bool {
 func (s *Server) handleGlobalTimeline(w http.ResponseWriter, r *http.Request) {
 	out, err := s.Timeline(TimelineQuery{
 		ResourceTypes: parseResourceTypes(r),
+		ResourceKeys:  parseResourceKeys(r),
 		Before:        r.URL.Query().Get("before"), // RFC3339 ts; "" = newest
 		UnreadOnly:    r.URL.Query().Get("unread_only") == "true",
 		Limit:         parseLimit(r),
@@ -305,6 +336,7 @@ type TimelineQuery struct {
 	ResourceType  string // with ResourceID; both or neither
 	ResourceID    string
 	ResourceTypes []string // "pr","jira","slack","link","task"; empty = all
+	ResourceKeys  []string // exact "type:id" keys; empty = all
 	Since         string   // RFC 3339, inclusive; "" = no floor
 	Before        string   // RFC 3339, exclusive cursor
 	UnreadOnly    bool
@@ -364,6 +396,10 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 	if len(types) > 0 {
 		typeClause = "AND er.resource_type IN (" + strings.TrimSuffix(strings.Repeat("?,", len(types)), ",") + ") "
 	}
+	keyClause := ""
+	if len(q.ResourceKeys) > 0 {
+		keyClause = "AND (er.resource_type || ':' || er.resource_id) IN (" + strings.TrimSuffix(strings.Repeat("?,", len(q.ResourceKeys)), ",") + ") "
+	}
 	sinceClause := ""
 	if q.Since != "" {
 		sinceClause = "AND e.ts >= ? "
@@ -391,6 +427,9 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 	for _, t := range types {
 		restArgs = append(restArgs, t)
 	}
+	for _, k := range q.ResourceKeys {
+		restArgs = append(restArgs, k)
+	}
 	restArgs = append(restArgs, eventTypeArgs...)
 	restArgs = append(restArgs, searchArgs...)
 	args := []any{}
@@ -404,7 +443,7 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 	if !q.Archived {
 		from = base + watchedJoin
 	}
-	rest := sinceClause + resourceClause + typeClause + eventTypeClause + searchClause + unreadClause
+	rest := sinceClause + resourceClause + typeClause + keyClause + eventTypeClause + searchClause + unreadClause
 	rows, err := s.DB.Query(from+filter+beforeClause+rest+order, args...)
 	if err != nil {
 		return nil, err
@@ -431,7 +470,7 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 		out = appendUnseen(out, ties)
 	}
 	tq := taskFeedQuery{
-		include:    taskEventsSelected(types, eventTypes),
+		include:    taskEventsSelected(types, eventTypes) && taskKeysSelected(q.ResourceKeys),
 		types:      eventTypes.taskTypes(),
 		since:      q.Since,
 		before:     q.Before,
@@ -445,6 +484,9 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 			return nil, err
 		}
 	}
+	if tq.include {
+		tq.taskIDs = narrowTaskIDs(tq.taskIDs, q.ResourceKeys)
+	}
 	// Every non-deleted task's events, whatever `archived` says: archived
 	// only governs watcher events.
 	return s.mergeTaskEvents(out, tq)
@@ -453,6 +495,45 @@ JOIN watcher_event_resources er ON er.event_id = e.id `
 // taskResourceType is the pseudo-resource type task events are attributed
 // to, and the `resource_types` value that selects them.
 const taskResourceType = "task"
+
+// taskKeyIDs returns the task ids named by the "task:<id>" entries of a
+// resource-key filter. An entry whose id is not a number names no task.
+func taskKeyIDs(keys []string) []int64 {
+	ids := []int64{}
+	for _, k := range keys {
+		if rest, ok := strings.CutPrefix(k, taskResourceType+":"); ok {
+			if id, err := strconv.ParseInt(rest, 10, 64); err == nil {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+// taskKeysSelected reports whether a resource-key filter lets task events
+// through: no filter does, otherwise only when it names at least one task.
+func taskKeysSelected(keys []string) bool {
+	return len(keys) == 0 || len(taskKeyIDs(keys)) > 0
+}
+
+// narrowTaskIDs applies a resource-key filter to the scope's task ids (nil =
+// every task): only the tasks the keys name, and only those in scope.
+func narrowTaskIDs(scope []int64, keys []string) []int64 {
+	if len(keys) == 0 {
+		return scope
+	}
+	named := taskKeyIDs(keys)
+	if scope == nil {
+		return named
+	}
+	out := []int64{}
+	for _, id := range scope {
+		if slices.Contains(named, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
 
 // taskEventsSelected reports whether the source and event-type filters let
 // task events through: an empty filter does, a non-empty one only when it
@@ -653,6 +734,7 @@ func (s *Server) handleWorktreeTimeline(w http.ResponseWriter, r *http.Request) 
 		ResourceType:  rtype,
 		ResourceID:    rid,
 		ResourceTypes: parseResourceTypes(r),
+		ResourceKeys:  parseResourceKeys(r),
 		Before:        r.URL.Query().Get("before"), // exclusive RFC3339 cursor; "" = newest
 		UnreadOnly:    r.URL.Query().Get("unread_only") == "true",
 		Limit:         parseLimit(r),
@@ -689,6 +771,10 @@ func (s *Server) worktreeTimeline(q TimelineQuery) ([]TimelineEvent, error) {
 	limit, before, since := q.Limit, q.Before, q.Since
 	types, unreadOnly := q.ResourceTypes, q.UnreadOnly
 	terms, eventTypes := parseSearchTerms(q.Query), eventTypeFilterFrom(q.EventTypes)
+	keyAllowed := map[string]bool{}
+	for _, k := range q.ResourceKeys {
+		keyAllowed[k] = true
+	}
 	typeAllowed := map[string]bool{}
 	for _, t := range types {
 		typeAllowed[t] = true
@@ -736,6 +822,9 @@ func (s *Server) worktreeTimeline(q TimelineQuery) ([]TimelineEvent, error) {
 		if len(typeAllowed) > 0 && !typeAllowed[te.ResourceType] {
 			continue
 		}
+		if len(keyAllowed) > 0 && !keyAllowed[te.ResourceType+":"+te.ResourceID] {
+			continue
+		}
 		// Applied before the limit check counts the row, so an unread-only
 		// page is a full page of unread events. te.Unread is IsUnread's own
 		// verdict, so this filter cannot disagree with the feed's markers.
@@ -759,7 +848,7 @@ func (s *Server) worktreeTimeline(q TimelineQuery) ([]TimelineEvent, error) {
 		scope = tasks.Scope{Kind: tasks.ScopeResource, ResourceType: rtype, ResourceID: rid}
 	}
 	tq := taskFeedQuery{
-		include:    taskEventsSelected(types, eventTypes),
+		include:    taskEventsSelected(types, eventTypes) && taskKeysSelected(q.ResourceKeys),
 		types:      eventTypes.taskTypes(),
 		since:      since,
 		before:     before,
@@ -771,6 +860,7 @@ func (s *Server) worktreeTimeline(q TimelineQuery) ([]TimelineEvent, error) {
 		if tq.taskIDs, err = tasks.ScopeTaskIDs(s.DB, scope); err != nil {
 			return nil, err
 		}
+		tq.taskIDs = narrowTaskIDs(tq.taskIDs, q.ResourceKeys)
 	}
 	return s.mergeTaskEvents(out, tq)
 }

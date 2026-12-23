@@ -1,6 +1,6 @@
 ---
 name: worktree
-description: Use when the user asks about their own workspace — their worktrees, what needs their attention, unread activity, a standup, tasks, "where did I leave off" — or whenever a PR, Jira issue or Slack thread comes up at all: check here first whether a worktree follows it and answer from the local cache. Not a route to GitHub, Jira or Slack: when the user wants a direct look, use those services' own tools.
+description: "Use when the user asks about their own workspace — their worktrees, what needs their attention, unread activity, a standup, tasks, \"where did I leave off\" — or whenever a PR, Jira issue or Slack thread comes up at all: check here first whether a worktree follows it and answer from the local cache. Not a route to GitHub, Jira or Slack: when the user wants a direct look, use those services' own tools."
 ---
 
 # worktree
@@ -148,7 +148,7 @@ Narrow with `--unread`, `--source github` (or `jira`, `slack`, `tasks`, `links`)
 **Where is X?** `worktree resources list --all --json` lists every followed
 resource once, with the worktrees following it.
 
-**Which worktrees can go?** `worktree list --json --git`. A worktree is a candidate
+**Which worktrees can go?** `worktree ls --json --git`. A worktree is a candidate
 only when all of these hold:
 
 - `focus_resources` has at least one entry. A worktree with none has nothing to say
