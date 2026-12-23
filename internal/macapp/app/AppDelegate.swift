@@ -55,6 +55,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
         didSet { UserDefaults.standard.set(closeOnEsc, forKey: AppDelegate.closeOnEscKey) }
     }
 
+    private static let raiseOnCmuxSyncKey = "raiseOnCmuxSync"
+
+    /// "Raise window on cmux sync": whether a window that a cmux workspace
+    /// switch has just steered comes to the front (without taking focus —
+    /// see `FullWindow.surface`).
+    ///
+    /// On unless turned off. A synced window exists to sit beside the
+    /// terminal, so one that steered itself silently under three other
+    /// windows had done half its job; and it is one click here to stop.
+    private var raiseOnCmuxSync: Bool =
+        UserDefaults.standard.object(forKey: AppDelegate.raiseOnCmuxSyncKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(raiseOnCmuxSync, forKey: AppDelegate.raiseOnCmuxSyncKey) }
+    }
+
     /// WorktreeServerURL from Info.plist, written at build time.
     private let serverURL: URL = {
         let s = Bundle.main.object(forInfoDictionaryKey: "WorktreeServerURL") as? String
@@ -182,6 +196,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
         let closeEsc = item("Close dropdown on Esc", #selector(toggleCloseOnEsc))
         closeEsc.state = closeOnEsc ? .on : .off
         menu.addItem(closeEsc)
+        let raiseSync = item("Raise window on cmux sync", #selector(toggleRaiseOnCmuxSync))
+        raiseSync.state = raiseOnCmuxSync ? .on : .off
+        menu.addItem(raiseSync)
         menu.addItem(item("Settings", #selector(openSettings)))
         menu.addItem(.separator())
         menu.addItem(item("Quit", #selector(quit)))
@@ -309,6 +326,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
     @objc private func toggleFlash() { icon.flash.toggle() }
 
     @objc private func toggleCloseOnEsc() { closeOnEsc.toggle() }
+
+    @objc private func toggleRaiseOnCmuxSync() { raiseOnCmuxSync.toggle() }
 
     @objc private func toggleLoginItem() {
         do {
@@ -505,6 +524,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation,
             guard let target = windows.window(for: message.webView) else { return }
             target.setCmuxFollow(available: body["available"] as? Bool ?? false,
                                  following: body["following"] as? Bool ?? false)
+        case "cmuxSteered":
+            // A cmux workspace switch steered this window to another
+            // worktree, so bring it out from behind whatever is in front of
+            // it — without focus, which stays in the terminal the switch came
+            // from. Per window, like cmuxFollow: nil for the dropdown's web
+            // view, and for a window closed between the post and here, and
+            // then there is nothing to raise.
+            guard raiseOnCmuxSync, let target = windows.window(for: message.webView) else { return }
+            target.surface()
         case "unreachable":
             // The page shows its own countdown and reloads itself; if that
             // reload fails at the network level, didFailProvisionalNavigation

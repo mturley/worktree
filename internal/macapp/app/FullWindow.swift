@@ -282,6 +282,25 @@ final class FullWindow: NSWindowController, NSWindowDelegate, NSToolbarDelegate,
         showWindow(nil)
     }
 
+    /// Brings the window above other windows **without** activating the app or
+    /// taking key: a cmux switch came from the terminal, and the typing
+    /// belongs there. `orderFrontRegardless` is the call that does this while
+    /// the app is inactive — `showWindow`/`makeKeyAndOrderFront` would pull
+    /// focus over.
+    ///
+    /// Deliberately a second method rather than a flag on `raise()`: a steer
+    /// that should take focus (a notification click, "Open full UI") must not
+    /// become one that does not by someone flipping an argument.
+    ///
+    /// A window on another Space stays where it is — raising without
+    /// activating cannot switch Spaces — which is the better failure: yanking
+    /// the user's Space out from under them would be worse than the window
+    /// waiting where it is until they come back to it.
+    func surface() {
+        if window?.isMiniaturized ?? false { window?.deminiaturize(nil) }
+        window?.orderFrontRegardless()
+    }
+
     func goBack() {
         webView.goBack()
         refreshChromeSoon()

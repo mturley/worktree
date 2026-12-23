@@ -5513,6 +5513,27 @@ of spawning another near-identical browser tab.
   page's own icon is — a greyed control invites a hunt for why. The toggle
   calls the setter through a feature-detected `evaluateJavaScript`, since a
   window on the login or offline screen has no hook.
+  **A cmux-driven steer surfaces the window.** `CmuxFollower`'s `go` posts
+  `cmuxSteered` (see the bridge table), and the app answers with
+  `FullWindow.surface()`: deminiaturize if it is minimised, then
+  `orderFrontRegardless()`. No `NSApp.activate`, no `makeKey` — the switch
+  came from the terminal, so the window comes forward and the typing stays
+  where it is. That is why it is a method of its own next to `raise()`, which
+  notification clicks and "Open full UI" use and which *does* activate: a
+  steer that should take focus must not turn into one that does not by a flag
+  flip. A window on another Space stays there, since raising without
+  activating cannot switch Spaces — the better failure of the two. The
+  status item's right-click menu has "Raise window on cmux sync" (on by
+  default, `raiseOnCmuxSync` in the app's `UserDefaults`); off, the app
+  ignores `cmuxSteered` and the window steers where it sits. The page posts
+  it from `go` and nowhere else, which is what keeps it to cmux's switches:
+  the user's own navigation drives cmux through the location effect and never
+  calls `go`, so the window never rises under their own click. Nothing about
+  a browser tab changes — a tab cannot raise its own window.
+  The reverse — cmux coming to the front when the *page* drives the switch —
+  is upstream's: `cmux workspace select` takes no focus flag, unlike
+  `cmux open` and `new-workspace`, which have `--focus`/`--no-focus`, so a
+  fix means a `--no-focus` on `select-workspace` in cmux itself.
   The page's `CmuxSyncButton` is shown under the bridge too, unlike the
   toggle and banner it replaced: both read the same sessionStorage flag and
   the bridge keeps the toolbar in step, so they cannot disagree, and the icon
